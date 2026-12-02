@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+// Administración de empleados desde la terminal (hasta que exista la pantalla de admin).
+//
+//   npm run empleados -- listar
+//   npm run empleados -- agregar <rol> <pin> <nombre...>    rol: mesero | cocina | caja | admin
+//   npm run empleados -- pin <id> <pin-nuevo>
+//   npm run empleados -- desactivar <id>
+//
+// El formato del hash debe coincidir con lib/auth.ts (scrypt$sal$hash).
+import crypto from "node:crypto";
+import path from "node:path";
+import Database from "better-sqlite3";
+
+const RUTA = process.env.DB_PATH ?? path.join(process.cwd(), "data", "comandas.db");
+const ROLES = ["mesero", "cocina", "caja", "admin"];
+const PIN = /^\d{4,6}$/;
+
+function hashPin(pin) {
+  const sal = crypto.randomBytes(16);
+  return `scrypt$${sal.toString("base64url")}$${crypto.scryptSync(pin, sal, 32).toString("base64url")}`;
+}
+
+function salir(msg) {
+  console.error(msg);
+  process.exit(1);
+}
+
+const db = new Database(RUTA, { fileMustExist: true });
+db.pragma("busy_timeout = 5000");
+if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'empleados'").get()) {
+  salir("La base no tiene la tabla de empleados: arranca el servidor una vez para aplicar las migraciones.");
+}
+
+const [cmd, ...args] = process.argv.slice(2);
+switch (cmd) {
+  case "listar": {
+    const filas = db.prepare("SELECT id, nombre, rol, activo FROM empleados ORDER BY activo DESC, nombre").all();
+    console.table(filas.map((f) => ({ ...f, activo: f.activo ? "sí" : "no" })));
+    break;
+  }
+  case "agregar": {
+    const [rol, pin, ...nombre] = args;
+    if (!ROLES.includes(rol)) salir(`Rol inválido. Usa: ${ROLES.join(", ")}`);
+    if (!PIN.test(pin ?? "")) salir("El PIN debe tener de 4 a 6 dígitos.");
+    if (!nombre.length) salir("Falta el nombre.");
+    try {
+      const r = db.prepare("INSERT INTO empleados (nombre, rol, pin_hash) VALUES (?, ?, ?)").run(nombre.join(" "), rol, hashPin(pin));
+      console.log(`Agregado #${r.lastInsertRowid}: ${nombre.join(" ")} (${rol})`);
+    } catch (e) {
+      salir(e.code === "SQLITE_CONSTRAINT_UNIQUE" ? "Ya hay un empleado activo con ese nombre." : e.message);
+    }
+    break;
+  }
+  case "pin": {
+    const [id, pin] = args;
+    if (!PIN.test(pin ?? "")) salir("El PIN debe tener de 4 a 6 dígitos.");
+    const r = db.prepare("UPDATE empleados SET pin_hash = ?, fallos = 0, bloqueado_hasta = NULL WHERE id = ?").run(hashPin(pin), Number(id));
+    if (!r.changes) salir(`No existe el empleado #${id}.`);
+    db.prepare("DELETE FROM sesiones WHERE empleado_id = ?").run(Number(id)); // cierra sus sesiones abiertas
+    console.log(`PIN cambiado para #${id}; sus sesiones se cerraron.`);
+    break;
+  }
+  case "desactivar": {
+    const [id] = args;
+    const r = db.prepare("UPDATE empleados SET activo = 0 WHERE id = ?").run(Number(id));
+    if (!r.changes) salir(`No existe el empleado #${id}.`);
+    db.prepare("DELETE FROM sesiones WHERE empleado_id = ?").run(Number(id));
+    console.log(`Empleado #${id} desactivado; sus sesiones se cerraron.`);
+    break;
+  }
+  default:
+    salir("Uso: listar | agregar <rol> <pin> <nombre...> | pin <id> <pin> | desactivar <id>");
+}

@@ -1,0 +1,169 @@
+import net from "node:net";
+import { CharacterSet, BreakLine, PrinterTypes, ThermalPrinter } from "node-thermal-printer";
+import type { Bloque } from "./plantillas";
+
+const PRINTER_URL = process.env.PRINTER_URL?.trim() ?? "";
+const ANCHO = Number(process.env.PRINTER_WIDTH) || 48; // 80 mm, fuente A
+// PC850 cubre ñ y acentos en la mayoría de las Epson y compatibles. Si salen
+// símbolos raros, probar WPC1252 o PC858_EURO.
+const CHARSET = (process.env.PRINTER_CHARSET ?? "PC850_MULTILINGUAL") as CharacterSet;
+
+export const hayImpresora = PRINTER_URL !== "";
+
+/** Parte `texto` en renglones de `ancho` caracteres, cortando por palabras. */
+export function envolver(texto: string, ancho: number): string[] {
+  const renglones: string[] = [];
+  for (const parrafo of texto.split("\n")) {
+    let actual = "";
+    for (const palabra of parrafo.split(/\s+/).filter(Boolean)) {
+      let p = palabra;
+      while (p.length > ancho) {
+        if (actual) {
+          renglones.push(actual);
+          actual = "";
+        }
+        renglones.push(p.slice(0, ancho));
+        p = p.slice(ancho);
+      }
+      if (!actual) actual = p;
+      else if (actual.length + 1 + p.length <= ancho) actual += " " + p;
+      else {
+        renglones.push(actual);
+        actual = p;
+      }
+    }
+    renglones.push(actual);
+  }
+  return renglones;
+}
+
+// ---------- Consola (sin impresora configurada) ----------
+
+export function imprimirEnConsola(bloques: Bloque[], encabezado: string) {
+  const out: string[] = [];
+  const centrar = (s: string, w: number) => " ".repeat(Math.max(0, Math.floor((w - s.length) / 2))) + s;
+  for (const b of bloques) {
+    switch (b.t) {
+      case "aviso":
+        out.push("█".repeat(ANCHO), centrar(`*** ${b.texto} ***`, ANCHO), "█".repeat(ANCHO));
+        break;
+      case "titulo":
+        out.push(...envolver(b.texto, ANCHO / 2).map((r) => centrar(r.split("").join(" "), ANCHO)));
+        break;
+      case "texto": {
+        const w = b.grande ? ANCHO / 2 : ANCHO;
+        for (const r of envolver(b.texto, w)) {
+          const s = b.grande ? r.toUpperCase() : r;
+          out.push(b.centrado ? centrar(s, ANCHO) : s);
+        }
+        break;
+      }
+      case "nota":
+        out.push(...envolver(b.texto, ANCHO / 2).map((r) => `▓ ${r.toUpperCase()}`));
+        break;
+      case "linea":
+        out.push("-".repeat(ANCHO));
+        break;
+      case "espacio":
+        out.push("");
+        break;
+    }
+  }
+  console.log(`\n[impresión:consola] ${encabezado}\n┌${"─".repeat(ANCHO + 2)}┐\n${out.map((l) => `│ ${l.padEnd(ANCHO)} │`).join("\n")}\n└${"─".repeat(ANCHO + 2)}┘`);
+}
+
+// ---------- Impresora térmica ESC/POS por red ----------
+
+type EstadoPapel = "ok" | "poco" | "sin-papel" | "desconocido";
+
+/**
+ * Pregunta al sensor de papel con DLE EOT 4. Lanza si no hay conexión (impresora
+ * apagada / fuera de red). Si la impresora no contesta, devuelve 'desconocido'.
+ */
+function consultarPapel(timeoutMs = 2000): Promise<EstadoPapel> {
+  const url = new URL(PRINTER_URL);
+  return new Promise((resolve, reject) => {
+    let conectado = false;
+    const s = net.connect({ host: url.hostname, port: Number(url.port) || 9100 });
+    s.setTimeout(timeoutMs);
+    s.on("connect", () => {
+      conectado = true;
+      s.write(Buffer.from([0x10, 0x04, 0x04]));
+    });
+    s.on("data", (d) => {
+      s.destroy();
+      const b = d[0];
+      resolve(b & 0x60 ? "sin-papel" : b & 0x0c ? "poco" : "ok");
+    });
+    s.on("timeout", () => {
+      s.destroy();
+      if (conectado) resolve("desconocido");
+      else reject(new Error("la impresora no contesta (¿apagada o desconectada?)"));
+    });
+    s.on("error", (e) => {
+      s.destroy();
+      reject(new Error(`impresora apagada o desconectada (${(e as NodeJS.ErrnoException).code ?? e.message})`));
+    });
+  });
+}
+
+export async function imprimirEnTermica(bloques: Bloque[]) {
+  const papel = await consultarPapel();
+  if (papel === "sin-papel") throw new Error("impresora sin papel");
+  if (papel === "poco") console.warn("[impresión] queda poco papel");
+
+  const p = new ThermalPrinter({
+    type: PrinterTypes.EPSON,
+    interface: PRINTER_URL,
+    width: ANCHO,
+    characterSet: CHARSET,
+    breakLine: BreakLine.NONE, // envolvemos nosotros, sabiendo el tamaño de letra
+    options: { timeout: 5000 },
+  });
+
+  for (const b of bloques) {
+    p.setTextNormal();
+    p.alignLeft();
+    switch (b.t) {
+      case "aviso":
+        p.alignCenter();
+        p.invert(true);
+        p.setTextSize(1, 1);
+        for (const r of envolver(b.texto, ANCHO / 2)) p.println(` ${r} `);
+        p.invert(false);
+        break;
+      case "titulo":
+        p.alignCenter();
+        p.bold(true);
+        p.setTextSize(1, 1);
+        for (const r of envolver(b.texto, ANCHO / 2)) p.println(r);
+        p.bold(false);
+        break;
+      case "texto":
+        if (b.centrado) p.alignCenter();
+        if (b.negrita) p.bold(true);
+        if (b.grande) p.setTextSize(1, 1);
+        for (const r of envolver(b.texto, b.grande ? ANCHO / 2 : ANCHO)) p.println(r);
+        p.bold(false);
+        break;
+      case "nota":
+        p.invert(true);
+        p.bold(true);
+        p.setTextSize(1, 1);
+        for (const r of envolver(b.texto, ANCHO / 2)) p.println(r);
+        p.invert(false);
+        p.bold(false);
+        break;
+      case "linea":
+        p.drawLine();
+        break;
+      case "espacio":
+        p.newLine();
+        break;
+    }
+  }
+  p.setTextNormal();
+  p.newLine();
+  p.cut();
+  await p.execute();
+}

@@ -1,0 +1,24 @@
+// Tipos compartidos entre servidor y cliente (sin dependencias de servidor).
+import type { Comanda } from "./comandas";
+
+export type EstadoImpresion = "en-cola" | "impreso" | "reintentando" | "fallido";
+export type Impresion = { estado: EstadoImpresion; error: string | null };
+/** Salud de la impresora, global: si falla, todos los teléfonos lo saben. */
+export type EstadoImpresora = { ok: boolean; error: string | null };
+
+/** Un cambio de estado. El servidor le pone un número (`seq`) al publicarlo. */
+export type Cambio =
+  | { tipo: "impresora"; impresora: EstadoImpresora }
+  | { tipo: "comanda.creada"; comanda: Comanda }
+  | { tipo: "impresion"; trabajoId: number; comandaId: number | null; impresion: Impresion };
+
+/**
+ * `seq` crece con cada cambio. Las respuestas de estado completo (p. ej.
+ * GET /api/comandas) dicen hasta qué `seq` incluyen, para que el cliente
+ * descarte lo viejo y aplique sólo lo que llegó después.
+ */
+export type EventoCambio = Cambio & { seq: number };
+
+export type Evento =
+  | { tipo: "hola"; impresora: EstadoImpresora | null } // al (re)conectar: recargar estado completo
+  | EventoCambio;

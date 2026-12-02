@@ -1,0 +1,578 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  almacen,
+  nuevoUuid,
+  pesos,
+  type Empleado,
+  type EnvioPendiente,
+  type LineaPedido,
+  type Mesa,
+  type Pedido,
+  type Producto,
+} from "./almacen";
+import { Entrada } from "./entrada";
+import { useConexion } from "./conexion";
+import { useEventos } from "@/lib/cliente/use-eventos";
+import type { EstadoImpresora, Impresion } from "@/lib/eventos-tipos";
+
+type EstadoEnvio = "enviando" | "sin-confirmar";
+type Confirmada = {
+  comandaId: number;
+  mesa: string;
+  totalCentavos: number;
+  duplicada: boolean;
+  impresion: Impresion | null;
+};
+
+const TIMEOUT_ENVIO_MS = 10_000;
+
+export default function AppMesero() {
+  const conectado = useConexion();
+
+  // ---------- Catálogo (mesas y menú), con copia local para cuando no hay red ----------
+  const [catalogo, setCatalogo] = useState(() => almacen.catalogo());
+  const [errorCatalogo, setErrorCatalogo] = useState(false);
+
+  const cargarCatalogo = useCallback(() => {
+    Promise.all([
+      fetch("/api/mesas", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())),
+      fetch("/api/menu", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())),
+    ])
+      .then(([m, p]: [{ mesas: Mesa[] }, { productos: Producto[] }]) => {
+        const c = { mesas: m.mesas, productos: p.productos };
+        almacen.guardarCatalogo(c);
+        setCatalogo(c);
+        setErrorCatalogo(false);
+      })
+      .catch(() => setErrorCatalogo(true));
+  }, []);
+
+  useEffect(() => {
+    if (conectado) cargarCatalogo();
+  }, [conectado, cargarCatalogo]);
+
+  const productoPorId = useMemo(
+    () => new Map((catalogo?.productos ?? []).map((p) => [p.id, p])),
+    [catalogo],
+  );
+  const mesaPorId = useMemo(() => new Map((catalogo?.mesas ?? []).map((m) => [m.id, m])), [catalogo]);
+
+  // ---------- Sesión: undefined = aún no se sabe; null = hay que entrar con PIN ----------
+  const [empleado, setEmpleado] = useState<Empleado | null | undefined>(() => almacen.empleado() ?? undefined);
+  const cambiarEmpleado = useCallback((e: Empleado | null) => {
+    almacen.guardarEmpleado(e);
+    setEmpleado(e);
+  }, []);
+
+  useEffect(() => {
+    if (!conectado) return;
+    fetch("/api/sesion", { cache: "no-store" })
+      .then((r) => {
+        if (r.status === 401) cambiarEmpleado(null);
+        else if (r.ok) return r.json().then((j: { empleado: Empleado }) => cambiarEmpleado(j.empleado));
+      })
+      .catch(() => {}); // sin red: se queda con lo que sabía
+  }, [conectado, cambiarEmpleado]);
+
+  const salir = () => {
+    fetch("/api/sesion", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+    cambiarEmpleado(null);
+  };
+
+  // ---------- Pedido en armado (se guarda en el teléfono a cada cambio) ----------
+  const [pedido, setPedido] = useState<Pedido>(() => almacen.pedido());
+  useEffect(() => almacen.guardarPedido(pedido), [pedido]);
+
+  const elegirMesa = (mesaId: number | null) => setPedido((p) => ({ ...p, mesaId }));
+
+  const agregar = ({ id: productoId, nombre }: Producto) =>
+    setPedido((p) => {
+      const i = p.lineas.findIndex((l) => l.productoId === productoId && l.notas.trim() === "");
+      if (i >= 0) {
+        const lineas = [...p.lineas];
+        lineas[i] = { ...lineas[i], cantidad: lineas[i].cantidad + 1 };
+        return { ...p, lineas };
+      }
+      return { ...p, lineas: [...p.lineas, { clave: nuevoUuid(), productoId, nombre, cantidad: 1, notas: "" }] };
+    });
+
+  const cambiarLinea = (clave: string, cambio: (l: LineaPedido) => LineaPedido | null) =>
+    setPedido((p) => ({
+      ...p,
+      lineas: p.lineas.flatMap((l) => {
+        if (l.clave !== clave) return [l];
+        const nueva = cambio(l);
+        return nueva && nueva.cantidad > 0 ? [nueva] : [];
+      }),
+    }));
+
+  /** Saca una pieza a su propia línea, para ponerle una nota distinta ("una sin queso"). */
+  const separar = (clave: string) =>
+    setPedido((p) => {
+      const i = p.lineas.findIndex((l) => l.clave === clave);
+      if (i < 0 || p.lineas[i].cantidad < 2) return p;
+      const lineas = [...p.lineas];
+      lineas[i] = { ...lineas[i], cantidad: lineas[i].cantidad - 1 };
+      lineas.splice(i + 1, 0, { ...lineas[i], clave: nuevoUuid(), cantidad: 1, notas: "" });
+      return { ...p, lineas };
+    });
+
+  // Una línea cuyo platillo ya no está en el menú (desactivado o agotado) no se puede enviar.
+  const yaNoHay = (l: LineaPedido) => !productoPorId.has(l.productoId);
+  const nombreDe = (productoId: number, guardado?: string) =>
+    productoPorId.get(productoId)?.nombre ?? guardado ?? `Producto #${productoId}`;
+  const hayNoDisponibles = pedido.lineas.some(yaNoHay);
+
+  const piezas = pedido.lineas.reduce((s, l) => s + l.cantidad, 0);
+  const totalEstimado = pedido.lineas.reduce(
+    (s, l) => s + (productoPorId.get(l.productoId)?.precioCentavos ?? 0) * l.cantidad,
+    0,
+  );
+
+  // ---------- Envío: no se da por enviada hasta que el servidor confirma ----------
+  const [envio, setEnvio] = useState<EnvioPendiente | null>(() => almacen.envio());
+  const [estadoEnvio, setEstadoEnvio] = useState<EstadoEnvio | null>(() => (almacen.envio() ? "sin-confirmar" : null));
+  const [errorEnvio, setErrorEnvio] = useState<string | null>(null);
+  const [confirmada, setConfirmada] = useState<Confirmada | null>(null);
+  const [rechazo, setRechazo] = useState<string | null>(null);
+  const [confirmarDescarte, setConfirmarDescarte] = useState(false);
+
+  // Estado de impresión que llega en vivo por SSE, por id de comanda. Puede llegar
+  // antes que la respuesta del POST, por eso se guarda aparte.
+  const [impresiones, setImpresiones] = useState<Record<number, Impresion>>({});
+  const [impresora, setImpresora] = useState<EstadoImpresora | null>(null);
+  useEventos((ev) => {
+    if (ev.tipo === "hola" || ev.tipo === "impresora") setImpresora(ev.impresora);
+    else if (ev.tipo === "impresion" && ev.comandaId != null) {
+      const id = ev.comandaId;
+      setImpresiones((m) => ({ ...m, [id]: ev.impresion }));
+    }
+  });
+
+  const enVuelo = useRef(false);
+  const envioActual = useRef<EnvioPendiente | null>(envio);
+  const intentos = useRef(0);
+  const timerReintento = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const reintentar = useRef<() => void>(() => {});
+
+  const terminarEnvio = () => {
+    clearTimeout(timerReintento.current);
+    envioActual.current = null;
+    intentos.current = 0;
+    almacen.guardarEnvio(null);
+    setEnvio(null);
+    setEstadoEnvio(null);
+    setErrorEnvio(null);
+    setConfirmarDescarte(false);
+  };
+
+  const intentarEnvio = useCallback(async () => {
+    const e = envioActual.current;
+    if (!e || enVuelo.current) return;
+    enVuelo.current = true;
+    clearTimeout(timerReintento.current);
+    setEstadoEnvio("enviando");
+    try {
+      const r = await fetch("/api/comandas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ envioId: e.envioId, mesaId: e.mesaId, lineas: e.lineas }),
+        signal: AbortSignal.timeout(TIMEOUT_ENVIO_MS),
+      });
+      if (r.status === 200 || r.status === 201) {
+        const { comanda, duplicada } = await r.json();
+        terminarEnvio();
+        setPedido({ mesaId: null, lineas: [] });
+        setConfirmada({
+          comandaId: comanda.id,
+          mesa: comanda.mesa,
+          totalCentavos: comanda.totalCentavos,
+          duplicada,
+          impresion: comanda.impresion ?? null,
+        });
+        return;
+      }
+      if (r.status === 401) {
+        // No se creó. El envío se conserva; al volver a entrar se reintenta.
+        setEstadoEnvio("sin-confirmar");
+        setErrorEnvio("tu sesión venció");
+        cambiarEmpleado(null);
+        return;
+      }
+      if (r.status === 400 || r.status === 403 || r.status === 422) {
+        // El servidor la revisó y no la creó: se puede corregir y volver a enviar.
+        const cuerpo = await r.json().catch(() => ({}));
+        terminarEnvio();
+        setRechazo(cuerpo.error ?? "El servidor rechazó la comanda");
+        if (cuerpo.productosNoDisponibles) cargarCatalogo(); // para marcar en rojo lo que ya no hay
+        return;
+      }
+      throw new Error(`el servidor respondió ${r.status}`);
+    } catch (err) {
+      // Sin respuesta clara: pudo haber llegado o no. Se reintenta con el MISMO
+      // envioId; el servidor no la duplica.
+      intentos.current++;
+      setEstadoEnvio("sin-confirmar");
+      const motivo =
+        err instanceof Error && err.name === "TimeoutError"
+          ? "el servidor tardó demasiado"
+          : err instanceof Error && err.message.startsWith("el servidor")
+            ? err.message
+            : "sin conexión"; // fetch falla con mensajes en inglés ("Failed to fetch")
+      setErrorEnvio(`${motivo} · intento ${intentos.current}`);
+      const espera = Math.min(2_000 * 2 ** (intentos.current - 1), 15_000);
+      timerReintento.current = setTimeout(() => reintentar.current(), espera);
+    } finally {
+      enVuelo.current = false;
+    }
+  }, [cambiarEmpleado, cargarCatalogo]);
+
+  useEffect(() => {
+    reintentar.current = () => void intentarEnvio();
+  }, [intentarEnvio]);
+
+  // Si la app se cerró con un envío sin confirmar, retomarlo al abrir.
+  useEffect(() => {
+    timerReintento.current = setTimeout(() => void intentarEnvio(), 0);
+    return () => clearTimeout(timerReintento.current);
+  }, [intentarEnvio]);
+
+  // Al volver la conexión, reintentar de inmediato.
+  useEffect(() => {
+    if (conectado && envioActual.current && !enVuelo.current) {
+      timerReintento.current = setTimeout(() => void intentarEnvio(), 0);
+    }
+  }, [conectado, intentarEnvio]);
+
+  const enviar = () => {
+    if (envioActual.current || pedido.mesaId == null || pedido.lineas.length === 0 || hayNoDisponibles) return;
+    const e: EnvioPendiente = {
+      envioId: nuevoUuid(),
+      mesaId: pedido.mesaId,
+      lineas: pedido.lineas.map((l) => ({
+        productoId: l.productoId,
+        cantidad: l.cantidad,
+        ...(l.notas.trim() ? { notas: l.notas.trim() } : {}),
+      })),
+      creadoEn: Date.now(),
+    };
+    almacen.guardarEnvio(e); // primero al teléfono, luego a la red
+    envioActual.current = e;
+    intentos.current = 0;
+    setEnvio(e);
+    setRechazo(null);
+    void intentarEnvio();
+  };
+
+  // ---------- Vistas ----------
+
+  const barraConexion =
+    conectado === false ? (
+      <div className="sticky top-0 z-30 bg-red-600 px-4 py-2 text-center text-sm font-semibold text-white">
+        Sin conexión con el servidor
+      </div>
+    ) : null;
+
+  if (!catalogo) {
+    return (
+      <main className="flex flex-1 flex-col">
+        {barraConexion}
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+          {errorCatalogo ? (
+            <>
+              <p className="text-stone-600">No se pudo cargar el menú.</p>
+              <button onClick={cargarCatalogo} className="rounded-xl bg-stone-900 px-6 py-3 font-semibold text-white">
+                Reintentar
+              </button>
+            </>
+          ) : (
+            <p className="text-stone-500">Cargando menú…</p>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  if (confirmada) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-3 bg-green-600 p-6 text-center text-white">
+        <p className="text-6xl">✓</p>
+        <h1 className="text-3xl font-bold">Enviada a cocina</h1>
+        <p className="text-xl">
+          {confirmada.mesa} · Comanda #{confirmada.comandaId}
+        </p>
+        <p className="opacity-90">Total {pesos(confirmada.totalCentavos)}</p>
+        <EstadoTicket impresion={impresiones[confirmada.comandaId] ?? confirmada.impresion} impresora={impresora} />
+        <button
+          onClick={() => setConfirmada(null)}
+          className="mt-6 w-full max-w-xs rounded-2xl bg-white py-4 text-lg font-semibold text-green-700 active:bg-green-50"
+        >
+          Nueva comanda
+        </button>
+      </main>
+    );
+  }
+
+  if (empleado === null) {
+    return (
+      <>
+        {barraConexion}
+        <Entrada
+          aviso={envio ? "Tienes una comanda sin enviar. Entra con tu PIN y se envía sola." : undefined}
+          onEntrar={(e) => {
+            cambiarEmpleado(e);
+            if (envioActual.current) reintentar.current();
+          }}
+        />
+      </>
+    );
+  }
+
+  if (empleado === undefined) {
+    return (
+      <main className="flex flex-1 flex-col">
+        {barraConexion}
+        <p className="p-6 text-stone-500">Revisando tu sesión…</p>
+      </main>
+    );
+  }
+
+  if (envio) {
+    const mesa = mesaPorId.get(envio.mesaId)?.nombre ?? `Mesa ${envio.mesaId}`;
+    const sinConfirmar = estadoEnvio === "sin-confirmar";
+    return (
+      <main className="flex flex-1 flex-col">
+        {barraConexion}
+        <div className={`flex flex-1 flex-col gap-4 p-6 ${sinConfirmar ? "bg-amber-50" : ""}`}>
+          <div className="text-center">
+            {sinConfirmar ? (
+              <>
+                <h1 className="text-2xl font-bold text-amber-800">Sin confirmar</h1>
+                <p className="mt-1 text-amber-900">
+                  Todavía no sabemos si cocina la recibió. <strong>No la des por pedida.</strong> Se reintenta sola.
+                </p>
+                {errorEnvio && <p className="mt-1 text-sm text-amber-700">({errorEnvio})</p>}
+              </>
+            ) : (
+              <>
+                <h1 className="text-2xl font-bold">Enviando a cocina…</h1>
+                <p className="mt-1 text-stone-500">Espera la confirmación</p>
+              </>
+            )}
+          </div>
+
+          <section className="rounded-2xl bg-white p-4 shadow-sm">
+            <h2 className="font-semibold">{mesa}</h2>
+            <ul className="mt-2 space-y-1">
+              {envio.lineas.map((l, i) => (
+                <li key={i}>
+                  <span className="font-medium">
+                    {l.cantidad} × {nombreDe(l.productoId)}
+                  </span>
+                  {l.notas && <span className="block pl-5 text-sm text-orange-700">» {l.notas}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {sinConfirmar && (
+            <div className="mt-auto flex flex-col gap-3">
+              <button
+                onClick={() => void intentarEnvio()}
+                className="rounded-2xl bg-stone-900 py-4 text-lg font-semibold text-white active:bg-stone-700"
+              >
+                Reintentar ahora
+              </button>
+              {confirmarDescarte ? (
+                <div className="rounded-2xl border border-red-300 bg-white p-4">
+                  <p className="text-sm text-red-800">
+                    Puede que cocina <strong>sí</strong> la haya recibido. Pregunta en cocina antes de volver a pedirla.
+                  </p>
+                  <div className="mt-3 flex gap-2">
+                    <button onClick={() => setConfirmarDescarte(false)} className="flex-1 rounded-xl border border-stone-300 py-3 font-semibold">
+                      Seguir esperando
+                    </button>
+                    <button
+                      onClick={terminarEnvio}
+                      className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white"
+                    >
+                      Dejar de intentar
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button onClick={() => setConfirmarDescarte(true)} className="py-2 text-sm text-stone-500 underline">
+                  Dejar de intentar…
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  if (pedido.mesaId == null || !mesaPorId.has(pedido.mesaId)) {
+    return (
+      <main className="flex flex-1 flex-col">
+        {barraConexion}
+        <div className="p-4">
+          <div className="mb-3 flex items-center justify-between text-sm text-stone-500">
+            <span>
+              Hola, <strong className="text-stone-800">{empleado.nombre}</strong>
+            </span>
+            <button onClick={salir} className="rounded-lg px-2 py-1 underline active:bg-stone-200">
+              Salir
+            </button>
+          </div>
+          <h1 className="text-2xl font-bold">Elige la mesa</h1>
+          {pedido.lineas.length > 0 && (
+            <p className="mt-1 text-sm text-stone-500">Tienes {piezas} platillo(s) sin enviar; se quedan en el pedido.</p>
+          )}
+          <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {catalogo.mesas.map((m) => (
+              <li key={m.id}>
+                <button
+                  onClick={() => elegirMesa(m.id)}
+                  className="h-20 w-full rounded-2xl bg-white text-lg font-semibold shadow-sm ring-1 ring-stone-200 active:bg-stone-100"
+                >
+                  {m.nombre}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </main>
+    );
+  }
+
+  const mesa = mesaPorId.get(pedido.mesaId)!;
+  return (
+    <main className="flex flex-1 flex-col">
+      {barraConexion}
+      <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-stone-200 bg-stone-50/95 px-4 py-3 backdrop-blur">
+        <button onClick={() => elegirMesa(null)} className="rounded-lg px-2 py-1 text-stone-600 active:bg-stone-200" aria-label="Cambiar mesa">
+          ←
+        </button>
+        <h1 className="text-xl font-bold">{mesa.nombre}</h1>
+      </header>
+
+      {rechazo && (
+        <div className="m-4 rounded-xl bg-red-50 p-3 text-sm text-red-800 ring-1 ring-red-200">
+          <strong>No se envió:</strong> {rechazo}
+        </div>
+      )}
+
+      <section className="p-4">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">Menú</h2>
+        <ul className="mt-2 grid grid-cols-1 gap-2">
+          {catalogo.productos.map((p) => (
+            <li key={p.id}>
+              <button
+                onClick={() => agregar(p)}
+                className="flex w-full items-center justify-between rounded-xl bg-white px-4 py-4 text-left shadow-sm ring-1 ring-stone-200 active:bg-orange-50"
+              >
+                <span className="font-medium">{p.nombre}</span>
+                <span className="text-stone-500">{pesos(p.precioCentavos)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="px-4 pb-32">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">Pedido</h2>
+        {pedido.lineas.length === 0 ? (
+          <p className="mt-2 text-stone-400">Toca un platillo para agregarlo.</p>
+        ) : (
+          <ul className="mt-2 space-y-2">
+            {pedido.lineas.map((l) => (
+              <li
+                key={l.clave}
+                className={`rounded-xl bg-white p-3 shadow-sm ring-1 ${yaNoHay(l) ? "ring-2 ring-red-500" : "ring-stone-200"}`}
+              >
+                {yaNoHay(l) && (
+                  <p className="mb-1 text-sm font-semibold text-red-700">Ya no hay. Quítalo para poder enviar.</p>
+                )}
+                <div className="flex items-center gap-2">
+                  <span className={`flex-1 font-medium ${yaNoHay(l) ? "text-red-700 line-through" : ""}`}>
+                    {nombreDe(l.productoId, l.nombre)}
+                  </span>
+                  <button
+                    onClick={() => cambiarLinea(l.clave, (x) => ({ ...x, cantidad: x.cantidad - 1 }))}
+                    className="h-10 w-10 rounded-lg bg-stone-100 text-xl active:bg-stone-200"
+                    aria-label="Quitar uno"
+                  >
+                    −
+                  </button>
+                  <span className="w-6 text-center text-lg font-semibold">{l.cantidad}</span>
+                  <button
+                    onClick={() => cambiarLinea(l.clave, (x) => ({ ...x, cantidad: x.cantidad + 1 }))}
+                    className="h-10 w-10 rounded-lg bg-stone-100 text-xl active:bg-stone-200"
+                    aria-label="Agregar uno"
+                  >
+                    +
+                  </button>
+                </div>
+                <input
+                  value={l.notas}
+                  onChange={(ev) => {
+                    const notas = ev.target.value.slice(0, 200);
+                    cambiarLinea(l.clave, (x) => ({ ...x, notas }));
+                  }}
+                  placeholder="Nota para cocina (sin cebolla, término…)"
+                  className="mt-2 w-full rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-sm placeholder:text-stone-400 focus:border-orange-400 focus:outline-none"
+                />
+                {l.cantidad > 1 && (
+                  <button onClick={() => separar(l.clave)} className="mt-1 text-xs text-stone-500 underline">
+                    Separar uno (para otra nota)
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+        <button
+          onClick={enviar}
+          disabled={pedido.lineas.length === 0 || hayNoDisponibles}
+          className="flex w-full items-center justify-between rounded-2xl bg-orange-600 px-5 py-4 text-lg font-semibold text-white active:bg-orange-700 disabled:bg-stone-300"
+        >
+          <span>{hayNoDisponibles ? "Quita lo que ya no hay" : `Enviar a cocina${piezas ? ` (${piezas})` : ""}`}</span>
+          <span className="text-base font-normal opacity-90">{pesos(totalEstimado)}</span>
+        </button>
+      </footer>
+    </main>
+  );
+}
+
+function EstadoTicket({ impresion, impresora }: { impresion: Impresion | null; impresora: EstadoImpresora | null }) {
+  if (!impresion) return null;
+  // Un ticket en cola detrás de otros no ha fallado él mismo, pero si la
+  // impresora está caída tampoco va a salir: se avisa igual.
+  if (impresion.estado === "en-cola" && impresora && !impresora.ok) {
+    impresion = { estado: "reintentando", error: impresora.error };
+  }
+  const textos: Record<Impresion["estado"], string> = {
+    "en-cola": "Imprimiendo en cocina…",
+    impreso: "✓ Ticket impreso en cocina",
+    reintentando: "La impresora de cocina no responde. Se reintenta sola; avisa en cocina.",
+    fallido: "No se pudo imprimir el ticket. Avisa en cocina.",
+  };
+  const problema = impresion.estado === "reintentando" || impresion.estado === "fallido";
+  return (
+    <p
+      role="status"
+      className={`mt-2 max-w-xs rounded-xl px-4 py-2 text-sm font-semibold ${
+        problema ? "bg-amber-300 text-amber-950" : "bg-white/15"
+      }`}
+    >
+      {textos[impresion.estado]}
+      {problema && impresion.error && <span className="block font-normal opacity-80">({impresion.error})</span>}
+    </p>
+  );
+}

@@ -1,0 +1,130 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { Empleado } from "./almacen";
+
+const ROLES_QUE_TOMAN_PEDIDOS = ["mesero", "caja", "admin"];
+
+/** Pantalla de entrada: tocar tu nombre y escribir tu PIN. */
+export function Entrada({ aviso, onEntrar }: { aviso?: string; onEntrar: (e: Empleado) => void }) {
+  const [empleados, setEmpleados] = useState<Empleado[] | null>(null);
+  const [errorLista, setErrorLista] = useState(false);
+  const [elegido, setElegido] = useState<Empleado | null>(null);
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [intento, setIntento] = useState(0);
+
+  useEffect(() => {
+    fetch("/api/empleados", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((j: { empleados: Empleado[] }) => {
+        setEmpleados(j.empleados.filter((e) => ROLES_QUE_TOMAN_PEDIDOS.includes(e.rol)));
+        setErrorLista(false);
+      })
+      .catch(() => setErrorLista(true));
+  }, [intento]);
+
+  async function entrar(pinCompleto: string) {
+    if (!elegido || enviando) return;
+    setEnviando(true);
+    setError(null);
+    try {
+      const r = await fetch("/api/sesion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ empleadoId: elegido.id, pin: pinCompleto }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      const cuerpo = await r.json().catch(() => ({}));
+      if (r.ok) return onEntrar(cuerpo.empleado);
+      setError(cuerpo.error ?? "No se pudo entrar");
+      setPin("");
+    } catch {
+      setError("Sin conexión con el servidor");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  const teclear = (d: string) => {
+    if (enviando) return;
+    setError(null);
+    setPin((p) => (p.length < 6 ? p + d : p));
+  };
+
+  return (
+    <main className="flex flex-1 flex-col p-4">
+      {aviso && <p className="mb-4 rounded-xl bg-amber-100 p-3 text-sm font-medium text-amber-900">{aviso}</p>}
+
+      {!elegido ? (
+        <>
+          <h1 className="text-2xl font-bold">¿Quién eres?</h1>
+          {errorLista ? (
+            <div className="mt-6 text-center">
+              <p className="text-stone-600">No se pudo cargar la lista. ¿Hay conexión?</p>
+              <button onClick={() => setIntento((n) => n + 1)} className="mt-3 rounded-xl bg-stone-900 px-6 py-3 font-semibold text-white">
+                Reintentar
+              </button>
+            </div>
+          ) : empleados === null ? (
+            <p className="mt-6 text-stone-500">Cargando…</p>
+          ) : empleados.length === 0 ? (
+            <p className="mt-6 text-stone-600">
+              No hay meseros dados de alta. En la computadora del local: <code>npm run empleados -- agregar mesero 1234 Nombre</code>
+            </p>
+          ) : (
+            <ul className="mt-4 grid grid-cols-2 gap-3">
+              {empleados.map((e) => (
+                <li key={e.id}>
+                  <button
+                    onClick={() => setElegido(e)}
+                    className="h-20 w-full rounded-2xl bg-white text-lg font-semibold shadow-sm ring-1 ring-stone-200 active:bg-stone-100"
+                  >
+                    {e.nombre}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : (
+        <div className="mx-auto flex w-full max-w-xs flex-1 flex-col">
+          <button onClick={() => (setElegido(null), setPin(""), setError(null))} className="self-start text-stone-600">
+            ← Cambiar
+          </button>
+          <h1 className="mt-2 text-center text-2xl font-bold">{elegido.nombre}</h1>
+          <p className="text-center text-stone-500">Escribe tu PIN</p>
+          <div className="my-5 flex justify-center gap-3" aria-label={`${pin.length} dígitos`}>
+            {Array.from({ length: Math.max(4, pin.length) }, (_, i) => (
+              <span key={i} className={`h-4 w-4 rounded-full ${i < pin.length ? "bg-stone-900" : "bg-stone-300"}`} />
+            ))}
+          </div>
+          <p role="alert" className="min-h-6 text-center text-sm font-medium text-red-700">
+            {error}
+          </p>
+          <div className="mt-2 grid grid-cols-3 gap-3">
+            {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
+              <button key={d} onClick={() => teclear(d)} className="h-16 rounded-2xl bg-white text-2xl font-semibold shadow-sm ring-1 ring-stone-200 active:bg-stone-100">
+                {d}
+              </button>
+            ))}
+            <button onClick={() => setPin((p) => p.slice(0, -1))} className="h-16 rounded-2xl text-lg text-stone-600 active:bg-stone-200" aria-label="Borrar">
+              ⌫
+            </button>
+            <button onClick={() => teclear("0")} className="h-16 rounded-2xl bg-white text-2xl font-semibold shadow-sm ring-1 ring-stone-200 active:bg-stone-100">
+              0
+            </button>
+            <button
+              onClick={() => void entrar(pin)}
+              disabled={pin.length < 4 || enviando}
+              className="h-16 rounded-2xl bg-orange-600 text-lg font-semibold text-white active:bg-orange-700 disabled:bg-stone-300"
+            >
+              {enviando ? "…" : "Entrar"}
+            </button>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
