@@ -37,6 +37,17 @@ export function envolver(texto: string, ancho: number): string[] {
   return renglones;
 }
 
+/**
+ * Renglones de una fila "texto ......... importe": el texto se envuelve en el espacio
+ * que deja el importe, que va alineado a la derecha en el primer renglón.
+ */
+export function fila(izq: string, der: string, ancho: number): string[] {
+  const espacio = Math.max(8, ancho - der.length - 1);
+  const rs = envolver(izq, espacio);
+  rs[0] = rs[0].padEnd(ancho - der.length) + der;
+  return rs;
+}
+
 // ---------- Consola (sin impresora configurada) ----------
 
 export function imprimirEnConsola(bloques: Bloque[], encabezado: string) {
@@ -60,6 +71,9 @@ export function imprimirEnConsola(bloques: Bloque[], encabezado: string) {
       }
       case "nota":
         out.push(...envolver(b.texto, ANCHO / 2).map((r) => `▓ ${r.toUpperCase()}`));
+        break;
+      case "fila":
+        out.push(...fila(b.izq, b.der, b.grande ? ANCHO / 2 : ANCHO));
         break;
       case "linea":
         out.push("-".repeat(ANCHO));
@@ -152,6 +166,12 @@ export async function imprimirEnTermica(bloques: Bloque[]) {
         p.setTextSize(1, 1);
         for (const r of envolver(b.texto, ANCHO / 2)) p.println(r);
         p.invert(false);
+        p.bold(false);
+        break;
+      case "fila":
+        if (b.negrita) p.bold(true);
+        if (b.grande) p.setTextSize(1, 1);
+        for (const r of fila(b.izq, b.der, b.grande ? ANCHO / 2 : ANCHO)) p.println(r);
         p.bold(false);
         break;
       case "linea":

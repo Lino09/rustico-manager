@@ -5,6 +5,10 @@ import { autorizarSupervisor, ROLES_SUPERVISOR, type Empleado } from "./auth";
 import { comandaPorId, comandasDeCuentas, contenidoDe, ErrorDeNegocio, type Comanda } from "./comandas";
 import { publicar } from "./eventos";
 import { despertarColaImpresion } from "./impresion/senal";
+import type { ContenidoCuenta } from "./impresion/plantillas";
+import type { Pago } from "./caja-tipos";
+
+const ahora = () => new Date().toISOString();
 
 // ---------- Cuentas abiertas ----------
 
@@ -14,25 +18,132 @@ export type Cuenta = {
   mesa: string;
   /** null = la cuenta normal de la mesa; texto = cuenta aparte ("Juan"). */
   nombre: string | null;
+  estado: "abierta" | "cerrada" | "cancelada";
   abiertaEn: string;
+  /** Quien la abrió (a quien le toca la propina). */
+  mesero: string | null;
   /** Suma de las rondas, sin lo cancelado. */
   totalCentavos: number;
+  /** Pagos ya hechos (cuenta pagada en partes), sin los anulados. */
+  pagos: Pago[];
+  pagadoCentavos: number;
   comandas: Comanda[];
 };
 
-export function listarCuentasAbiertas(): Cuenta[] {
+type FilaCuenta = Omit<Cuenta, "comandas" | "totalCentavos" | "pagos" | "pagadoCentavos">;
+
+function cuentasDonde(where: string, ...args: unknown[]): Cuenta[] {
   const filas = db()
     .prepare(
-      `SELECT cu.id, cu.mesa_id AS mesaId, m.nombre AS mesa, cu.nombre, cu.abierta_en AS abiertaEn
-       FROM cuentas cu JOIN mesas m ON m.id = cu.mesa_id
-       WHERE cu.estado = 'abierta' ORDER BY m.orden, m.id, cu.id`,
+      `SELECT cu.id, cu.mesa_id AS mesaId, m.nombre AS mesa, cu.nombre, cu.estado, cu.abierta_en AS abiertaEn, e.nombre AS mesero
+       FROM cuentas cu JOIN mesas m ON m.id = cu.mesa_id LEFT JOIN empleados e ON e.id = cu.abierta_por
+       WHERE ${where}`,
     )
-    .all() as Omit<Cuenta, "comandas" | "totalCentavos">[];
-  const comandas = comandasDeCuentas(filas.map((c) => c.id));
+    .all(...args) as FilaCuenta[];
+  const ids = filas.map((c) => c.id);
+  const comandas = comandasDeCuentas(ids);
+  const pagos = pagosDeCuentas(ids);
   return filas.map((c) => {
     const cs = comandas.get(c.id) ?? [];
-    return { ...c, comandas: cs, totalCentavos: cs.reduce((s, x) => s + x.totalCentavos, 0) };
+    const ps = pagos.get(c.id) ?? [];
+    return {
+      ...c,
+      comandas: cs,
+      totalCentavos: cs.reduce((s, x) => s + x.totalCentavos, 0),
+      pagos: ps,
+      pagadoCentavos: ps.reduce((s, p) => s + p.montoCentavos, 0),
+    };
   });
+}
+
+export function listarCuentasAbiertas(): Cuenta[] {
+  return cuentasDonde(`cu.estado = 'abierta' ORDER BY m.orden, m.id, cu.id`);
+}
+
+export function cuentaPorId(id: number): Cuenta | undefined {
+  return cuentasDonde(`cu.id = ?`, id)[0];
+}
+
+function pagosDeCuentas(cuentaIds: number[]): Map<number, Pago[]> {
+  const mapa = new Map<number, Pago[]>();
+  if (!cuentaIds.length) return mapa;
+  const filas = db()
+    .prepare(
+      `SELECT p.id, p.cuenta_id AS cuentaId, p.metodo, p.monto_centavos AS montoCentavos, p.propina_centavos AS propinaCentavos,
+              p.recibido_centavos AS recibidoCentavos, e.nombre AS empleado, p.creado_en AS creadoEn
+       FROM pagos p JOIN empleados e ON e.id = p.empleado_id
+       WHERE p.anulado = 0 AND p.cuenta_id IN (SELECT value FROM json_each(?)) ORDER BY p.id`,
+    )
+    .all(JSON.stringify(cuentaIds)) as Pago[];
+  for (const p of filas) {
+    if (!mapa.has(p.cuentaId)) mapa.set(p.cuentaId, []);
+    mapa.get(p.cuentaId)!.push(p);
+  }
+  return mapa;
+}
+
+/** Total y pagado de una cuenta, directo de la base (para validar dentro de transacciones). */
+export function saldoDeCuenta(cuentaId: number): { totalCentavos: number; pagadoCentavos: number } {
+  return db()
+    .prepare(
+      `SELECT (SELECT coalesce(sum(total_centavos), 0) FROM comandas WHERE cuenta_id = ?) AS totalCentavos,
+              (SELECT coalesce(sum(monto_centavos), 0) FROM pagos WHERE cuenta_id = ? AND anulado = 0) AS pagadoCentavos`,
+    )
+    .get(cuentaId, cuentaId) as { totalCentavos: number; pagadoCentavos: number };
+}
+
+// ---------- Ticket de la cuenta (lo que se le lleva al cliente) ----------
+
+export const NOMBRE_RESTAURANTE = process.env.RESTAURANTE_NOMBRE || "Rústico Grill House";
+
+/** Junta lo pedido en todas las rondas: "3 Nachos" en vez de "1 + 2 Nachos". Sin lo cancelado. */
+export function contenidoCuenta(c: Cuenta): ContenidoCuenta {
+  const lineas = new Map<string, ContenidoCuenta["lineas"][number]>();
+  for (const comanda of c.comandas) {
+    for (const l of comanda.lineas) {
+      const cantidad = l.cantidad - l.cancelada;
+      if (cantidad <= 0) continue;
+      const detalle = l.opciones.map((o) => o.nombre).join(", ");
+      const clave = `${l.nombre}|${detalle}|${l.precioUnitarioCentavos}`;
+      const previa = lineas.get(clave);
+      if (previa) {
+        previa.cantidad += cantidad;
+        previa.importeCentavos += cantidad * l.precioUnitarioCentavos;
+      } else {
+        lineas.set(clave, { cantidad, nombre: l.nombre, detalle: detalle || null, importeCentavos: cantidad * l.precioUnitarioCentavos });
+      }
+    }
+  }
+  return {
+    restaurante: NOMBRE_RESTAURANTE,
+    cuentaId: c.id,
+    mesa: c.mesa,
+    cuenta: c.nombre,
+    mesero: c.mesero,
+    impresaEn: ahora(),
+    lineas: [...lineas.values()],
+    totalCentavos: c.totalCentavos,
+    pagos: c.pagos.map((p) => ({
+      metodo: p.metodo,
+      montoCentavos: p.montoCentavos,
+      propinaCentavos: p.propinaCentavos,
+      cambioCentavos: p.recibidoCentavos == null ? 0 : p.recibidoCentavos - p.montoCentavos - p.propinaCentavos,
+    })),
+    pendienteCentavos: c.totalCentavos - c.pagadoCentavos,
+  };
+}
+
+/** Manda a imprimir la cuenta. La puede pedir cualquiera con sesión (el mesero la lleva a la mesa). */
+export function imprimirCuenta(cuentaId: number): Cuenta {
+  const c = cuentaPorId(cuentaId);
+  if (!c) throw new ErrorDeNegocio("Esa cuenta no existe", 404);
+  if (c.estado === "cancelada") throw new ErrorDeNegocio("Esa cuenta se canceló completa; no hay nada que cobrar");
+  if (!c.comandas.length) throw new ErrorDeNegocio("Esa cuenta todavía no tiene nada");
+  db()
+    .prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('cuenta', NULL, ?)`)
+    .run(JSON.stringify(contenidoCuenta(c)));
+  despertarColaImpresion();
+  return c;
 }
 
 // ---------- Acciones sobre una comanda ya enviada ----------
@@ -61,8 +172,6 @@ const PUEDE: Record<"lista" | "reimprimir", Empleado["rol"][]> = {
   lista: ["cocina", "admin", "caja"],
   reimprimir: ["mesero", "cocina", "caja", "admin"],
 };
-
-const ahora = () => new Date().toISOString();
 
 function exigirComanda(comandaId: number): Comanda {
   const c = comandaPorId(comandaId);
@@ -117,9 +226,13 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
 
   const c = exigirComanda(a.comandaId);
   if (c.estado === "cancelada") throw new ErrorDeNegocio("Esa comanda ya estaba cancelada");
+  const estadoCuenta = c.cuentaId == null ? null : (conexion.prepare(`SELECT estado FROM cuentas WHERE id = ?`).get(c.cuentaId) as { estado: string }).estado;
+  if (estadoCuenta && estadoCuenta !== "abierta") {
+    throw new ErrorDeNegocio("Esa cuenta ya se cobró. Para cancelar, caja tiene que anular el pago primero.", 409);
+  }
 
   // Qué se cancela: una línea (todas o algunas piezas) o todo lo que queda.
-  let afectadas: { lineaId: number; nombre: string; opciones: string[]; cantidad: number }[];
+  let afectadas: { lineaId: number; nombre: string; opciones: string[]; cantidad: number; precio: number }[];
   if (a.lineaId != null) {
     const l = c.lineas.find((x) => x.id === a.lineaId);
     if (!l) throw new ErrorDeNegocio("Ese platillo no es de esta comanda", 404);
@@ -127,21 +240,38 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
     const cantidad = a.cantidad ?? quedan;
     if (quedan === 0) throw new ErrorDeNegocio(`${l.nombre} ya estaba cancelado`);
     if (cantidad > quedan) throw new ErrorDeNegocio(`Sólo quedan ${quedan} de ${l.nombre}`);
-    afectadas = [{ lineaId: l.id, nombre: l.nombre, opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`), cantidad }];
+    afectadas = [
+      { lineaId: l.id, nombre: l.nombre, opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`), cantidad, precio: l.precioUnitarioCentavos },
+    ];
   } else {
     afectadas = c.lineas
       .filter((l) => l.cantidad > l.cancelada)
-      .map((l) => ({ lineaId: l.id, nombre: l.nombre, opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`), cantidad: l.cantidad - l.cancelada }));
+      .map((l) => ({
+        lineaId: l.id,
+        nombre: l.nombre,
+        opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`),
+        cantidad: l.cantidad - l.cancelada,
+        precio: l.precioUnitarioCentavos,
+      }));
   }
 
   const sumar = conexion.prepare(`UPDATE comanda_lineas SET cancelada = cancelada + ? WHERE id = ?`);
   for (const x of afectadas) sumar.run(x.cantidad, x.lineaId);
   conexion
     .prepare(
-      `INSERT INTO cancelaciones (envio_id, comanda_id, linea_id, cantidad, motivo, empleado_id, autorizo_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO cancelaciones (envio_id, comanda_id, linea_id, cantidad, motivo, empleado_id, autorizo_id, monto_centavos)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(a.envioId, c.id, a.lineaId ?? null, afectadas.reduce((s, x) => s + x.cantidad, 0), a.motivo, yo.id, autorizo.id);
+    .run(
+      a.envioId,
+      c.id,
+      a.lineaId ?? null,
+      afectadas.reduce((s, x) => s + x.cantidad, 0),
+      a.motivo,
+      yo.id,
+      autorizo.id,
+      afectadas.reduce((s, x) => s + x.cantidad * x.precio, 0),
+    );
 
   // Total sin lo cancelado; si ya no queda nada, la comanda entera queda cancelada.
   const { total, quedan } = conexion
@@ -154,6 +284,21 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
   conexion
     .prepare(`UPDATE comandas SET total_centavos = ?, estado = CASE WHEN ? = 0 THEN 'cancelada' ELSE estado END WHERE id = ?`)
     .run(total, quedan, c.id);
+
+  if (c.cuentaId != null) {
+    const saldo = saldoDeCuenta(c.cuentaId);
+    if (saldo.totalCentavos < saldo.pagadoCentavos) {
+      // La transacción se deshace completa.
+      throw new ErrorDeNegocio("Ya se pagó parte de esta cuenta y quedaría pagado de más. Caja tiene que anular un pago primero.", 409);
+    }
+    // Se canceló todo y no hay pagos: la cuenta se cierra sola y la mesa queda libre.
+    const vivas = conexion.prepare(`SELECT count(*) AS n FROM comandas WHERE cuenta_id = ? AND estado != 'cancelada'`).get(c.cuentaId) as { n: number };
+    if (vivas.n === 0 && saldo.pagadoCentavos === 0) {
+      conexion
+        .prepare(`UPDATE cuentas SET estado = 'cancelada', cerrada_en = ?, cerrada_por = ? WHERE id = ?`)
+        .run(ahora(), autorizo.id, c.cuentaId);
+    }
+  }
 
   // Aviso impreso para cocina.
   const contenido: ContenidoCancelacion = {

@@ -220,7 +220,7 @@ export default function AppMesero() {
     if (ev.tipo === "hola" || ev.tipo === "impresora") setImpresora(ev.impresora);
     // El admin cambió el menú o las mesas (o se reconectó y pudo perderse el aviso).
     if (ev.tipo === "catalogo" || ev.tipo === "hola") cargarCatalogo();
-    if (ev.tipo === "hola" || ev.tipo === "comanda.creada" || ev.tipo === "comanda.actualizada") cargarCuentas();
+    if (ev.tipo === "hola" || ev.tipo === "comanda.creada" || ev.tipo === "comanda.actualizada" || ev.tipo === "cuenta.actualizada") cargarCuentas();
     if (ev.tipo === "impresion" && ev.comandaId != null) {
       const id = ev.comandaId;
       setImpresiones((m) => ({ ...m, [id]: ev.impresion }));

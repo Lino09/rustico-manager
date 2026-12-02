@@ -1,0 +1,473 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { AccionCajaEntrada, EstadoCaja } from "@/lib/caja";
+import type { Cuenta } from "@/lib/cuentas";
+import { NOMBRE_METODO } from "@/lib/caja-tipos";
+import { useEventos } from "@/lib/cliente/use-eventos";
+import { Entrada } from "../mesero/entrada";
+import { pesos, type Empleado } from "../mesero/almacen";
+import { aCentavos, Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja } from "../admin/ui";
+import { Cobrar } from "./cobrar";
+import { Corte, ResumenVista } from "./corte";
+
+export const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+/** Respuesta de una acción: el JSON completo si salió bien, o el error. */
+export type Respuesta = { ok: true; j: Record<string, unknown> } | { ok: false; error: string; status: number; j: Record<string, unknown> };
+export type HacerCaja = (a: AccionCajaEntrada) => Promise<Respuesta>;
+
+/** Lo pedido en todas las rondas, junto por platillo y sin lo cancelado (igual que el ticket). */
+export function lineasDeCuenta(cu: Cuenta) {
+  const m = new Map<string, { cantidad: number; nombre: string; detalle: string; importe: number }>();
+  for (const c of cu.comandas)
+    for (const l of c.lineas) {
+      const cantidad = l.cantidad - l.cancelada;
+      if (cantidad <= 0) continue;
+      const detalle = l.opciones.map((o) => o.nombre).join(", ");
+      const clave = `${l.nombre}|${detalle}|${l.precioUnitarioCentavos}`;
+      const x = m.get(clave) ?? { cantidad: 0, nombre: l.nombre, detalle, importe: 0 };
+      x.cantidad += cantidad;
+      x.importe += cantidad * l.precioUnitarioCentavos;
+      m.set(clave, x);
+    }
+  return [...m.values()];
+}
+
+const nombreCuenta = (cu: Cuenta) => (cu.nombre ? `${cu.mesa} · ${cu.nombre}` : cu.mesa);
+
+export default function AppCaja() {
+  const [estado, setEstado] = useState<EstadoCaja | null>(null);
+  /** undefined = revisando; null = hay que entrar con PIN. */
+  const [yo, setYo] = useState<Empleado | null | undefined>(undefined);
+  const [noPuede, setNoPuede] = useState(false);
+  const [errorCarga, setErrorCarga] = useState(false);
+  const [pestana, setPestana] = useState<"cuentas" | "corte">("cuentas");
+  const [detalle, setDetalle] = useState<number | null>(null);
+  /** Copia de la cuenta al empezar a cobrar: si se paga completa sale de la lista, pero la hoja sigue. */
+  const [cobrando, setCobrando] = useState<Cuenta | null>(null);
+  const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
+  const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const avisar = useCallback((texto: string, error = false) => {
+    clearTimeout(timerAviso.current);
+    setAviso({ texto, error });
+    timerAviso.current = setTimeout(() => setAviso(null), error ? 6_000 : 2_500);
+  }, []);
+
+  const cargar = useCallback(() => {
+    fetch("/api/caja", { cache: "no-store" })
+      .then(async (r) => {
+        if (r.status === 401) return setYo(null);
+        if (r.status === 403) return setNoPuede(true);
+        if (!r.ok) throw new Error();
+        const j: { estado: EstadoCaja; yo: Empleado } = await r.json();
+        setEstado(j.estado);
+        setYo(j.yo);
+        setNoPuede(false);
+        setErrorCarga(false);
+      })
+      .catch(() => setErrorCarga(true));
+  }, []);
+
+  useEffect(() => {
+    cargar();
+  }, [cargar]);
+
+  // Varios cambios seguidos (una ronda con su impresión, un cobro) = una sola recarga.
+  const timerRecarga = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timerRecarga.current), []);
+  const conectado = useEventos((e) => {
+    if (["hola", "turno", "cuenta.actualizada", "comanda.creada", "comanda.actualizada"].includes(e.tipo)) {
+      clearTimeout(timerRecarga.current);
+      timerRecarga.current = setTimeout(cargar, 250);
+    }
+  });
+
+  const hacer: HacerCaja = async (accion) => {
+    try {
+      const r = await fetch("/api/caja", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(accion),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) {
+        setEstado(j.estado);
+        return { ok: true, j };
+      }
+      if (r.status === 401) setYo(null);
+      return { ok: false, error: j.error ?? `Error ${r.status}`, status: r.status, j };
+    } catch {
+      return { ok: false, error: "Sin conexión con el servidor; no se guardó", status: 0, j: {} };
+    }
+  };
+
+  /** Para acciones sin pantalla propia: muestra el resultado como aviso. */
+  const hacerYAvisar = async (accion: AccionCajaEntrada, exito: string) => {
+    const r = await hacer(accion);
+    if (r.ok) avisar(exito);
+    else avisar(r.error, true);
+    return r.ok;
+  };
+
+  const salir = async () => {
+    await fetch("/api/sesion", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+    setNoPuede(false);
+    setEstado(null);
+    setYo(null);
+  };
+
+  if (errorCarga && !estado) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+        <p className="text-stone-600">No se pudo conectar con el servidor.</p>
+        <button onClick={() => cargar()} className={claseBotonPrincipal}>
+          Reintentar
+        </button>
+      </main>
+    );
+  }
+  if (noPuede) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+        <p className="text-lg font-semibold">Sólo caja o un administrador pueden cobrar.</p>
+        <button onClick={() => void salir()} className={claseBotonPrincipal}>
+          Entrar con otro usuario
+        </button>
+      </main>
+    );
+  }
+  if (yo === null) {
+    return (
+      <Entrada
+        roles={["caja", "admin"]}
+        sinNadie="No hay nadie de caja dado de alta. Un administrador puede agregarlo en Admin → Empleados."
+        onEntrar={() => cargar()}
+      />
+    );
+  }
+  if (!estado || !yo) return <p className="p-6 text-stone-500">Cargando…</p>;
+
+  const cuentaDetalle = detalle == null ? null : (estado.cuentas.find((c) => c.id === detalle) ?? null);
+  const cuentaCobrando = cobrando ? (estado.cuentas.find((c) => c.id === cobrando.id) ?? null) : null;
+
+  return (
+    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-10">
+      <header className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-stone-200 bg-stone-50/95 px-4 py-3 backdrop-blur">
+        <h1 className="text-2xl font-bold">Caja</h1>
+        <span className={`flex items-center gap-1.5 text-sm ${conectado ? "text-green-700" : "text-red-700"}`}>
+          <span className={`h-2.5 w-2.5 rounded-full ${conectado ? "bg-green-500" : "animate-pulse bg-red-500"}`} />
+          {conectado ? "En vivo" : "Reconectando…"}
+        </span>
+        {estado.turno && <span className="text-sm text-stone-500">Turno desde {hora(estado.turno.abiertoEn)}</span>}
+        <span className="ml-auto text-sm text-stone-600">{yo.nombre}</span>
+        <button onClick={() => void salir()} className="rounded-lg px-2 py-1 text-sm text-stone-600 ring-1 ring-stone-300 active:bg-stone-100">
+          Salir
+        </button>
+      </header>
+
+      {aviso && (
+        <p
+          role={aviso.error ? "alert" : "status"}
+          className={`fixed inset-x-4 bottom-6 z-50 mx-auto max-w-md rounded-xl px-4 py-3 text-center font-semibold shadow-lg ${
+            aviso.error ? "bg-red-600 text-white" : "bg-stone-900 text-white"
+          }`}
+        >
+          {aviso.texto}
+        </p>
+      )}
+
+      {!estado.turno ? (
+        <SinTurno estado={estado} hacer={hacer} avisar={avisar} />
+      ) : (
+        <>
+          <nav className="mt-4 flex gap-2" aria-label="Secciones">
+            {(
+              [
+                ["cuentas", `Cuentas abiertas (${estado.cuentas.length})`],
+                ["corte", "Corte"],
+              ] as const
+            ).map(([id, nombre]) => (
+              <button
+                key={id}
+                onClick={() => setPestana(id)}
+                aria-pressed={pestana === id}
+                className={`rounded-full px-4 py-2 font-semibold ${pestana === id ? "bg-stone-900 text-white" : "bg-white text-stone-700 ring-1 ring-stone-300"}`}
+              >
+                {nombre}
+              </button>
+            ))}
+          </nav>
+
+          {pestana === "cuentas" ? (
+            estado.cuentas.length === 0 ? (
+              <p className="mt-16 text-center text-lg text-stone-500">No hay cuentas abiertas</p>
+            ) : (
+              <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {estado.cuentas.map((cu) => {
+                  const falta = cu.totalCentavos - cu.pagadoCentavos;
+                  return (
+                    <li key={cu.id}>
+                      <button
+                        onClick={() => setDetalle(cu.id)}
+                        aria-label={`Cuenta ${nombreCuenta(cu)}`}
+                        className="flex w-full flex-col rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-stone-200 active:bg-stone-100"
+                      >
+                        <span className="flex w-full items-baseline gap-2">
+                          <span className="flex-1 text-lg font-bold">{nombreCuenta(cu)}</span>
+                          <span className="text-xl font-bold">{pesos(falta)}</span>
+                        </span>
+                        <span className="text-sm text-stone-500">
+                          {cu.mesero ?? "—"} · desde {hora(cu.abiertaEn)} · {cu.comandas.length} ronda{cu.comandas.length === 1 ? "" : "s"}
+                        </span>
+                        {cu.pagadoCentavos > 0 && (
+                          <span className="mt-1 text-sm font-semibold text-green-700">
+                            Pagado {pesos(cu.pagadoCentavos)} de {pesos(cu.totalCentavos)}
+                          </span>
+                        )}
+                        {falta === 0 && <span className="mt-1 text-sm font-semibold text-amber-700">Nada que cobrar: ciérrala</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          ) : (
+            estado.resumen && <Corte resumen={estado.resumen} hacer={hacer} avisar={avisar} />
+          )}
+        </>
+      )}
+
+      {cuentaDetalle && !cobrando && (
+        <DetalleCuenta
+          cuenta={cuentaDetalle}
+          hayTurno={!!estado.turno}
+          onCerrar={() => setDetalle(null)}
+          onCobrar={() => setCobrando(cuentaDetalle)}
+          hacer={hacer}
+          hacerYAvisar={hacerYAvisar}
+        />
+      )}
+
+      {cobrando && (
+        <Cobrar
+          inicial={cobrando}
+          actual={cuentaCobrando}
+          hacer={hacer}
+          onImprimir={(cuentaId) => void hacerYAvisar({ accion: "cuenta.imprimir", cuentaId }, "Imprimiendo comprobante")}
+          onCerrar={() => {
+            setCobrando(null);
+            if (!cuentaCobrando) setDetalle(null);
+          }}
+        />
+      )}
+    </main>
+  );
+}
+
+// ---------- Sin turno: abrirlo (y ver el último corte) ----------
+
+function SinTurno({ estado, hacer, avisar }: { estado: EstadoCaja; hacer: HacerCaja; avisar: (t: string, e?: boolean) => void }) {
+  const [fondo, setFondo] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const fondoCentavos = fondo.trim() === "" ? 0 : aCentavos(fondo);
+  const ultimo = estado.ultimoCorte;
+
+  return (
+    <div className="mt-6 space-y-6">
+      <form
+        className="mx-auto max-w-md rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (fondoCentavos == null) return;
+          setEnviando(true);
+          const r = await hacer({ accion: "turno.abrir", fondoCentavos });
+          setEnviando(false);
+          if (r.ok) avisar("Turno abierto");
+          else avisar(r.error, true);
+        }}
+      >
+        <h2 className="text-xl font-bold">Abrir turno</h2>
+        <p className="mt-1 text-sm text-stone-600">Para cobrar hay que abrir el turno. Cuenta el efectivo que hay en el cajón para dar cambio.</p>
+        <div className="mt-4">
+          <Campo etiqueta="Fondo de caja (efectivo inicial)">
+            <input inputMode="decimal" value={fondo} onChange={(e) => setFondo(e.target.value)} placeholder="$0" className={claseInput} />
+          </Campo>
+          {fondoCentavos == null && <p className="mt-1 text-sm text-red-700">Escribe una cantidad válida, por ejemplo 500</p>}
+        </div>
+        <button disabled={enviando || fondoCentavos == null} className={`${claseBotonPrincipal} mt-4 w-full`}>
+          Abrir turno con {pesos(fondoCentavos ?? 0)}
+        </button>
+      </form>
+
+      {estado.cuentas.length > 0 && (
+        <p className="mx-auto max-w-md rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900">
+          Hay {estado.cuentas.length} cuenta{estado.cuentas.length === 1 ? "" : "s"} abierta{estado.cuentas.length === 1 ? "" : "s"} esperando cobro.
+        </p>
+      )}
+
+      {ultimo && (
+        <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200" aria-label="Último corte">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <h2 className="flex-1 text-lg font-bold">
+              Último corte · turno #{ultimo.turno.id}
+              {ultimo.turno.cerradoEn && <span className="block text-sm font-normal text-stone-500">Cerró {ultimo.turno.cerradoPor} a las {hora(ultimo.turno.cerradoEn)}</span>}
+            </h2>
+            <button
+              onClick={async () => {
+                const r = await hacer({ accion: "corte.reimprimir", turnoId: ultimo.turno.id });
+                if (r.ok) avisar("Reimprimiendo el corte");
+                else avisar(r.error, true);
+              }}
+              className={claseBotonSecundario}
+            >
+              Reimprimir corte
+            </button>
+          </div>
+          <ResumenVista r={ultimo} />
+        </section>
+      )}
+    </div>
+  );
+}
+
+// ---------- Detalle de una cuenta ----------
+
+function DetalleCuenta({
+  cuenta: cu,
+  hayTurno,
+  onCerrar,
+  onCobrar,
+  hacer,
+  hacerYAvisar,
+}: {
+  cuenta: Cuenta;
+  hayTurno: boolean;
+  onCerrar: () => void;
+  onCobrar: () => void;
+  hacer: HacerCaja;
+  hacerYAvisar: (a: AccionCajaEntrada, exito: string) => Promise<boolean>;
+}) {
+  const [anulando, setAnulando] = useState<{ pagoId: number; motivo: string; error?: string } | null>(null);
+  const falta = cu.totalCentavos - cu.pagadoCentavos;
+  const lineas = lineasDeCuenta(cu);
+
+  return (
+    <Hoja
+      titulo={`Cuenta ${nombreCuenta(cu)}`}
+      onCerrar={onCerrar}
+      pie={
+        <>
+          <button
+            onClick={() => void hacerYAvisar({ accion: "cuenta.imprimir", cuentaId: cu.id }, "Imprimiendo la cuenta")}
+            disabled={cu.totalCentavos === 0}
+            className={claseBotonSecundario}
+          >
+            Imprimir cuenta
+          </button>
+          {falta > 0 ? (
+            <button onClick={onCobrar} disabled={!hayTurno} className={`${claseBotonPrincipal} flex-1`}>
+              Cobrar {pesos(falta)}
+            </button>
+          ) : (
+            <button
+              onClick={async () => {
+                if (await hacerYAvisar({ accion: "cuenta.cerrar", cuentaId: cu.id }, "Cuenta cerrada")) onCerrar();
+              }}
+              className={`${claseBotonPrincipal} flex-1`}
+            >
+              Cerrar cuenta
+            </button>
+          )}
+        </>
+      }
+    >
+      <p className="text-sm text-stone-500">
+        {cu.mesero ?? "—"} · abierta {hora(cu.abiertaEn)} · cuenta #{cu.id}
+      </p>
+      <ul className="divide-y divide-stone-100">
+        {lineas.map((l) => (
+          <li key={`${l.nombre}|${l.detalle}|${l.importe}`} className="flex items-start gap-3 py-2">
+            <span className="w-8 shrink-0 text-right font-semibold">{l.cantidad}</span>
+            <span className="flex-1">
+              {l.nombre}
+              {l.detalle && <span className="block text-sm text-stone-500">{l.detalle}</span>}
+            </span>
+            <span className="font-medium tabular-nums">{pesos(l.importe)}</span>
+          </li>
+        ))}
+        {lineas.length === 0 && <li className="py-2 text-stone-500">Todo se canceló.</li>}
+      </ul>
+      <div className="flex items-baseline justify-between border-t border-stone-200 pt-3 text-xl font-bold">
+        <span>Total</span>
+        <span className="tabular-nums">{pesos(cu.totalCentavos)}</span>
+      </div>
+
+      {cu.pagos.length > 0 && (
+        <section aria-label="Pagos">
+          <h3 className="mb-1 font-semibold text-stone-700">Pagos</h3>
+          <ul className="space-y-2">
+            {cu.pagos.map((p) => (
+              <li key={p.id} className="rounded-xl bg-green-50 px-3 py-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="flex-1 font-semibold text-green-900">
+                    {NOMBRE_METODO[p.metodo]} {pesos(p.montoCentavos)}
+                    {p.propinaCentavos > 0 && <span className="font-normal"> + propina {pesos(p.propinaCentavos)}</span>}
+                  </span>
+                  <span className="text-xs text-stone-500">
+                    {hora(p.creadoEn)} · {p.empleado}
+                  </span>
+                </div>
+                {anulando?.pagoId === p.id ? (
+                  <form
+                    className="mt-2 space-y-2"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const r = await hacer({ accion: "pago.anular", pagoId: p.id, motivo: anulando.motivo });
+                      if (r.ok) setAnulando(null);
+                      else setAnulando({ ...anulando, error: r.error });
+                    }}
+                  >
+                    <input
+                      autoFocus
+                      value={anulando.motivo}
+                      onChange={(e) => setAnulando({ ...anulando, motivo: e.target.value, error: undefined })}
+                      placeholder="¿Por qué se anula? (se cobró mal, otro método…)"
+                      aria-label="Motivo de la anulación"
+                      className={claseInput}
+                    />
+                    {anulando.error && (
+                      <p role="alert" className="text-sm font-medium text-red-700">
+                        {anulando.error}
+                      </p>
+                    )}
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => setAnulando(null)} className={claseBotonSecundario}>
+                        No
+                      </button>
+                      <button disabled={anulando.motivo.trim().length < 3} className="rounded-xl bg-red-600 px-4 py-3 font-semibold text-white disabled:bg-stone-300">
+                        Anular pago
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <button onClick={() => setAnulando({ pagoId: p.id, motivo: "" })} className="mt-1 text-sm font-semibold text-red-700">
+                    Anular…
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 flex justify-between text-lg font-bold">
+            <span>Falta</span>
+            <span className="tabular-nums">{pesos(falta)}</span>
+          </p>
+        </section>
+      )}
+      {!hayTurno && <p className="rounded-xl bg-amber-100 px-3 py-2 text-sm text-amber-900">Abre el turno para poder cobrar.</p>}
+    </Hoja>
+  );
+}
+

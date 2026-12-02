@@ -14,7 +14,11 @@ export type Cambio =
   | { tipo: "comanda.actualizada"; comanda: Comanda }
   | { tipo: "impresion"; trabajoId: number; comandaId: number | null; impresion: Impresion }
   /** El admin cambió el menú o las mesas: los teléfonos recargan su catálogo. */
-  | { tipo: "catalogo" };
+  | { tipo: "catalogo" }
+  /** Se cobró, se anuló un pago o se cerró una cuenta: recargar cuentas. */
+  | { tipo: "cuenta.actualizada"; cuentaId: number }
+  /** Se abrió o cerró el turno de caja. */
+  | { tipo: "turno" };
 
 /**
  * `seq` crece con cada cambio. Las respuestas de estado completo (p. ej.

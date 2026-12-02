@@ -3,7 +3,7 @@ import Link from "next/link";
 const roles = [
   { href: "/mesero", nombre: "Mesero", listo: true },
   { href: "/cocina", nombre: "Cocina", listo: true },
-  { href: "#", nombre: "Caja", listo: false },
+  { href: "/caja", nombre: "Caja", listo: true },
   { href: "/admin", nombre: "Admin", listo: true },
 ];
 

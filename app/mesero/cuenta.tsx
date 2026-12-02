@@ -69,6 +69,24 @@ export function VistaMesa({
     if (!e) onCambio();
   };
 
+  const imprimirCuenta = async (cu: Cuenta) => {
+    setOcupado(-cu.id);
+    let error: string | null = null;
+    try {
+      const r = await fetch("/api/cuentas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accion: "imprimir", cuentaId: cu.id }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!r.ok) error = (await r.json().catch(() => ({}))).error ?? `Error ${r.status}`;
+    } catch {
+      error = "Sin conexión con el servidor; no se imprimió";
+    }
+    setOcupado(null);
+    setMensaje(error ? { texto: error, error: true } : { texto: `Imprimiendo la cuenta${cu.nombre ? ` de ${cu.nombre}` : ""} (${pesos(cu.totalCentavos - cu.pagadoCentavos)})`, error: false });
+  };
+
   return (
     <main className="flex flex-1 flex-col">
       {barra}
@@ -105,6 +123,11 @@ export function VistaMesa({
               <h2 className="text-lg font-bold">{cu.nombre ? `Cuenta de ${cu.nombre}` : cuentas.length > 1 ? "Cuenta de la mesa" : "Cuenta"}</h2>
               <span className="text-lg font-bold">{pesos(cu.totalCentavos)}</span>
             </div>
+            {cu.pagadoCentavos > 0 && (
+              <p className="border-b border-stone-100 bg-green-50 px-4 py-2 text-sm font-semibold text-green-800">
+                Ya pagaron {pesos(cu.pagadoCentavos)} · falta {pesos(cu.totalCentavos - cu.pagadoCentavos)}
+              </p>
+            )}
             <ol className="divide-y divide-stone-100">
               {cu.comandas.map((c) => (
                 <li key={c.id} className="px-4 py-3">
@@ -161,6 +184,15 @@ export function VistaMesa({
                 </li>
               ))}
             </ol>
+            <div className="border-t border-stone-100 px-4 py-3">
+              <button
+                onClick={() => void imprimirCuenta(cu)}
+                disabled={ocupado === -cu.id || cu.totalCentavos === 0}
+                className="w-full rounded-xl px-3 py-3 font-semibold text-stone-800 ring-1 ring-stone-300 active:bg-stone-100 disabled:opacity-50"
+              >
+                🧾 Imprimir cuenta{cu.nombre ? ` de ${cu.nombre}` : ""}
+              </button>
+            </div>
             <button
               onClick={() => onAgregar(cu)}
               className="w-full rounded-b-2xl border-t border-stone-100 bg-orange-50 px-4 py-4 text-left text-lg font-semibold text-orange-800 active:bg-orange-100"

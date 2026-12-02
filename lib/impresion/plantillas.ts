@@ -1,11 +1,14 @@
 // Las plantillas producen una lista de bloques independiente de la impresora;
 // `salida.ts` los convierte a ESC/POS o a texto para la consola.
 
+import { NOMBRE_METODO, type MetodoPago, type ResumenTurno } from "../caja-tipos";
+
 export type Bloque =
   | { t: "aviso"; texto: string } // invertido y grande: imposible de ignorar
   | { t: "titulo"; texto: string } // grande y centrado
   | { t: "texto"; texto: string; grande?: boolean; negrita?: boolean; centrado?: boolean }
   | { t: "nota"; texto: string } // invertida, para notas de cocina
+  | { t: "fila"; izq: string; der: string; negrita?: boolean; grande?: boolean } // "2 Pizza ....  $400.00"
   | { t: "linea" }
   | { t: "espacio" };
 
@@ -21,6 +24,24 @@ function hora(iso: string) {
     hour12: false,
   }).format(new Date(iso));
 }
+
+/** "02/12/2026 21:40" */
+function fechaHora(iso: string) {
+  return new Intl.DateTimeFormat("es-MX", {
+    timeZone: ZONA,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })
+    .format(new Date(iso))
+    .replace(",", "");
+}
+
+/** "$1,234.50" (sin espacios raros: la impresora sólo tiene CP850). */
+const pesos = (c: number) => (c < 0 ? "-" : "") + "$" + (Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // ---------- Comanda de cocina: letra grande, sin precios, notas destacadas ----------
 
@@ -118,6 +139,137 @@ export function plantillaCancelacion(c: ContenidoCancelacion, posibleDuplicado: 
   return bloques;
 }
 
+// ---------- Cuenta para el cliente ----------
+
+export type ContenidoCuenta = {
+  restaurante: string;
+  cuentaId: number;
+  mesa: string;
+  cuenta: string | null;
+  mesero: string | null;
+  impresaEn: string;
+  /** Ya juntas por platillo y sin lo cancelado. */
+  lineas: { cantidad: number; nombre: string; detalle: string | null; importeCentavos: number }[];
+  totalCentavos: number;
+  pagos: { metodo: MetodoPago; montoCentavos: number; propinaCentavos: number; cambioCentavos: number }[];
+  pendienteCentavos: number;
+};
+
+function esContenidoCuenta(x: unknown): x is ContenidoCuenta {
+  const c = x as ContenidoCuenta;
+  return typeof c === "object" && c !== null && typeof c.cuentaId === "number" && Array.isArray(c.lineas) && Array.isArray(c.pagos);
+}
+
+export function plantillaCuenta(c: ContenidoCuenta, posibleDuplicado: boolean): Bloque[] {
+  const bloques: Bloque[] = [];
+  if (posibleDuplicado) bloques.push({ t: "texto", texto: "(copia)", centrado: true });
+  bloques.push(
+    { t: "texto", texto: c.restaurante, grande: true, negrita: true, centrado: true },
+    { t: "espacio" },
+    { t: "titulo", texto: titulo(c.mesa, c.cuenta) },
+    { t: "texto", texto: `Cuenta #${c.cuentaId}  ·  ${fechaHora(c.impresaEn)}`, centrado: true },
+  );
+  if (c.mesero) bloques.push({ t: "texto", texto: `Le atendió: ${c.mesero}`, centrado: true });
+  bloques.push({ t: "linea" });
+  for (const l of c.lineas) {
+    bloques.push({ t: "fila", izq: `${l.cantidad} ${l.nombre}`, der: pesos(l.importeCentavos) });
+    if (l.detalle) bloques.push({ t: "texto", texto: `   ${l.detalle}` });
+  }
+  bloques.push({ t: "linea" }, { t: "fila", izq: "TOTAL", der: pesos(c.totalCentavos), negrita: true, grande: true });
+
+  if (c.pagos.length) {
+    bloques.push({ t: "espacio" });
+    for (const p of c.pagos) {
+      bloques.push({ t: "fila", izq: `Pagó ${NOMBRE_METODO[p.metodo].toLowerCase()}`, der: pesos(p.montoCentavos) });
+      if (p.propinaCentavos) bloques.push({ t: "fila", izq: "   Propina", der: pesos(p.propinaCentavos) });
+      if (p.cambioCentavos) bloques.push({ t: "fila", izq: "   Cambio", der: pesos(p.cambioCentavos) });
+    }
+    if (c.pendienteCentavos > 0) bloques.push({ t: "fila", izq: "POR PAGAR", der: pesos(c.pendienteCentavos), negrita: true });
+    else bloques.push({ t: "texto", texto: "PAGADO", negrita: true, centrado: true });
+  }
+
+  bloques.push({ t: "linea" });
+  if (c.pendienteCentavos > 0) {
+    // Propina sugerida sobre lo que falta por pagar.
+    const de = (pct: number) => pesos(Math.round((c.pendienteCentavos * pct) / 100));
+    bloques.push(
+      { t: "texto", texto: "Propina no incluida", centrado: true, negrita: true },
+      { t: "texto", texto: `Sugerida: 10% ${de(10)}  ·  15% ${de(15)}`, centrado: true },
+      { t: "espacio" },
+    );
+  }
+  bloques.push({ t: "texto", texto: "¡Gracias por su visita!", centrado: true });
+  return bloques;
+}
+
+// ---------- Corte de caja ----------
+
+export type ContenidoCorte = ResumenTurno & { restaurante: string; impresoEn: string };
+
+function esContenidoCorte(x: unknown): x is ContenidoCorte {
+  const c = x as ContenidoCorte;
+  return typeof c === "object" && c !== null && typeof c.turno?.id === "number" && Array.isArray(c.porMetodo);
+}
+
+export function plantillaCorte(c: ContenidoCorte, posibleDuplicado: boolean): Bloque[] {
+  const t = c.turno;
+  const bloques: Bloque[] = [];
+  if (posibleDuplicado) bloques.push({ t: "texto", texto: "(copia)", centrado: true });
+  bloques.push(
+    { t: "aviso", texto: "CORTE DE CAJA" },
+    { t: "texto", texto: c.restaurante, centrado: true },
+    { t: "texto", texto: `Turno #${t.id}  ·  impreso ${fechaHora(c.impresoEn)}`, centrado: true },
+    { t: "linea" },
+    { t: "fila", izq: `Abrió: ${t.abiertoPor}`, der: fechaHora(t.abiertoEn) },
+  );
+  if (t.cerradoEn) bloques.push({ t: "fila", izq: `Cerró: ${t.cerradoPor ?? ""}`, der: fechaHora(t.cerradoEn) });
+
+  bloques.push({ t: "linea" }, { t: "texto", texto: "VENTAS", negrita: true });
+  for (const m of c.porMetodo) bloques.push({ t: "fila", izq: `${NOMBRE_METODO[m.metodo]} (${m.pagos})`, der: pesos(m.montoCentavos) });
+  bloques.push(
+    { t: "fila", izq: "Total ventas", der: pesos(c.ventasCentavos), negrita: true },
+    { t: "fila", izq: "Cuentas cobradas", der: String(c.cuentasCobradas) },
+  );
+
+  bloques.push({ t: "linea" }, { t: "texto", texto: "PROPINAS", negrita: true });
+  for (const m of c.porMetodo) bloques.push({ t: "fila", izq: NOMBRE_METODO[m.metodo], der: pesos(m.propinaCentavos) });
+  bloques.push({ t: "fila", izq: "A repartir (fondo común)", der: pesos(c.propinasCentavos), negrita: true });
+
+  const efectivo = c.porMetodo.find((m) => m.metodo === "efectivo");
+  bloques.push(
+    { t: "linea" },
+    { t: "texto", texto: "EFECTIVO EN CAJA", negrita: true },
+    { t: "fila", izq: "Fondo inicial", der: pesos(t.fondoCentavos) },
+    { t: "fila", izq: "Ventas en efectivo", der: pesos(efectivo?.montoCentavos ?? 0) },
+    { t: "fila", izq: "Propinas en efectivo", der: pesos(efectivo?.propinaCentavos ?? 0) },
+    { t: "fila", izq: "Propinas pagadas", der: pesos(-c.propinasCentavos) },
+    { t: "fila", izq: "Debe haber", der: pesos(c.efectivoEsperadoCentavos), negrita: true },
+  );
+  if (t.efectivoContadoCentavos != null && c.diferenciaCentavos != null) {
+    const d = c.diferenciaCentavos;
+    bloques.push(
+      { t: "fila", izq: "Contado", der: pesos(t.efectivoContadoCentavos), negrita: true },
+      { t: "fila", izq: d === 0 ? "Cuadra" : d > 0 ? "SOBRA" : "FALTA", der: pesos(Math.abs(d)), negrita: true, grande: d !== 0 },
+    );
+  }
+
+  bloques.push(
+    { t: "linea" },
+    { t: "fila", izq: `Cancelaciones (${c.cancelaciones.cantidad})`, der: pesos(c.cancelaciones.montoCentavos) },
+    { t: "fila", izq: `Pagos anulados (${c.anulados.cantidad})`, der: pesos(c.anulados.montoCentavos) },
+  );
+  if (c.abiertas.cuentas > 0) {
+    bloques.push({
+      t: "texto",
+      texto: `OJO: ${c.abiertas.cuentas} cuenta${c.abiertas.cuentas === 1 ? "" : "s"} abierta${c.abiertas.cuentas === 1 ? "" : "s"} sin cobrar (${pesos(c.abiertas.pendienteCentavos)})`,
+      negrita: true,
+    });
+  }
+  if (t.notas) bloques.push({ t: "texto", texto: `Notas: ${t.notas}` });
+  bloques.push({ t: "linea" }, { t: "espacio" }, { t: "texto", texto: "Firma: ______________________" });
+  return bloques;
+}
+
 // ---------- Despacho por tipo ----------
 
 export function renderizar(tipo: string, contenidoJson: string, posibleDuplicado: boolean): Bloque[] {
@@ -134,8 +286,13 @@ export function renderizar(tipo: string, contenidoJson: string, posibleDuplicado
     case "cambio":
       if (!esContenidoCancelacion(contenido)) throw new ErrorPermanente("contenido de cancelación inválido");
       return plantillaCancelacion(contenido, posibleDuplicado);
+    case "cuenta":
+      if (!esContenidoCuenta(contenido)) throw new ErrorPermanente("contenido de cuenta inválido");
+      return plantillaCuenta(contenido, posibleDuplicado);
+    case "corte":
+      if (!esContenidoCorte(contenido)) throw new ErrorPermanente("contenido de corte inválido");
+      return plantillaCorte(contenido, posibleDuplicado);
     default:
-      // 'cuenta' y 'corte' llegan con el cobro.
       throw new ErrorPermanente(`no hay plantilla para el tipo '${tipo}'`);
   }
 }
