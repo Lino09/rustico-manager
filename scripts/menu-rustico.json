@@ -1,0 +1,117 @@
+{
+  "nota": "Menú de Rústico Grill House. Precios en pesos. Se carga con: npm run menu -- cargar scripts/menu-rustico.json",
+  "grupos": [
+    { "codigo": "tamano-pizza", "nombre": "Tamaño", "minimo": 1, "maximo": 1,
+      "opciones": [{ "nombre": "Chica", "extra": 0 }, { "nombre": "Grande", "extra": 100 }] },
+    { "codigo": "salsa", "nombre": "Salsa", "minimo": 1, "maximo": 1,
+      "opciones": [
+        { "nombre": "BBQ" }, { "nombre": "Ranch parmesano" }, { "nombre": "Búfalo" },
+        { "nombre": "Tamarindo chipotle" }, { "nombre": "BBQ hot" }, { "nombre": "Picafresa" },
+        { "nombre": "Mango habanero" }, { "nombre": "Explosión de maracuyá" }
+      ] },
+    { "codigo": "termino", "nombre": "Término", "minimo": 1, "maximo": 1,
+      "opciones": [{ "nombre": "Rojo" }, { "nombre": "Medio" }, { "nombre": "Tres cuartos" }, { "nombre": "Bien cocido" }] },
+    { "codigo": "alcachofas-estilo", "nombre": "Estilo", "minimo": 1, "maximo": 1,
+      "opciones": [{ "nombre": "4 quesos" }, { "nombre": "Vinagreta" }] },
+    { "codigo": "arrachera-chistorra", "nombre": "Carne", "minimo": 1, "maximo": 1,
+      "opciones": [{ "nombre": "Arrachera" }, { "nombre": "Chistorra" }] },
+    { "codigo": "tocino-chorizo", "nombre": "Carne", "minimo": 1, "maximo": 1,
+      "opciones": [{ "nombre": "Tocino" }, { "nombre": "Chorizo" }] },
+    { "codigo": "pizza-combo", "nombre": "Pizza clásica", "minimo": 1, "maximo": 1,
+      "opciones": [{ "nombre": "Peperoni" }, { "nombre": "Hawaiana" }, { "nombre": "Margarita" }, { "nombre": "Carnes frías" }] }
+  ],
+  "categorias": [
+    { "nombre": "Pizzas clásicas", "productos": [
+      { "codigo": "PZC-PEP", "nombre": "Pizza Peperoni", "precio": 100, "grupos": ["tamano-pizza"] },
+      { "codigo": "PZC-HAW", "nombre": "Pizza Hawaiana", "precio": 100, "grupos": ["tamano-pizza"] },
+      { "codigo": "PZC-MAR", "nombre": "Pizza Margarita", "precio": 100, "grupos": ["tamano-pizza"] },
+      { "codigo": "PZC-CFR", "nombre": "Pizza Carnes frías", "precio": 100, "grupos": ["tamano-pizza"] }
+    ] },
+    { "nombre": "Pizzas especiales", "productos": [
+      { "codigo": "PZE-4QS", "nombre": "Pizza 4 quesos", "precio": 150, "grupos": ["tamano-pizza"] },
+      { "codigo": "PZE-ARR", "nombre": "Pizza Arrachera", "precio": 150, "grupos": ["tamano-pizza"] },
+      { "codigo": "PZE-MEX", "nombre": "Pizza Mexicana", "precio": 150, "grupos": ["tamano-pizza"] },
+      { "codigo": "PZE-BON", "nombre": "Pizza Boneless", "precio": 150, "grupos": ["tamano-pizza"] },
+      { "codigo": "PZE-CAR", "nombre": "Pizza Carbonara", "precio": 150, "grupos": ["tamano-pizza"] },
+      { "codigo": "PZE-PAS", "nombre": "Pizza Pastor", "precio": 150, "grupos": ["tamano-pizza"] },
+      { "codigo": "PZE-CAM", "nombre": "Pizza Camarón", "precio": 150, "grupos": ["tamano-pizza"] }
+    ] },
+    { "nombre": "Combo", "productos": [
+      { "codigo": "CMB-1", "nombre": "Combo", "precio": 450,
+        "descripcion": "Pizza clásica grande, orden de alitas y hamburguesa clásica",
+        "grupos": ["pizza-combo", "salsa"] }
+    ] },
+    { "nombre": "Entradas", "productos": [
+      { "codigo": "ENT-ALC", "nombre": "Alcachofas", "precio": 190, "grupos": ["alcachofas-estilo"] },
+      { "codigo": "ENT-NCL", "nombre": "Nachos clásicos", "precio": 95 },
+      { "codigo": "ENT-NCH", "nombre": "Nachos con chorizo", "precio": 120 },
+      { "codigo": "ENT-NAC", "nombre": "Nachos arrachera o chistorra", "precio": 140, "grupos": ["arrachera-chistorra"] },
+      { "codigo": "ENT-PFR", "nombre": "Papas a la francesa", "precio": 65 },
+      { "codigo": "ENT-PGJ", "nombre": "Papas gajo", "precio": 75 },
+      { "codigo": "ENT-GUA", "nombre": "Guacamole con totopos", "precio": 90 }
+    ] },
+    { "nombre": "Queso fundido", "productos": [
+      { "codigo": "QSF-CHA", "nombre": "Queso fundido champiñón", "precio": 140 },
+      { "codigo": "QSF-TCH", "nombre": "Queso fundido tocino o chorizo", "precio": 150, "grupos": ["tocino-chorizo"] },
+      { "codigo": "QSF-ACH", "nombre": "Queso fundido arrachera o chistorra", "precio": 180, "grupos": ["arrachera-chistorra"] }
+    ] },
+    { "nombre": "Alitas y boneless", "productos": [
+      { "codigo": "ALI-ALI", "nombre": "Alitas", "precio": 150, "grupos": ["salsa"] },
+      { "codigo": "ALI-COS", "nombre": "Costillas", "precio": 150, "grupos": ["salsa"] },
+      { "codigo": "ALI-BON", "nombre": "Boneless", "precio": 150, "grupos": ["salsa"] }
+    ] },
+    { "nombre": "Hamburguesas", "productos": [
+      { "codigo": "HAM-CLA", "nombre": "Hamburguesa clásica", "precio": 115, "descripcion": "Carne, queso, tocino" },
+      { "codigo": "HAM-POL", "nombre": "Hamburguesa de pollo", "precio": 130, "descripcion": "Pollo empanizado, queso gratinado" },
+      { "codigo": "HAM-HAW", "nombre": "Hamburguesa hawaiana", "precio": 140, "descripcion": "Carne, queso gratinado, piña, salchicha, jamón" },
+      { "codigo": "HAM-MEX", "nombre": "Hamburguesa mexicana", "precio": 145, "descripcion": "Carne, chorizo, costra de queso, guacamole, aderezo de jalapeño" },
+      { "codigo": "HAM-ALE", "nombre": "Hamburguesa alemana", "precio": 150, "descripcion": "Carne, salchicha parrillera, queso cheddar, mermelada de tocino, pepinillos" },
+      { "codigo": "HAM-SUP", "nombre": "Hamburguesa suprema", "precio": 165, "descripcion": "Arrachera, costra de queso, salchicha, tocino, aderezo de habanero" }
+    ] },
+    { "nombre": "Hot dogs", "productos": [
+      { "codigo": "HOT-TRA", "nombre": "Hot dog tradicional", "precio": 70, "descripcion": "Salchicha de cerdo, tocino, cebolla, jitomate, chile" },
+      { "codigo": "HOT-ESP", "nombre": "Hot dog especial", "precio": 100, "descripcion": "Salchicha rellena de queso crema y jalapeño, tocino, verdura y aderezo de jalapeño" },
+      { "codigo": "HOT-SUP", "nombre": "Hot dog supremo", "precio": 110, "descripcion": "Salchicha parrillera rellena de queso, tocino, cebolla asada, aderezo de habanero" }
+    ] },
+    { "nombre": "Baguettes", "productos": [
+      { "codigo": "BAG-CFR", "nombre": "Baguette carnes frías", "precio": 120, "descripcion": "Carnes frías, queso gratinado, verdura" },
+      { "codigo": "BAG-POL", "nombre": "Baguette pollo asado", "precio": 130, "descripcion": "Pollo asado, queso gratinado y verduras" },
+      { "codigo": "BAG-ARR", "nombre": "Baguette arrachera", "precio": 160, "descripcion": "Arrachera, queso gratinado, cebolla caramelizada, aderezo de habanero" }
+    ] },
+    { "nombre": "Grill", "productos": [
+      { "codigo": "GRI-CEC", "nombre": "Cecina vallesana", "precio": 190 },
+      { "codigo": "GRI-POL", "nombre": "Pollo a la parrilla", "precio": 190 },
+      { "codigo": "GRI-ARR", "nombre": "Arrachera", "precio": 260, "grupos": ["termino"] },
+      { "codigo": "GRI-RIB", "nombre": "Rib eye", "precio": 300, "grupos": ["termino"] },
+      { "codigo": "GRI-NYK", "nombre": "New York", "precio": 300, "grupos": ["termino"] }
+    ] },
+    { "nombre": "Pastas", "productos": [
+      { "codigo": "PAS-ARB", "nombre": "Espagueti arrabiata", "precio": 130 },
+      { "codigo": "PAS-ALF", "nombre": "Espagueti Alfredo", "precio": 140 },
+      { "codigo": "PAS-BOL", "nombre": "Espagueti boloñesa", "precio": 160 },
+      { "codigo": "PAS-FCA", "nombre": "Fetuccini carbonara", "precio": 160 },
+      { "codigo": "PAS-F4Q", "nombre": "Fetuccini 4 quesos", "precio": 170 },
+      { "codigo": "PAS-FCM", "nombre": "Fetuccini con camarón", "precio": 190 },
+      { "codigo": "PAS-LAS", "nombre": "Lasaña con carne", "precio": 200 }
+    ] },
+    { "nombre": "Papas al horno", "productos": [
+      { "codigo": "PAP-TOC", "nombre": "Papa al horno tocino", "precio": 140 },
+      { "codigo": "PAP-CHO", "nombre": "Papa al horno chorizo", "precio": 140 },
+      { "codigo": "PAP-CHI", "nombre": "Papa al horno chistorra", "precio": 160 },
+      { "codigo": "PAP-ARR", "nombre": "Papa al horno arrachera", "precio": 160 }
+    ] },
+    { "nombre": "Burritos", "productos": [
+      { "codigo": "BUR-POL", "nombre": "Burrito de pollo", "precio": 130 },
+      { "codigo": "BUR-MEX", "nombre": "Burrito mexicano", "precio": 140 },
+      { "codigo": "BUR-ARR", "nombre": "Burrito de arrachera", "precio": 160 },
+      { "codigo": "BUR-CAM", "nombre": "Burrito de camarón", "precio": 180 }
+    ] },
+    { "nombre": "Ensaladas", "productos": [
+      { "codigo": "ENS-RUS", "nombre": "Ensalada Rústico", "precio": 140, "descripcion": "Mix de lechugas, jitomate, aguacate, nuez, arándano, pechuga asada" },
+      { "codigo": "ENS-MIX", "nombre": "Ensalada mixta", "precio": 120, "descripcion": "Mix de lechuga, jitomate, almendra, aguacate, queso de cabra, jamón" }
+    ] },
+    { "nombre": "Extras", "productos": [
+      { "codigo": "EXT-CON", "nombre": "Contenedor para llevar", "precio": 5 }
+    ] }
+  ]
+}

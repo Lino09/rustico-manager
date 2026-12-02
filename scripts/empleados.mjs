@@ -8,8 +8,10 @@
 //
 // El formato del hash debe coincidir con lib/auth.ts (scrypt$sal$hash).
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
+import { migrar } from "../lib/db/migraciones.mjs";
 
 const RUTA = process.env.DB_PATH ?? path.join(process.cwd(), "data", "comandas.db");
 const ROLES = ["mesero", "cocina", "caja", "admin"];
@@ -25,11 +27,12 @@ function salir(msg) {
   process.exit(1);
 }
 
-const db = new Database(RUTA, { fileMustExist: true });
+fs.mkdirSync(path.dirname(RUTA), { recursive: true });
+const db = new Database(RUTA);
+db.pragma("journal_mode = WAL");
+db.pragma("foreign_keys = ON");
 db.pragma("busy_timeout = 5000");
-if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'empleados'").get()) {
-  salir("La base no tiene la tabla de empleados: arranca el servidor una vez para aplicar las migraciones.");
-}
+migrar(db);
 
 const [cmd, ...args] = process.argv.slice(2);
 switch (cmd) {

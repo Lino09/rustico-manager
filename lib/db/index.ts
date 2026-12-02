@@ -2,7 +2,7 @@ import "server-only";
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
-import { migraciones } from "./migraciones";
+import { migrar } from "./migraciones.mjs";
 
 export type DB = Database.Database;
 
@@ -20,17 +20,6 @@ function abrir(): DB {
   db.pragma("busy_timeout = 5000");
   migrar(db);
   return db;
-}
-
-function migrar(db: DB) {
-  const actual = db.pragma("user_version", { simple: true }) as number;
-  for (let v = actual; v < migraciones.length; v++) {
-    db.transaction(() => {
-      db.exec(migraciones[v]);
-      db.pragma(`user_version = ${v + 1}`);
-    })();
-    console.log(`[db] migración ${v + 1} aplicada`);
-  }
 }
 
 // Una sola conexión por proceso, también entre recargas de `next dev`.

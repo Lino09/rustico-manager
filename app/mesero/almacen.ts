@@ -1,7 +1,20 @@
 // Estado del teléfono que debe sobrevivir a recargas y cierres de la app.
 
-export type Producto = { id: number; codigo: string; nombre: string; precioCentavos: number };
+export type Producto = {
+  id: number;
+  codigo: string;
+  nombre: string;
+  precioCentavos: number;
+  categoriaId: number | null;
+  descripcion: string | null;
+  /** Grupos de opciones a elegir (tamaño, salsa…), en orden. */
+  grupos: number[];
+};
+export type Categoria = { id: number; nombre: string };
+export type Opcion = { id: number; nombre: string; precioExtraCentavos: number };
+export type GrupoOpciones = { id: number; nombre: string; minimo: number; maximo: number; opciones: Opcion[] };
 export type Mesa = { id: number; nombre: string };
+export type Catalogo = { mesas: Mesa[]; categorias: Categoria[]; grupos: GrupoOpciones[]; productos: Producto[] };
 export type LineaPedido = {
   clave: string;
   productoId: number;
@@ -9,6 +22,10 @@ export type LineaPedido = {
   nombre?: string;
   cantidad: number;
   notas: string;
+  /** Ids de las opciones elegidas. */
+  opciones: number[];
+  /** Copia de los nombres de las opciones, por si cambian en el menú. */
+  etiquetas?: string[];
 };
 export type Empleado = { id: number; nombre: string; rol: "mesero" | "cocina" | "caja" | "admin" };
 export type Pedido = { mesaId: number | null; lineas: LineaPedido[] };
@@ -17,14 +34,14 @@ export type Pedido = { mesaId: number | null; lineas: LineaPedido[] };
 export type EnvioPendiente = {
   envioId: string;
   mesaId: number;
-  lineas: { productoId: number; cantidad: number; notas?: string }[];
+  lineas: { productoId: number; cantidad: number; notas?: string; opciones?: number[]; etiquetas?: string[] }[];
   creadoEn: number;
 };
 
 const CLAVES = {
   pedido: "comandas.pedido.v1",
   envio: "comandas.envio.v1",
-  catalogo: "comandas.catalogo.v1",
+  catalogo: "comandas.catalogo.v2", // v2: categorías y grupos de opciones
   empleado: "comandas.empleado.v1",
 } as const;
 
@@ -47,12 +64,16 @@ function escribir(clave: string, valor: unknown) {
 }
 
 export const almacen = {
-  pedido: () => leer<Pedido>(CLAVES.pedido) ?? { mesaId: null, lineas: [] },
+  pedido: (): Pedido => {
+    const p = leer<Pedido>(CLAVES.pedido) ?? { mesaId: null, lineas: [] };
+    // Pedidos guardados antes de que existieran las opciones.
+    return { ...p, lineas: p.lineas.map((l) => ({ ...l, opciones: l.opciones ?? [] })) };
+  },
   guardarPedido: (p: Pedido) => escribir(CLAVES.pedido, p),
   envio: () => leer<EnvioPendiente>(CLAVES.envio),
   guardarEnvio: (e: EnvioPendiente | null) => escribir(CLAVES.envio, e),
-  catalogo: () => leer<{ mesas: Mesa[]; productos: Producto[] }>(CLAVES.catalogo),
-  guardarCatalogo: (c: { mesas: Mesa[]; productos: Producto[] }) => escribir(CLAVES.catalogo, c),
+  catalogo: () => leer<Catalogo>(CLAVES.catalogo),
+  guardarCatalogo: (c: Catalogo) => escribir(CLAVES.catalogo, c),
   /** Último empleado con sesión en este teléfono; el servidor es quien la valida. */
   empleado: () => leer<Empleado>(CLAVES.empleado),
   guardarEmpleado: (e: Empleado | null) => escribir(CLAVES.empleado, e),

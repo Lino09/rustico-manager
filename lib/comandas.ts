@@ -16,6 +16,8 @@ export const NuevaComandaSchema = z.object({
         productoId: z.number().int().positive(),
         cantidad: z.number().int().min(1).max(50),
         notas: z.string().trim().max(200).optional(),
+        /** Ids de las opciones elegidas (tamaño, salsa, término…). */
+        opciones: z.array(z.number().int().positive()).max(30).default([]),
       }),
     )
     .min(1)
@@ -25,16 +27,33 @@ export type NuevaComanda = z.infer<typeof NuevaComandaSchema>;
 
 // ---------- Tipos de salida ----------
 
-export type Producto = { id: number; codigo: string; nombre: string; precioCentavos: number };
+export type Producto = {
+  id: number;
+  codigo: string;
+  nombre: string;
+  precioCentavos: number;
+  categoriaId: number | null;
+  descripcion: string | null;
+  /** Ids de los grupos de opciones que hay que elegir, en orden. */
+  grupos: number[];
+};
+export type Categoria = { id: number; nombre: string };
+export type Opcion = { id: number; nombre: string; precioExtraCentavos: number };
+export type GrupoOpciones = { id: number; nombre: string; minimo: number; maximo: number; opciones: Opcion[] };
+export type Menu = { categorias: Categoria[]; grupos: GrupoOpciones[]; productos: Producto[] };
 export type Mesa = { id: number; nombre: string };
+
+export type OpcionElegida = { grupo: string; nombre: string; precioExtraCentavos: number };
 
 export type LineaComanda = {
   id: number;
   productoId: number;
   nombre: string;
   cantidad: number;
+  /** Precio base + extras de las opciones. */
   precioUnitarioCentavos: number;
   notas: string | null;
+  opciones: OpcionElegida[];
 };
 
 export type Comanda = {
@@ -59,7 +78,7 @@ export type ContenidoComanda = {
   mesa: string;
   creadaEn: string;
   mesero?: string | null;
-  lineas: { cantidad: number; nombre: string; notas: string | null }[];
+  lineas: { cantidad: number; nombre: string; notas: string | null; opciones?: string[] }[];
 };
 
 export class ErrorDeNegocio extends Error {
@@ -75,13 +94,50 @@ export class ErrorDeNegocio extends Error {
 
 // ---------- Consultas ----------
 
-export function listarMenu(): Producto[] {
-  return db()
+export function listarMenu(): Menu {
+  const conexion = db();
+  const categorias = conexion
+    .prepare(`SELECT id, nombre FROM categorias WHERE activa = 1 ORDER BY orden, nombre`)
+    .all() as Categoria[];
+  const productos = (
+    conexion
+      .prepare(
+        `SELECT p.id, p.codigo, p.nombre, p.precio_centavos AS precioCentavos,
+                p.categoria_id AS categoriaId, p.descripcion,
+                (SELECT json_group_array(grupo_id) FROM
+                   (SELECT grupo_id FROM producto_grupos WHERE producto_id = p.id ORDER BY orden)) AS grupos
+         FROM productos p
+         LEFT JOIN categorias c ON c.id = p.categoria_id
+         WHERE p.activo = 1
+         ORDER BY c.orden IS NULL, c.orden, p.orden, p.nombre`,
+      )
+      .all() as (Omit<Producto, "grupos"> & { grupos: string })[]
+  ).map((p) => ({ ...p, grupos: JSON.parse(p.grupos) as number[] }));
+
+  const usados = [...new Set(productos.flatMap((p) => p.grupos))];
+  const grupos = conexion
     .prepare(
-      `SELECT id, codigo, nombre, precio_centavos AS precioCentavos
-       FROM productos WHERE activo = 1 ORDER BY nombre`,
+      `SELECT id, nombre, minimo, maximo FROM grupos_opciones
+       WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id`,
     )
-    .all() as Producto[];
+    .all(JSON.stringify(usados)) as Omit<GrupoOpciones, "opciones">[];
+  const opciones = conexion
+    .prepare(
+      `SELECT id, grupo_id AS grupoId, nombre, precio_extra_centavos AS precioExtraCentavos
+       FROM opciones WHERE activa = 1 AND grupo_id IN (SELECT value FROM json_each(?))
+       ORDER BY orden, id`,
+    )
+    .all(JSON.stringify(usados)) as (Opcion & { grupoId: number })[];
+  return {
+    categorias,
+    productos,
+    grupos: grupos.map((g) => ({
+      ...g,
+      opciones: opciones
+        .filter((o) => o.grupoId === g.id)
+        .map((o) => ({ id: o.id, nombre: o.nombre, precioExtraCentavos: o.precioExtraCentavos })),
+    })),
+  };
 }
 
 export function listarMesas(): Mesa[] {
@@ -99,10 +155,24 @@ function lineasDe(comandaIds: number[]): Map<number, LineaComanda[]> {
        WHERE comanda_id IN (SELECT value FROM json_each(?))
        ORDER BY id`,
     )
-    .all(JSON.stringify(comandaIds)) as (LineaComanda & { comandaId: number })[];
+    .all(JSON.stringify(comandaIds)) as (Omit<LineaComanda, "opciones"> & { comandaId: number })[];
+  const opciones = db()
+    .prepare(
+      `SELECT o.linea_id AS lineaId, o.grupo, o.nombre, o.precio_extra_centavos AS precioExtraCentavos
+       FROM comanda_linea_opciones o
+       JOIN comanda_lineas l ON l.id = o.linea_id
+       WHERE l.comanda_id IN (SELECT value FROM json_each(?))
+       ORDER BY o.id`,
+    )
+    .all(JSON.stringify(comandaIds)) as (OpcionElegida & { lineaId: number })[];
+  const opcionesDe = new Map<number, OpcionElegida[]>();
+  for (const { lineaId, ...o } of opciones) {
+    if (!opcionesDe.has(lineaId)) opcionesDe.set(lineaId, []);
+    opcionesDe.get(lineaId)!.push(o);
+  }
   for (const { comandaId, ...linea } of filas) {
     if (!mapa.has(comandaId)) mapa.set(comandaId, []);
-    mapa.get(comandaId)!.push(linea);
+    mapa.get(comandaId)!.push({ ...linea, opciones: opcionesDe.get(linea.id) ?? [] });
   }
   return mapa;
 }
@@ -155,6 +225,77 @@ function comandaPorEnvioId(envioId: string): Comanda | undefined {
   return armar(c, lineasDe([c.id]).get(c.id) ?? []);
 }
 
+// ---------- Opciones: validación ----------
+
+type OpcionValida = { id: number; grupoId: number; grupo: string; nombre: string; precioExtraCentavos: number };
+
+/**
+ * Revisa que cada línea traiga opciones válidas para su platillo: que existan, estén
+ * activas, pertenezcan a sus grupos y que se respete el mínimo y máximo de cada grupo.
+ * Devuelve, por línea, las opciones elegidas en el orden de los grupos.
+ */
+function validarOpciones(
+  lineas: NuevaComanda["lineas"],
+  porId: Map<number, { id: number; nombre: string }>,
+): OpcionValida[][] {
+  const conexion = db();
+  const productoIds = [...porId.keys()];
+  const gruposDe = new Map<number, { id: number; nombre: string; minimo: number; maximo: number }[]>();
+  const filasGrupos = conexion
+    .prepare(
+      `SELECT pg.producto_id AS productoId, g.id, g.nombre, g.minimo, g.maximo
+       FROM producto_grupos pg JOIN grupos_opciones g ON g.id = pg.grupo_id
+       WHERE pg.producto_id IN (SELECT value FROM json_each(?))
+       ORDER BY pg.orden`,
+    )
+    .all(JSON.stringify(productoIds)) as { productoId: number; id: number; nombre: string; minimo: number; maximo: number }[];
+  for (const { productoId, ...g } of filasGrupos) {
+    if (!gruposDe.has(productoId)) gruposDe.set(productoId, []);
+    gruposDe.get(productoId)!.push(g);
+  }
+
+  const opcionIds = [...new Set(lineas.flatMap((l) => l.opciones))];
+  const opciones = new Map(
+    (
+      conexion
+        .prepare(
+          `SELECT o.id, o.grupo_id AS grupoId, g.nombre AS grupo, o.nombre, o.precio_extra_centavos AS precioExtraCentavos
+           FROM opciones o JOIN grupos_opciones g ON g.id = o.grupo_id
+           WHERE o.activa = 1 AND o.id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify(opcionIds)) as OpcionValida[]
+    ).map((o) => [o.id, o]),
+  );
+
+  return lineas.map((l) => {
+    const producto = porId.get(l.productoId)!;
+    const grupos = gruposDe.get(l.productoId) ?? [];
+    if (new Set(l.opciones).size !== l.opciones.length) {
+      throw new ErrorDeNegocio(`${producto.nombre}: hay una opción repetida`);
+    }
+    const elegidas = l.opciones.map((id) => opciones.get(id));
+    if (elegidas.some((o) => !o || !grupos.some((g) => g.id === o.grupoId))) {
+      throw new ErrorDeNegocio(`${producto.nombre}: una de las opciones ya no está disponible; elígela de nuevo`, 422, {
+        opcionesNoDisponibles: true,
+      });
+    }
+    const resultado: OpcionValida[] = [];
+    for (const g of grupos) {
+      const delGrupo = (elegidas as OpcionValida[]).filter((o) => o.grupoId === g.id);
+      if (delGrupo.length < g.minimo) {
+        throw new ErrorDeNegocio(
+          g.minimo === 1 ? `${producto.nombre}: elige ${g.nombre}` : `${producto.nombre}: elige al menos ${g.minimo} en ${g.nombre}`,
+        );
+      }
+      if (delGrupo.length > g.maximo) {
+        throw new ErrorDeNegocio(`${producto.nombre}: máximo ${g.maximo} en ${g.nombre}`);
+      }
+      resultado.push(...delGrupo);
+    }
+    return resultado;
+  });
+}
+
 // ---------- Crear comanda (idempotente) ----------
 
 /**
@@ -200,7 +341,10 @@ export function crearComanda(
       );
     }
 
-    const total = e.lineas.reduce((s, l) => s + porId.get(l.productoId)!.precioCentavos * l.cantidad, 0);
+    const elegidas = validarOpciones(e.lineas, porId);
+    const precioDe = (i: number) =>
+      porId.get(e.lineas[i].productoId)!.precioCentavos + elegidas[i].reduce((s, o) => s + o.precioExtraCentavos, 0);
+    const total = e.lineas.reduce((s, l, i) => s + precioDe(i) * l.cantidad, 0);
 
     const { lastInsertRowid } = conexion
       .prepare(`INSERT INTO comandas (envio_id, mesa_id, total_centavos, mesero_id) VALUES (?, ?, ?, ?)`)
@@ -212,10 +356,15 @@ export function crearComanda(
          (comanda_id, producto_id, nombre_producto, precio_unitario_centavos, cantidad, notas)
        VALUES (?, ?, ?, ?, ?, ?)`,
     );
-    for (const l of e.lineas) {
+    const insertarOpcion = conexion.prepare(
+      `INSERT INTO comanda_linea_opciones (linea_id, opcion_id, grupo, nombre, precio_extra_centavos)
+       VALUES (?, ?, ?, ?, ?)`,
+    );
+    e.lineas.forEach((l, i) => {
       const p = porId.get(l.productoId)!;
-      insertarLinea.run(comandaId, p.id, p.nombre, p.precioCentavos, l.cantidad, l.notas || null);
-    }
+      const { lastInsertRowid: lineaId } = insertarLinea.run(comandaId, p.id, p.nombre, precioDe(i), l.cantidad, l.notas || null);
+      for (const o of elegidas[i]) insertarOpcion.run(lineaId, o.id, o.grupo, o.nombre, o.precioExtraCentavos);
+    });
 
     const comanda = comandaPorEnvioId(e.envioId)!;
     const contenido: ContenidoComanda = {
@@ -223,7 +372,12 @@ export function crearComanda(
       mesa: mesa.nombre,
       creadaEn: comanda.creadaEn,
       mesero: comanda.mesero,
-      lineas: comanda.lineas.map((l) => ({ cantidad: l.cantidad, nombre: l.nombre, notas: l.notas })),
+      lineas: comanda.lineas.map((l) => ({
+        cantidad: l.cantidad,
+        nombre: l.nombre,
+        notas: l.notas,
+        opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`),
+      })),
     };
     conexion
       .prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('comanda', ?, ?)`)

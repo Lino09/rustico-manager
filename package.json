@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "empleados": "node scripts/empleados.mjs"
+    "empleados": "node scripts/empleados.mjs",
+    "menu": "node scripts/menu.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

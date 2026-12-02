@@ -123,6 +123,15 @@ export default function PantallaCocina() {
                       <span className="text-lg font-bold">
                         {l.cantidad} × {l.nombre}
                       </span>
+                      {l.opciones?.length > 0 && (
+                        <span className="mt-0.5 flex flex-wrap gap-1">
+                          {l.opciones.map((o, i) => (
+                            <span key={i} className="rounded bg-orange-200 px-2 py-0.5 font-bold uppercase text-orange-950">
+                              {o.nombre}
+                            </span>
+                          ))}
+                        </span>
+                      )}
                       {l.notas && (
                         <span className="mt-0.5 block rounded bg-stone-900 px-2 py-0.5 font-semibold text-white">
                           » {l.notas}

@@ -29,7 +29,7 @@ type ContenidoComanda = {
   mesa: string;
   creadaEn: string;
   mesero?: string | null;
-  lineas: { cantidad: number; nombre: string; notas: string | null }[];
+  lineas: { cantidad: number; nombre: string; notas: string | null; opciones?: string[] }[];
 };
 
 function esContenidoComanda(x: unknown): x is ContenidoComanda {
@@ -57,6 +57,8 @@ export function plantillaComanda(c: ContenidoComanda, posibleDuplicado: boolean)
   bloques.push({ t: "linea" });
   for (const l of c.lineas) {
     bloques.push({ t: "texto", texto: `${l.cantidad} x ${l.nombre}`, grande: true, negrita: true });
+    // Las opciones (tamaño, salsa, término) cambian lo que se cocina: en negritas y MAYÚSCULAS.
+    for (const o of l.opciones ?? []) bloques.push({ t: "texto", texto: `   + ${o.toUpperCase()}`, negrita: true });
     if (l.notas) bloques.push({ t: "nota", texto: `>> ${l.notas}` });
   }
   bloques.push({ t: "linea" });

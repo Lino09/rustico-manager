@@ -5,6 +5,7 @@ import {
   almacen,
   nuevoUuid,
   pesos,
+  type Catalogo,
   type Empleado,
   type EnvioPendiente,
   type LineaPedido,
@@ -13,6 +14,8 @@ import {
   type Producto,
 } from "./almacen";
 import { Entrada } from "./entrada";
+import { HojaOpciones } from "./hoja-opciones";
+import { etiquetasDe, faltaPara, indexar, normalizar, precioUnitario } from "./menu";
 import { useConexion } from "./conexion";
 import { useEventos } from "@/lib/cliente/use-eventos";
 import type { EstadoImpresora, Impresion } from "@/lib/eventos-tipos";
@@ -40,8 +43,8 @@ export default function AppMesero() {
       fetch("/api/mesas", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())),
       fetch("/api/menu", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())),
     ])
-      .then(([m, p]: [{ mesas: Mesa[] }, { productos: Producto[] }]) => {
-        const c = { mesas: m.mesas, productos: p.productos };
+      .then(([m, menu]: [{ mesas: Mesa[] }, Omit<Catalogo, "mesas">]) => {
+        const c: Catalogo = { mesas: m.mesas, ...menu };
         almacen.guardarCatalogo(c);
         setCatalogo(c);
         setErrorCatalogo(false);
@@ -53,10 +56,8 @@ export default function AppMesero() {
     if (conectado) cargarCatalogo();
   }, [conectado, cargarCatalogo]);
 
-  const productoPorId = useMemo(
-    () => new Map((catalogo?.productos ?? []).map((p) => [p.id, p])),
-    [catalogo],
-  );
+  const indice = useMemo(() => indexar(catalogo?.productos ?? [], catalogo?.grupos ?? []), [catalogo]);
+  const productoPorId = indice.producto;
   const mesaPorId = useMemo(() => new Map((catalogo?.mesas ?? []).map((m) => [m.id, m])), [catalogo]);
 
   // ---------- Sesión: undefined = aún no se sabe; null = hay que entrar con PIN ----------
@@ -87,16 +88,44 @@ export default function AppMesero() {
 
   const elegirMesa = (mesaId: number | null) => setPedido((p) => ({ ...p, mesaId }));
 
-  const agregar = ({ id: productoId, nombre }: Producto) =>
+  // Mismo platillo, mismas opciones y sin nota: se suma a la línea que ya existe.
+  const agregar = ({ id: productoId, nombre }: Producto, opciones: number[] = []) =>
     setPedido((p) => {
-      const i = p.lineas.findIndex((l) => l.productoId === productoId && l.notas.trim() === "");
+      const misma = opciones.join(",");
+      const i = p.lineas.findIndex(
+        (l) => l.productoId === productoId && l.notas.trim() === "" && l.opciones.join(",") === misma,
+      );
       if (i >= 0) {
         const lineas = [...p.lineas];
         lineas[i] = { ...lineas[i], cantidad: lineas[i].cantidad + 1 };
         return { ...p, lineas };
       }
-      return { ...p, lineas: [...p.lineas, { clave: nuevoUuid(), productoId, nombre, cantidad: 1, notas: "" }] };
+      const etiquetas = etiquetasDe(opciones, indice);
+      return {
+        ...p,
+        lineas: [...p.lineas, { clave: nuevoUuid(), productoId, nombre, cantidad: 1, notas: "", opciones, etiquetas }],
+      };
     });
+
+  // Hoja de opciones: para agregar un platillo nuevo o cambiar las de una línea.
+  const [hoja, setHoja] = useState<{ producto: Producto; clave?: string; inicial?: number[] } | null>(null);
+  const tocarProducto = (p: Producto) => (p.grupos.length ? setHoja({ producto: p }) : agregar(p));
+
+  // ---------- Buscador y categorías ----------
+  const [busqueda, setBusqueda] = useState("");
+  const [categoriaId, setCategoriaId] = useState<number | null>(null);
+  const productosVisibles = useMemo(() => {
+    const todos = catalogo?.productos ?? [];
+    const q = normalizar(busqueda);
+    if (q) {
+      const palabras = q.split(/\s+/);
+      return todos.filter((p) => {
+        const texto = normalizar(`${p.nombre} ${p.codigo} ${p.descripcion ?? ""}`);
+        return palabras.every((w) => texto.includes(w));
+      });
+    }
+    return categoriaId == null ? todos : todos.filter((p) => p.categoriaId === categoriaId);
+  }, [catalogo, busqueda, categoriaId]);
 
   const cambiarLinea = (clave: string, cambio: (l: LineaPedido) => LineaPedido | null) =>
     setPedido((p) => ({
@@ -121,15 +150,22 @@ export default function AppMesero() {
 
   // Una línea cuyo platillo ya no está en el menú (desactivado o agotado) no se puede enviar.
   const yaNoHay = (l: LineaPedido) => !productoPorId.has(l.productoId);
+  // Ni una con opciones incompletas o que ya no existen.
+  const faltaEn = (l: LineaPedido) => {
+    const p = productoPorId.get(l.productoId);
+    return p ? faltaPara(p, l.opciones, indice) : null;
+  };
+  const conProblema = (l: LineaPedido) => yaNoHay(l) || faltaEn(l) !== null;
   const nombreDe = (productoId: number, guardado?: string) =>
     productoPorId.get(productoId)?.nombre ?? guardado ?? `Producto #${productoId}`;
   const hayNoDisponibles = pedido.lineas.some(yaNoHay);
+  const hayProblemas = pedido.lineas.some(conProblema);
 
   const piezas = pedido.lineas.reduce((s, l) => s + l.cantidad, 0);
-  const totalEstimado = pedido.lineas.reduce(
-    (s, l) => s + (productoPorId.get(l.productoId)?.precioCentavos ?? 0) * l.cantidad,
-    0,
-  );
+  const totalEstimado = pedido.lineas.reduce((s, l) => {
+    const p = productoPorId.get(l.productoId);
+    return s + (p ? precioUnitario(p, l.opciones, indice) : 0) * l.cantidad;
+  }, 0);
 
   // ---------- Envío: no se da por enviada hasta que el servidor confirma ----------
   const [envio, setEnvio] = useState<EnvioPendiente | null>(() => almacen.envio());
@@ -206,7 +242,8 @@ export default function AppMesero() {
         const cuerpo = await r.json().catch(() => ({}));
         terminarEnvio();
         setRechazo(cuerpo.error ?? "El servidor rechazó la comanda");
-        if (cuerpo.productosNoDisponibles) cargarCatalogo(); // para marcar en rojo lo que ya no hay
+        // Para marcar en rojo lo que ya no hay o las opciones que cambiaron.
+        if (cuerpo.productosNoDisponibles || cuerpo.opcionesNoDisponibles) cargarCatalogo();
         return;
       }
       throw new Error(`el servidor respondió ${r.status}`);
@@ -247,7 +284,7 @@ export default function AppMesero() {
   }, [conectado, intentarEnvio]);
 
   const enviar = () => {
-    if (envioActual.current || pedido.mesaId == null || pedido.lineas.length === 0 || hayNoDisponibles) return;
+    if (envioActual.current || pedido.mesaId == null || pedido.lineas.length === 0 || hayProblemas) return;
     const e: EnvioPendiente = {
       envioId: nuevoUuid(),
       mesaId: pedido.mesaId,
@@ -255,6 +292,7 @@ export default function AppMesero() {
         productoId: l.productoId,
         cantidad: l.cantidad,
         ...(l.notas.trim() ? { notas: l.notas.trim() } : {}),
+        ...(l.opciones.length ? { opciones: l.opciones, etiquetas: etiquetasDe(l.opciones, indice, l.etiquetas) } : {}),
       })),
       creadoEn: Date.now(),
     };
@@ -371,6 +409,9 @@ export default function AppMesero() {
                   <span className="font-medium">
                     {l.cantidad} × {nombreDe(l.productoId)}
                   </span>
+                  {l.opciones?.length ? (
+                    <span className="block pl-5 text-sm font-semibold">{etiquetasDe(l.opciones, indice, l.etiquetas).join(" · ")}</span>
+                  ) : null}
                   {l.notas && <span className="block pl-5 text-sm text-orange-700">» {l.notas}</span>}
                 </li>
               ))}
@@ -466,19 +507,54 @@ export default function AppMesero() {
       )}
 
       <section className="p-4">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">Menú</h2>
-        <ul className="mt-2 grid grid-cols-1 gap-2">
-          {catalogo.productos.map((p) => (
+        <input
+          type="search"
+          value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)}
+          placeholder="Buscar platillo…"
+          aria-label="Buscar platillo"
+          className="w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-base placeholder:text-stone-400 focus:border-orange-400 focus:outline-none"
+        />
+        {!busqueda.trim() && catalogo.categorias.length > 0 && (
+          <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1" role="tablist" aria-label="Categorías">
+            {[{ id: null as number | null, nombre: "Todo" }, ...catalogo.categorias].map((c) => (
+              <button
+                key={c.id ?? "todo"}
+                role="tab"
+                aria-selected={categoriaId === c.id}
+                onClick={() => setCategoriaId(c.id)}
+                className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${
+                  categoriaId === c.id ? "bg-stone-900 text-white" : "bg-white text-stone-700 ring-1 ring-stone-200 active:bg-stone-100"
+                }`}
+              >
+                {c.nombre}
+              </button>
+            ))}
+          </div>
+        )}
+        <ul className="mt-3 grid grid-cols-1 gap-2">
+          {productosVisibles.map((p) => (
             <li key={p.id}>
               <button
-                onClick={() => agregar(p)}
-                className="flex w-full items-center justify-between rounded-xl bg-white px-4 py-4 text-left shadow-sm ring-1 ring-stone-200 active:bg-orange-50"
+                onClick={() => tocarProducto(p)}
+                className="flex w-full items-center justify-between gap-3 rounded-xl bg-white px-4 py-4 text-left shadow-sm ring-1 ring-stone-200 active:bg-orange-50"
               >
-                <span className="font-medium">{p.nombre}</span>
-                <span className="text-stone-500">{pesos(p.precioCentavos)}</span>
+                <span className="min-w-0">
+                  <span className="block font-medium">{p.nombre}</span>
+                  {p.grupos.length > 0 && (
+                    <span className="block text-xs text-stone-500">
+                      Elegir {p.grupos.map((g) => indice.grupo.get(g)?.nombre.toLowerCase()).filter(Boolean).join(", ")}
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 text-stone-500">
+                  {p.grupos.some((g) => indice.grupo.get(g)?.opciones.some((o) => o.precioExtraCentavos > 0)) && "desde "}
+                  {pesos(p.precioCentavos)}
+                </span>
               </button>
             </li>
           ))}
+          {productosVisibles.length === 0 && <li className="py-4 text-center text-stone-500">Nada con “{busqueda}”.</li>}
         </ul>
       </section>
 
@@ -491,10 +567,12 @@ export default function AppMesero() {
             {pedido.lineas.map((l) => (
               <li
                 key={l.clave}
-                className={`rounded-xl bg-white p-3 shadow-sm ring-1 ${yaNoHay(l) ? "ring-2 ring-red-500" : "ring-stone-200"}`}
+                className={`rounded-xl bg-white p-3 shadow-sm ring-1 ${conProblema(l) ? "ring-2 ring-red-500" : "ring-stone-200"}`}
               >
-                {yaNoHay(l) && (
+                {yaNoHay(l) ? (
                   <p className="mb-1 text-sm font-semibold text-red-700">Ya no hay. Quítalo para poder enviar.</p>
+                ) : (
+                  faltaEn(l) && <p className="mb-1 text-sm font-semibold text-red-700">{faltaEn(l)}. Toca las opciones para corregir.</p>
                 )}
                 <div className="flex items-center gap-2">
                   <span className={`flex-1 font-medium ${yaNoHay(l) ? "text-red-700 line-through" : ""}`}>
@@ -516,6 +594,22 @@ export default function AppMesero() {
                     +
                   </button>
                 </div>
+                {productoPorId.get(l.productoId)?.grupos.length ? (
+                  <button
+                    onClick={() => setHoja({ producto: productoPorId.get(l.productoId)!, clave: l.clave, inicial: l.opciones })}
+                    className="mt-1 flex w-full flex-wrap gap-1 text-left"
+                    aria-label="Cambiar opciones"
+                  >
+                    {etiquetasDe(l.opciones, indice, l.etiquetas).map((t) => (
+                      <span key={t} className="rounded-md bg-orange-100 px-2 py-0.5 text-sm font-semibold text-orange-900">
+                        {t}
+                      </span>
+                    ))}
+                    <span className="px-1 py-0.5 text-sm text-stone-500 underline">cambiar</span>
+                  </button>
+                ) : (
+                  l.etiquetas?.length && yaNoHay(l) ? <p className="text-sm text-stone-500">{l.etiquetas.join(" · ")}</p> : null
+                )}
                 <input
                   value={l.notas}
                   onChange={(ev) => {
@@ -539,13 +633,39 @@ export default function AppMesero() {
       <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
         <button
           onClick={enviar}
-          disabled={pedido.lineas.length === 0 || hayNoDisponibles}
+          disabled={pedido.lineas.length === 0 || hayProblemas}
           className="flex w-full items-center justify-between rounded-2xl bg-orange-600 px-5 py-4 text-lg font-semibold text-white active:bg-orange-700 disabled:bg-stone-300"
         >
-          <span>{hayNoDisponibles ? "Quita lo que ya no hay" : `Enviar a cocina${piezas ? ` (${piezas})` : ""}`}</span>
+          <span>
+            {hayNoDisponibles
+              ? "Quita lo que ya no hay"
+              : hayProblemas
+                ? "Corrige lo marcado en rojo"
+                : `Enviar a cocina${piezas ? ` (${piezas})` : ""}`}
+          </span>
           <span className="text-base font-normal opacity-90">{pesos(totalEstimado)}</span>
         </button>
       </footer>
+
+      {hoja && (
+        <HojaOpciones
+          key={hoja.clave ?? hoja.producto.id}
+          producto={hoja.producto}
+          indice={indice}
+          inicial={hoja.inicial}
+          textoBoton={hoja.clave ? "Listo" : "Agregar"}
+          onCerrar={() => setHoja(null)}
+          onListo={(opciones) => {
+            const clave = hoja.clave;
+            if (clave) {
+              cambiarLinea(clave, (x) => ({ ...x, opciones, etiquetas: etiquetasDe(opciones, indice) }));
+            } else {
+              agregar(hoja.producto, opciones);
+            }
+            setHoja(null);
+          }}
+        />
+      )}
     </main>
   );
 }
