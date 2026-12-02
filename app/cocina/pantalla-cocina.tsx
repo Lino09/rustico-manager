@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Comanda } from "@/lib/comandas";
 import type { EstadoImpresora, EventoCambio, Impresion } from "@/lib/eventos-tipos";
 import { useEventos } from "@/lib/cliente/use-eventos";
+import type { Empleado } from "../mesero/almacen";
+import { Entrada } from "../mesero/entrada";
 
 const hora = (iso: string) =>
   new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -24,9 +26,16 @@ function Insignia({ impresion }: { impresion: Impresion | null }) {
   );
 }
 
+const enOrden = (cs: Comanda[]) => [...cs].sort((a, b) => a.creadaEn.localeCompare(b.creadaEn) || a.id - b.id);
+
 /** Aplica un cambio a la lista (función pura). */
 function aplicar(cs: Comanda[], e: EventoCambio): Comanda[] {
   if (e.tipo === "comanda.creada") return cs.some((c) => c.id === e.comanda.id) ? cs : [...cs, e.comanda];
+  if (e.tipo === "comanda.actualizada") {
+    const sin = cs.filter((c) => c.id !== e.comanda.id);
+    // Lista: sale de la pantalla. Si no (cancelación, "deshacer"), entra o se reemplaza en su lugar.
+    return e.comanda.listaEn ? sin : enOrden([...sin, e.comanda]);
+  }
   if (e.tipo === "impresion" && e.comandaId != null)
     return cs.map((c) => (c.id === e.comandaId ? { ...c, impresion: e.impresion } : c));
   return cs;
@@ -78,6 +87,81 @@ export default function PantallaCocina() {
     return () => clearInterval(t);
   }, []);
 
+  // ---------- Sesión: la pantalla se ve siempre; para tocar botones hay que entrar ----------
+  const [yo, setYoEstado] = useState<Empleado | null | undefined>(undefined);
+  // `accion` la lee de aquí: una acción que quedó esperando el PIN corre con la sesión nueva.
+  const yoRef = useRef<Empleado | null | undefined>(undefined);
+  const setYo = useCallback((e: Empleado | null) => {
+    yoRef.current = e;
+    setYoEstado(e);
+  }, []);
+  const [pidiendoEntrada, setPidiendoEntrada] = useState(false);
+  const pendiente = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    fetch("/api/sesion", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json().then((j: { empleado: Empleado }) => setYo(j.empleado)) : setYo(null)))
+      .catch(() => setYo(null));
+  }, [setYo]);
+
+  const [aviso, setAviso] = useState<{ texto: string; deshacer?: () => void } | null>(null);
+  const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const avisar = (texto: string, deshacer?: () => void) => {
+    clearTimeout(timerAviso.current);
+    setAviso({ texto, deshacer });
+    timerAviso.current = setTimeout(() => setAviso(null), deshacer ? 10_000 : 5_000);
+  };
+  const [ocupadas, setOcupadas] = useState<Set<number>>(new Set());
+
+  /** `repetir`: la acción completa, para hacerla en cuanto entre si no había sesión. */
+  async function accion(cuerpo: Record<string, unknown>, comandaId: number, repetir: () => void): Promise<boolean> {
+    if (!yoRef.current) {
+      // Se hace en cuanto entre.
+      pendiente.current = repetir;
+      setPidiendoEntrada(true);
+      return false;
+    }
+    setOcupadas((s) => new Set(s).add(comandaId));
+    try {
+      const r = await fetch("/api/comandas/acciones", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...cuerpo, comandaId }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 401) {
+        setYo(null);
+        pendiente.current = repetir;
+        setPidiendoEntrada(true);
+        return false;
+      }
+      if (!r.ok) {
+        avisar(j.error ?? `Error ${r.status}`);
+        return false;
+      }
+      return true;
+    } catch {
+      avisar("Sin conexión con el servidor; no se guardó");
+      return false;
+    } finally {
+      setOcupadas((s) => {
+        const n = new Set(s);
+        n.delete(comandaId);
+        return n;
+      });
+    }
+  }
+
+  const deshacerLista = (c: Comanda) => void accion({ accion: "lista", lista: false }, c.id, () => deshacerLista(c));
+  const marcarLista = async (c: Comanda) => {
+    if (await accion({ accion: "lista", lista: true }, c.id, () => void marcarLista(c))) {
+      avisar(`${c.mesa} #${c.id} ${c.estado === "cancelada" ? "quitada" : "lista"}`, () => deshacerLista(c));
+    }
+  };
+  const reimprimir = async (c: Comanda) => {
+    if (await accion({ accion: "reimprimir" }, c.id, () => void reimprimir(c))) avisar(`Reimprimiendo #${c.id}`);
+  };
+
   return (
     <main className="flex-1 bg-stone-900 p-4 text-stone-50">
       <header className="mb-4 flex items-center gap-3">
@@ -86,7 +170,17 @@ export default function PantallaCocina() {
           <span className={`h-2.5 w-2.5 rounded-full ${conectado ? "bg-green-400" : "animate-pulse bg-red-400"}`} />
           {conectado ? "En vivo" : "Sin conexión, reconectando…"}
         </span>
-        {comandas && <span className="ml-auto text-sm text-stone-400">{comandas.length} abiertas</span>}
+        {comandas && (
+          <span className="ml-auto text-sm text-stone-400">
+            {comandas.length} pendiente{comandas.length === 1 ? "" : "s"}
+          </span>
+        )}
+        {yo === null && (
+          <button onClick={() => setPidiendoEntrada(true)} className="rounded-lg bg-stone-700 px-3 py-1.5 text-sm font-semibold">
+            Entrar
+          </button>
+        )}
+        {yo && <span className="text-sm text-stone-400">{yo.nombre}</span>}
       </header>
 
       {impresora && !impresora.ok && (
@@ -99,15 +193,26 @@ export default function PantallaCocina() {
       {comandas === null ? (
         <p className="text-stone-400">Cargando…</p>
       ) : comandas.length === 0 ? (
-        <p className="mt-20 text-center text-xl text-stone-500">Sin comandas abiertas</p>
+        <p className="mt-20 text-center text-xl text-stone-500">Sin comandas pendientes</p>
       ) : (
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {comandas.map((c) => {
             const minutos = Math.max(0, Math.floor((ahora - Date.parse(c.creadaEn)) / 60_000));
+            const cancelada = c.estado === "cancelada";
+            const conCambios = !cancelada && c.lineas.some((l) => l.cancelada > 0);
             return (
-              <li key={c.id} className="rounded-xl bg-stone-50 p-4 text-stone-900">
+              <li
+                key={c.id}
+                aria-label={`Comanda ${c.id}`}
+                className={`flex flex-col rounded-xl p-4 text-stone-900 ${cancelada ? "bg-red-100 ring-4 ring-red-600" : "bg-stone-50"} ${conCambios ? "ring-4 ring-amber-400" : ""}`}
+              >
+                {cancelada && <p className="mb-2 rounded bg-red-600 px-2 py-1 text-center text-lg font-extrabold text-white">CANCELADA · NO PREPARAR</p>}
+                {conCambios && <p className="mb-2 rounded bg-amber-400 px-2 py-1 text-center font-bold text-amber-950">Cambió: se canceló algo</p>}
                 <div className="flex items-baseline justify-between gap-2">
-                  <h2 className="text-2xl font-extrabold">{c.mesa}</h2>
+                  <h2 className="text-2xl font-extrabold">
+                    {c.mesa}
+                    {c.cuenta && <span className="text-lg font-bold text-stone-600"> · {c.cuenta}</span>}
+                  </h2>
                   <span className={`text-sm font-semibold ${minutos >= 20 ? "text-red-600" : "text-stone-500"}`}>
                     {minutos} min
                   </span>
@@ -115,14 +220,20 @@ export default function PantallaCocina() {
                 <div className="mt-1 flex items-center gap-2 text-sm text-stone-500">
                   #{c.id} · {hora(c.creadaEn)}
                   {c.mesero && <span className="font-medium text-stone-700">· {c.mesero}</span>}
+                  {c.ronda > 1 && <span className="rounded-full bg-stone-800 px-2 py-0.5 text-xs font-bold text-white">Ronda {c.ronda}</span>}
                   <Insignia impresion={c.impresion} />
                 </div>
                 <ul className="mt-3 space-y-1.5 border-t border-dashed border-stone-300 pt-3">
                   {c.lineas.map((l) => (
-                    <li key={l.id}>
+                    <li key={l.id} className={l.cancelada >= l.cantidad ? "text-stone-400 line-through" : ""}>
                       <span className="text-lg font-bold">
-                        {l.cantidad} × {l.nombre}
+                        {l.cantidad - l.cancelada || l.cantidad} × {l.nombre}
                       </span>
+                      {l.cancelada > 0 && (
+                        <span className="ml-2 rounded bg-red-600 px-1.5 py-0.5 text-xs font-bold text-white no-underline">
+                          {l.cancelada >= l.cantidad ? "CANCELADO" : `${l.cancelada} cancelado${l.cancelada > 1 ? "s" : ""}`}
+                        </span>
+                      )}
                       {l.opciones?.length > 0 && (
                         <span className="mt-0.5 flex flex-wrap gap-1">
                           {l.opciones.map((o, i) => (
@@ -140,10 +251,72 @@ export default function PantallaCocina() {
                     </li>
                   ))}
                 </ul>
+                <div className="mt-auto flex gap-2 pt-4">
+                  <button
+                    onClick={() => void marcarLista(c)}
+                    disabled={ocupadas.has(c.id)}
+                    className={`flex-1 rounded-xl py-3 text-lg font-bold text-white disabled:opacity-50 ${
+                      cancelada ? "bg-red-600 active:bg-red-700" : "bg-green-600 active:bg-green-700"
+                    }`}
+                  >
+                    {cancelada ? "Enterado" : "Listo ✓"}
+                  </button>
+                  {!cancelada && (
+                    <button
+                      onClick={() => void reimprimir(c)}
+                      disabled={ocupadas.has(c.id)}
+                      className="rounded-xl px-3 py-3 text-sm font-semibold text-stone-600 ring-1 ring-stone-300 active:bg-stone-200 disabled:opacity-50"
+                    >
+                      Reimprimir
+                    </button>
+                  )}
+                </div>
               </li>
             );
           })}
         </ul>
+      )}
+
+      {aviso && (
+        <div role="status" className="fixed inset-x-4 bottom-4 z-30 mx-auto flex max-w-lg items-center gap-3 rounded-2xl bg-stone-50 px-4 py-3 text-stone-900 shadow-xl">
+          <span className="flex-1 font-semibold">{aviso.texto}</span>
+          {aviso.deshacer && (
+            <button
+              onClick={() => {
+                aviso.deshacer?.();
+                setAviso(null);
+              }}
+              className="rounded-lg bg-stone-900 px-4 py-2 font-bold text-white"
+            >
+              Deshacer
+            </button>
+          )}
+        </div>
+      )}
+
+      {pidiendoEntrada && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4" onClick={() => setPidiendoEntrada(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Entrar a cocina"
+            className="flex max-h-full w-full max-w-md flex-col overflow-y-auto rounded-3xl bg-stone-50 text-stone-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Entrada
+              roles={["cocina", "caja", "admin"]}
+              aviso="Entra para marcar comandas como listas o reimprimir. En esta pantalla la sesión dura 30 días."
+              sinNadie="No hay usuario de cocina. En la computadora del local: npm run empleados -- agregar cocina 1234 Cocina"
+              onEntrar={(e) => {
+                setYo(e);
+                setPidiendoEntrada(false);
+                const hacer = pendiente.current;
+                pendiente.current = null;
+                hacer?.();
+              }}
+            />
+          </div>
+        </div>
       )}
     </main>
   );

@@ -51,8 +51,8 @@ export function listarEmpleados(): Empleado[] {
   return db().prepare(`SELECT id, nombre, rol FROM empleados WHERE activo = 1 ORDER BY nombre`).all() as Empleado[];
 }
 
-/** Verifica el PIN y crea una sesión. Bloquea 5 min tras 5 intentos fallidos. */
-export function iniciarSesion(empleadoId: number, pin: string): { token: string; empleado: Empleado; expira: Date } {
+/** Comprueba el PIN de un empleado activo, contando intentos fallidos (5 → bloqueo de 5 min). */
+function comprobarPin(empleadoId: number, pin: string): Empleado {
   const conexion = db();
   const fila = conexion
     .prepare(`SELECT id, nombre, rol, pin_hash, fallos, bloqueado_hasta FROM empleados WHERE id = ? AND activo = 1`)
@@ -77,17 +77,37 @@ export function iniciarSesion(empleadoId: number, pin: string): { token: string;
     conexion.prepare(`UPDATE empleados SET fallos = ? WHERE id = ?`).run(fallos, fila.id);
     throw new ErrorDeAcceso(`PIN incorrecto (${MAX_FALLOS - fallos} intento(s) más)`, 401);
   }
+  conexion.prepare(`UPDATE empleados SET fallos = 0, bloqueado_hasta = NULL WHERE id = ?`).run(fila.id);
+  return { id: fila.id, nombre: fila.nombre, rol: fila.rol };
+}
+
+/** Verifica el PIN y crea una sesión. */
+export function iniciarSesion(empleadoId: number, pin: string): { token: string; empleado: Empleado; expira: Date } {
+  const conexion = db();
+  const empleado = comprobarPin(empleadoId, pin);
 
   const token = crypto.randomBytes(32).toString("base64url");
-  const expira = new Date(Date.now() + DURACION_MS[fila.rol]);
+  const expira = new Date(Date.now() + DURACION_MS[empleado.rol]);
   conexion.transaction(() => {
-    conexion.prepare(`UPDATE empleados SET fallos = 0, bloqueado_hasta = NULL WHERE id = ?`).run(fila.id);
     conexion.prepare(`DELETE FROM sesiones WHERE expira_en < ?`).run(ahora());
     conexion
       .prepare(`INSERT INTO sesiones (token_hash, empleado_id, expira_en) VALUES (?, ?, ?)`)
-      .run(sha256(token), fila.id, expira.toISOString());
+      .run(sha256(token), empleado.id, expira.toISOString());
   })();
-  return { token, empleado: { id: fila.id, nombre: fila.nombre, rol: fila.rol }, expira };
+  return { token, empleado, expira };
+}
+
+/** Roles que pueden autorizar cancelaciones (y cancelar sin pedir permiso). */
+export const ROLES_SUPERVISOR: Rol[] = ["caja", "admin"];
+
+/**
+ * Un supervisor escribe su PIN en el teléfono de otro para autorizar algo.
+ * Cuenta intentos fallidos igual que la entrada normal.
+ */
+export function autorizarSupervisor(empleadoId: number, pin: string): Empleado {
+  const e = comprobarPin(empleadoId, pin);
+  if (!ROLES_SUPERVISOR.includes(e.rol)) throw new ErrorDeAcceso(`${e.nombre} no puede autorizar esto`, 403);
+  return e;
 }
 
 export function cerrarSesion(token: string) {

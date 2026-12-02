@@ -30,12 +30,18 @@ export type LineaPedido = {
   etiquetas?: string[];
 };
 export type Empleado = { id: number; nombre: string; rol: "mesero" | "cocina" | "caja" | "admin" };
-export type Pedido = { mesaId: number | null; lineas: LineaPedido[] };
+/** A qué cuenta va la ronda (lo que se manda al servidor, más datos para mostrar). */
+export type DestinoCuenta =
+  | { tipo: "mesa" }
+  | { tipo: "existente"; id: number; nombre?: string | null; ronda?: number }
+  | { tipo: "nueva"; nombre: string };
+export type Pedido = { mesaId: number | null; lineas: LineaPedido[]; cuenta?: DestinoCuenta };
 
 /** Un envío que salió del teléfono pero que el servidor aún no confirma. */
 export type EnvioPendiente = {
   envioId: string;
   mesaId: number;
+  cuenta?: DestinoCuenta;
   lineas: { productoId: number; cantidad: number; notas?: string; opciones?: number[]; etiquetas?: string[] }[];
   creadoEn: number;
 };

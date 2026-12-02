@@ -6,6 +6,7 @@ import {
   nuevoUuid,
   pesos,
   type Catalogo,
+  type DestinoCuenta,
   type Empleado,
   type EnvioPendiente,
   type LineaPedido,
@@ -15,6 +16,8 @@ import {
 } from "./almacen";
 import { Entrada } from "./entrada";
 import { HojaOpciones } from "./hoja-opciones";
+import { VistaMesa } from "./cuenta";
+import type { Cuenta } from "@/lib/cuentas";
 import { etiquetasDe, faltaPara, indexar, normalizar, precioUnitario } from "./menu";
 import { useConexion } from "./conexion";
 import { useEventos } from "@/lib/cliente/use-eventos";
@@ -24,6 +27,8 @@ type EstadoEnvio = "enviando" | "sin-confirmar";
 type Confirmada = {
   comandaId: number;
   mesa: string;
+  cuenta: string | null;
+  ronda: number;
   totalCentavos: number;
   duplicada: boolean;
   impresion: Impresion | null;
@@ -86,7 +91,7 @@ export default function AppMesero() {
   const [pedido, setPedido] = useState<Pedido>(() => almacen.pedido());
   useEffect(() => almacen.guardarPedido(pedido), [pedido]);
 
-  const elegirMesa = (mesaId: number | null) => setPedido((p) => ({ ...p, mesaId }));
+  const elegirMesa = (mesaId: number | null, cuenta?: DestinoCuenta) => setPedido((p) => ({ ...p, mesaId, cuenta }));
 
   // Mismo platillo, mismas opciones y sin nota: se suma a la línea que ya existe.
   const agregar = ({ id: productoId, nombre }: Producto, opciones: number[] = []) =>
@@ -183,13 +188,52 @@ export default function AppMesero() {
   // antes que la respuesta del POST, por eso se guarda aparte.
   const [impresiones, setImpresiones] = useState<Record<number, Impresion>>({});
   const [impresora, setImpresora] = useState<EstadoImpresora | null>(null);
+  // ---------- Cuentas abiertas (mesas ocupadas) ----------
+  const [cuentas, setCuentas] = useState<Cuenta[] | null>(null);
+  const [verMesa, setVerMesa] = useState<number | null>(null);
+  // Mesa que se tocó antes de saber si estaba ocupada: al llegar las cuentas, si está libre, directo al pedido.
+  const esperandoMesa = useRef<number | null>(null);
+  const cargarCuentas = useCallback(() => {
+    fetch("/api/cuentas", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((j: { cuentas: Cuenta[] }) => {
+        setCuentas(j.cuentas);
+        const m = esperandoMesa.current;
+        esperandoMesa.current = null;
+        if (m != null && !j.cuentas.some((c) => c.mesaId === m)) {
+          setVerMesa(null);
+          setPedido((p) => ({ ...p, mesaId: m, cuenta: { tipo: "mesa" } }));
+        }
+      })
+      .catch(() => {}); // sin red o sin sesión: se queda con lo último que supo
+  }, []);
+  const hayEmpleado = !!empleado;
+  useEffect(() => {
+    if (conectado && hayEmpleado) cargarCuentas();
+  }, [conectado, hayEmpleado, cargarCuentas]);
+  const cuentasDe = (mesaId: number) => (cuentas ?? []).filter((c) => c.mesaId === mesaId);
+
+  // Avisos de "lista para servir" de las rondas que tomó este mesero.
+  const [listas, setListas] = useState<{ id: number; texto: string }[]>([]);
+
   useEventos((ev) => {
     if (ev.tipo === "hola" || ev.tipo === "impresora") setImpresora(ev.impresora);
     // El admin cambió el menú o las mesas (o se reconectó y pudo perderse el aviso).
     if (ev.tipo === "catalogo" || ev.tipo === "hola") cargarCatalogo();
-    else if (ev.tipo === "impresion" && ev.comandaId != null) {
+    if (ev.tipo === "hola" || ev.tipo === "comanda.creada" || ev.tipo === "comanda.actualizada") cargarCuentas();
+    if (ev.tipo === "impresion" && ev.comandaId != null) {
       const id = ev.comandaId;
       setImpresiones((m) => ({ ...m, [id]: ev.impresion }));
+    }
+    if (ev.tipo === "comanda.actualizada" && empleado && ev.comanda.meseroId === empleado.id) {
+      const c = ev.comanda;
+      if (c.listaEn && c.estado !== "cancelada") {
+        const texto = `${c.mesa}${c.cuenta ? ` · ${c.cuenta}` : ""} · ronda ${c.ronda} lista para servir`;
+        setListas((ls) => (ls.some((l) => l.id === c.id) ? ls : [...ls, { id: c.id, texto }]));
+        navigator.vibrate?.([200, 100, 200]);
+      } else {
+        setListas((ls) => ls.filter((l) => l.id !== c.id)); // cocina deshizo el "listo"
+      }
     }
   });
 
@@ -220,7 +264,7 @@ export default function AppMesero() {
       const r = await fetch("/api/comandas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ envioId: e.envioId, mesaId: e.mesaId, lineas: e.lineas }),
+        body: JSON.stringify({ envioId: e.envioId, mesaId: e.mesaId, cuenta: destinoParaServidor(e.cuenta), lineas: e.lineas }),
         signal: AbortSignal.timeout(TIMEOUT_ENVIO_MS),
       });
       if (r.status === 200 || r.status === 201) {
@@ -230,6 +274,8 @@ export default function AppMesero() {
         setConfirmada({
           comandaId: comanda.id,
           mesa: comanda.mesa,
+          cuenta: comanda.cuenta ?? null,
+          ronda: comanda.ronda ?? 1,
           totalCentavos: comanda.totalCentavos,
           duplicada,
           impresion: comanda.impresion ?? null,
@@ -250,6 +296,7 @@ export default function AppMesero() {
         setRechazo(cuerpo.error ?? "El servidor rechazó la comanda");
         // Para marcar en rojo lo que ya no hay o las opciones que cambiaron.
         if (cuerpo.productosNoDisponibles || cuerpo.opcionesNoDisponibles) cargarCatalogo();
+        if (cuerpo.cuentaInvalida) cargarCuentas(); // la cuenta se cerró o hay que elegir una
         return;
       }
       throw new Error(`el servidor respondió ${r.status}`);
@@ -270,7 +317,7 @@ export default function AppMesero() {
     } finally {
       enVuelo.current = false;
     }
-  }, [cambiarEmpleado, cargarCatalogo]);
+  }, [cambiarEmpleado, cargarCatalogo, cargarCuentas]);
 
   useEffect(() => {
     reintentar.current = () => void intentarEnvio();
@@ -294,6 +341,7 @@ export default function AppMesero() {
     const e: EnvioPendiente = {
       envioId: nuevoUuid(),
       mesaId: pedido.mesaId,
+      cuenta: pedido.cuenta ?? { tipo: "mesa" },
       lineas: pedido.lineas.map((l) => ({
         productoId: l.productoId,
         cantidad: l.cantidad,
@@ -312,12 +360,21 @@ export default function AppMesero() {
 
   // ---------- Vistas ----------
 
-  const barraConexion =
-    conectado === false ? (
-      <div className="sticky top-0 z-30 bg-red-600 px-4 py-2 text-center text-sm font-semibold text-white">
-        Sin conexión con el servidor
-      </div>
-    ) : null;
+  const barraConexion = (
+    <>
+      {conectado === false && (
+        <div className="sticky top-0 z-30 bg-red-600 px-4 py-2 text-center text-sm font-semibold text-white">Sin conexión con el servidor</div>
+      )}
+      {listas.map((l) => (
+        <div key={l.id} role="status" className="flex items-center gap-2 bg-green-600 px-4 py-3 font-semibold text-white">
+          <span className="flex-1">🔔 {l.texto}</span>
+          <button onClick={() => setListas((ls) => ls.filter((x) => x.id !== l.id))} className="rounded-lg bg-white/20 px-3 py-1" aria-label="Enterado">
+            OK
+          </button>
+        </div>
+      ))}
+    </>
+  );
 
   if (!catalogo) {
     return (
@@ -345,8 +402,10 @@ export default function AppMesero() {
         <p className="text-6xl">✓</p>
         <h1 className="text-3xl font-bold">Enviada a cocina</h1>
         <p className="text-xl">
-          {confirmada.mesa} · Comanda #{confirmada.comandaId}
+          {confirmada.mesa}
+          {confirmada.cuenta ? ` · ${confirmada.cuenta}` : ""} · Comanda #{confirmada.comandaId}
         </p>
+        {confirmada.ronda > 1 && <p className="text-lg font-semibold">Ronda {confirmada.ronda}</p>}
         <p className="opacity-90">Total {pesos(confirmada.totalCentavos)}</p>
         <EstadoTicket impresion={impresiones[confirmada.comandaId] ?? confirmada.impresion} impresora={impresora} />
         <button
@@ -408,7 +467,12 @@ export default function AppMesero() {
           </div>
 
           <section className="rounded-2xl bg-white p-4 shadow-sm">
-            <h2 className="font-semibold">{mesa}</h2>
+            <h2 className="font-semibold">
+              {mesa}
+              {envio.cuenta && envio.cuenta.tipo !== "mesa" && (
+                <span className="font-normal text-stone-500"> · {textoDestino(envio.cuenta, null)}</span>
+              )}
+            </h2>
             <ul className="mt-2 space-y-1">
               {envio.lineas.map((l, i) => (
                 <li key={i}>
@@ -461,6 +525,32 @@ export default function AppMesero() {
     );
   }
 
+  if (pedido.mesaId == null && verMesa != null && mesaPorId.has(verMesa)) {
+    const id = verMesa;
+    return (
+      <VistaMesa
+        mesa={mesaPorId.get(id)!}
+        cuentas={cuentasDe(id)}
+        cargando={cuentas === null}
+        yo={empleado}
+        barra={barraConexion}
+        onVolver={() => {
+          esperandoMesa.current = null;
+          setVerMesa(null);
+        }}
+        onCambio={cargarCuentas}
+        onAgregar={(cu) => {
+          setVerMesa(null);
+          elegirMesa(id, cu ? { tipo: "existente", id: cu.id, nombre: cu.nombre, ronda: cu.comandas.length + 1 } : { tipo: "mesa" });
+        }}
+        onCuentaAparte={(nombre) => {
+          setVerMesa(null);
+          elegirMesa(id, { tipo: "nueva", nombre });
+        }}
+      />
+    );
+  }
+
   if (pedido.mesaId == null || !mesaPorId.has(pedido.mesaId)) {
     return (
       <main className="flex flex-1 flex-col">
@@ -479,16 +569,36 @@ export default function AppMesero() {
             <p className="mt-1 text-sm text-stone-500">Tienes {piezas} platillo(s) sin enviar; se quedan en el pedido.</p>
           )}
           <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {catalogo.mesas.map((m) => (
-              <li key={m.id}>
-                <button
-                  onClick={() => elegirMesa(m.id)}
-                  className="h-20 w-full rounded-2xl bg-white text-lg font-semibold shadow-sm ring-1 ring-stone-200 active:bg-stone-100"
-                >
-                  {m.nombre}
-                </button>
-              </li>
-            ))}
+            {catalogo.mesas.map((m) => {
+              const abiertas = cuentasDe(m.id);
+              const total = abiertas.reduce((s, c) => s + c.totalCentavos, 0);
+              return (
+                <li key={m.id}>
+                  <button
+                    // Si aún no se sabe si está ocupada (y hay red), se abre la mesa y espera.
+                    onClick={() => {
+                      if (abiertas.length) return setVerMesa(m.id);
+                      if (cuentas === null && conectado) {
+                        esperandoMesa.current = m.id;
+                        return setVerMesa(m.id);
+                      }
+                      elegirMesa(m.id, { tipo: "mesa" });
+                    }}
+                    className={`flex h-20 w-full flex-col items-center justify-center rounded-2xl text-lg font-semibold shadow-sm ring-1 ${
+                      abiertas.length ? "bg-orange-50 ring-2 ring-orange-400 active:bg-orange-100" : "bg-white ring-stone-200 active:bg-stone-100"
+                    }`}
+                  >
+                    {m.nombre}
+                    {abiertas.length > 0 && (
+                      <span className="text-sm font-normal text-orange-800">
+                        {pesos(total)}
+                        {abiertas.length > 1 ? ` · ${abiertas.length} cuentas` : ""}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </div>
       </main>
@@ -500,10 +610,20 @@ export default function AppMesero() {
     <main className="flex flex-1 flex-col">
       {barraConexion}
       <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-stone-200 bg-stone-50/95 px-4 py-3 backdrop-blur">
-        <button onClick={() => elegirMesa(null)} className="rounded-lg px-2 py-1 text-stone-600 active:bg-stone-200" aria-label="Cambiar mesa">
+        <button
+          onClick={() => {
+            elegirMesa(null);
+            if (cuentasDe(mesa.id).length) setVerMesa(mesa.id); // de vuelta a la cuenta de la mesa
+          }}
+          className="rounded-lg px-2 py-1 text-stone-600 active:bg-stone-200"
+          aria-label="Cambiar mesa"
+        >
           ←
         </button>
-        <h1 className="text-xl font-bold">{mesa.nombre}</h1>
+        <div>
+          <h1 className="text-xl font-bold leading-tight">{mesa.nombre}</h1>
+          <p className="text-sm text-stone-500">{textoDestino(pedido.cuenta, cuentas ? cuentasDe(mesa.id).length : null)}</p>
+        </div>
       </header>
 
       {rechazo && (
@@ -677,6 +797,19 @@ export default function AppMesero() {
       )}
     </main>
   );
+}
+
+/** Sólo lo que el servidor necesita saber del destino. */
+function destinoParaServidor(d: DestinoCuenta | undefined) {
+  if (d?.tipo === "existente") return { tipo: "existente", id: d.id };
+  if (d?.tipo === "nueva") return { tipo: "nueva", nombre: d.nombre };
+  return { tipo: "mesa" };
+}
+
+function textoDestino(d: DestinoCuenta | undefined, cuentasEnMesa: number | null): string {
+  if (d?.tipo === "existente") return `Ronda ${d.ronda ?? "nueva"}${d.nombre ? ` · cuenta de ${d.nombre}` : ""}`;
+  if (d?.tipo === "nueva") return `Cuenta aparte: ${d.nombre}`;
+  return cuentasEnMesa === 0 ? "Cuenta nueva" : "";
 }
 
 function EstadoTicket({ impresion, impresora }: { impresion: Impresion | null; impresora: EstadoImpresora | null }) {

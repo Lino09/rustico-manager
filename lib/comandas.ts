@@ -7,9 +7,24 @@ import type { Impresion } from "./eventos-tipos";
 
 // ---------- Validación de entrada ----------
 
+/**
+ * A qué cuenta va la ronda:
+ * - "mesa": a la cuenta abierta de la mesa (se crea si no hay). Lo normal.
+ * - "existente": a una cuenta concreta (cuando la mesa tiene varias).
+ * - "nueva": cuenta aparte en la misma mesa (pagan por separado, para llevar).
+ */
+export const DestinoCuentaSchema = z.discriminatedUnion("tipo", [
+  z.object({ tipo: z.literal("mesa") }),
+  z.object({ tipo: z.literal("existente"), id: z.number().int().positive() }),
+  z.object({ tipo: z.literal("nueva"), nombre: z.string().trim().max(40) }),
+]);
+export type DestinoCuenta = z.infer<typeof DestinoCuentaSchema>;
+
 export const NuevaComandaSchema = z.object({
   envioId: z.uuid(),
   mesaId: z.number().int().positive(),
+  // Envíos guardados en teléfonos antes de que existieran las cuentas no lo traen.
+  cuenta: DestinoCuentaSchema.default({ tipo: "mesa" }),
   lineas: z
     .array(
       z.object({
@@ -56,6 +71,8 @@ export type LineaComanda = {
   precioUnitarioCentavos: number;
   notas: string | null;
   opciones: OpcionElegida[];
+  /** Piezas canceladas (0..cantidad). */
+  cancelada: number;
 };
 
 export type Comanda = {
@@ -69,6 +86,13 @@ export type Comanda = {
   meseroId: number | null;
   /** Nombre de quien la tomó (null en comandas anteriores al login). */
   mesero: string | null;
+  cuentaId: number | null;
+  /** Nombre de la cuenta si es "aparte" ("Juan", "Llevar 3"); null si es la de la mesa. */
+  cuenta: string | null;
+  /** 1 = primera ronda de la cuenta, 2 = segunda… */
+  ronda: number;
+  /** Cuándo cocina la marcó lista; null = pendiente en cocina. */
+  listaEn: string | null;
   lineas: LineaComanda[];
   /** Estado del último ticket de cocina de esta comanda. */
   impresion: Impresion | null;
@@ -80,8 +104,33 @@ export type ContenidoComanda = {
   mesa: string;
   creadaEn: string;
   mesero?: string | null;
+  cuenta?: string | null;
+  ronda?: number;
+  /** Copia pedida a mano: el ticket lo dice en grande. */
+  reimpresion?: boolean;
   lineas: { cantidad: number; nombre: string; notas: string | null; opciones?: string[] }[];
 };
+
+/** Contenido del ticket de cocina de una comanda: sólo lo que sigue en pie (sin lo cancelado). */
+export function contenidoDe(c: Comanda, reimpresion = false): ContenidoComanda {
+  return {
+    comandaId: c.id,
+    mesa: c.mesa,
+    creadaEn: c.creadaEn,
+    mesero: c.mesero,
+    cuenta: c.cuenta,
+    ronda: c.ronda,
+    ...(reimpresion ? { reimpresion: true } : {}),
+    lineas: c.lineas
+      .filter((l) => l.cantidad > l.cancelada)
+      .map((l) => ({
+        cantidad: l.cantidad - l.cancelada,
+        nombre: l.nombre,
+        notas: l.notas,
+        opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`),
+      })),
+  };
+}
 
 export class ErrorDeNegocio extends Error {
   constructor(
@@ -157,7 +206,7 @@ function lineasDe(comandaIds: number[]): Map<number, LineaComanda[]> {
   const filas = db()
     .prepare(
       `SELECT id, comanda_id AS comandaId, producto_id AS productoId, nombre_producto AS nombre,
-              cantidad, precio_unitario_centavos AS precioUnitarioCentavos, notas
+              cantidad, precio_unitario_centavos AS precioUnitarioCentavos, notas, cancelada
        FROM comanda_lineas
        WHERE comanda_id IN (SELECT value FROM json_each(?))
        ORDER BY id`,
@@ -188,10 +237,14 @@ const SELECT_COMANDA = `
   SELECT c.id, c.envio_id AS envioId, c.mesa_id AS mesaId, m.nombre AS mesa, c.estado,
          c.total_centavos AS totalCentavos, c.creada_en AS creadaEn,
          c.mesero_id AS meseroId, e.nombre AS mesero,
+         c.cuenta_id AS cuentaId, cu.nombre AS cuenta, c.lista_en AS listaEn,
+         CASE WHEN c.cuenta_id IS NULL THEN 1 ELSE
+           (SELECT count(*) FROM comandas r WHERE r.cuenta_id = c.cuenta_id AND r.id <= c.id) END AS ronda,
          t.estado AS impresionEstado, t.ultimo_error AS impresionError
   FROM comandas c
   JOIN mesas m ON m.id = c.mesa_id
   LEFT JOIN empleados e ON e.id = c.mesero_id
+  LEFT JOIN cuentas cu ON cu.id = c.cuenta_id
   LEFT JOIN trabajos_impresion t ON t.id = (
     SELECT id FROM trabajos_impresion
     WHERE comanda_id = c.id AND tipo = 'comanda' ORDER BY id DESC LIMIT 1
@@ -218,18 +271,34 @@ function armar({ impresionEstado, impresionError, ...c }: FilaComanda, lineas: L
   };
 }
 
-export function listarComandasAbiertas(): Comanda[] {
-  const comandas = db()
-    .prepare(`${SELECT_COMANDA} WHERE c.estado = 'abierta' ORDER BY c.creada_en, c.id`)
-    .all() as FilaComanda[];
+function comandasDonde(where: string, ...args: unknown[]): Comanda[] {
+  const comandas = db().prepare(`${SELECT_COMANDA} WHERE ${where}`).all(...args) as FilaComanda[];
   const lineas = lineasDe(comandas.map((c) => c.id));
   return comandas.map((c) => armar(c, lineas.get(c.id) ?? []));
 }
 
+/** Lo que cocina tiene pendiente: todo lo que no ha marcado como listo (incluye canceladas sin "enterado"). */
+export function listarComandasPendientes(): Comanda[] {
+  return comandasDonde(`c.lista_en IS NULL ORDER BY c.creada_en, c.id`);
+}
+
+export function comandaPorId(id: number): Comanda | undefined {
+  return comandasDonde(`c.id = ?`, id)[0];
+}
+
 function comandaPorEnvioId(envioId: string): Comanda | undefined {
-  const c = db().prepare(`${SELECT_COMANDA} WHERE c.envio_id = ?`).get(envioId) as FilaComanda | undefined;
-  if (!c) return undefined;
-  return armar(c, lineasDe([c.id]).get(c.id) ?? []);
+  return comandasDonde(`c.envio_id = ?`, envioId)[0];
+}
+
+/** Comandas de varias cuentas, agrupadas por cuenta. */
+export function comandasDeCuentas(cuentaIds: number[]): Map<number, Comanda[]> {
+  const mapa = new Map<number, Comanda[]>();
+  if (!cuentaIds.length) return mapa;
+  for (const c of comandasDonde(`c.cuenta_id IN (SELECT value FROM json_each(?)) ORDER BY c.id`, JSON.stringify(cuentaIds))) {
+    if (!mapa.has(c.cuentaId!)) mapa.set(c.cuentaId!, []);
+    mapa.get(c.cuentaId!)!.push(c);
+  }
+  return mapa;
 }
 
 // ---------- Opciones: validación ----------
@@ -303,6 +372,35 @@ function validarOpciones(
   });
 }
 
+// ---------- Cuenta a la que va una ronda ----------
+
+function resolverCuenta(destino: DestinoCuenta, mesa: Mesa, meseroId: number): number {
+  const conexion = db();
+  const abrir = (nombre: string | null) =>
+    Number(
+      conexion.prepare(`INSERT INTO cuentas (mesa_id, nombre, abierta_por) VALUES (?, ?, ?)`).run(mesa.id, nombre, meseroId)
+        .lastInsertRowid,
+    );
+
+  if (destino.tipo === "nueva") return abrir(destino.nombre || null);
+
+  if (destino.tipo === "existente") {
+    const c = conexion.prepare(`SELECT mesa_id AS mesaId, estado FROM cuentas WHERE id = ?`).get(destino.id) as
+      | { mesaId: number; estado: string }
+      | undefined;
+    if (!c || c.mesaId !== mesa.id) throw new ErrorDeNegocio("Esa cuenta no es de esta mesa; vuelve a elegirla", 422, { cuentaInvalida: true });
+    if (c.estado !== "abierta") {
+      throw new ErrorDeNegocio(`La cuenta de ${mesa.nombre} ya se cerró; envíala a una cuenta nueva`, 422, { cuentaInvalida: true });
+    }
+    return destino.id;
+  }
+
+  const abiertas = conexion.prepare(`SELECT id FROM cuentas WHERE mesa_id = ? AND estado = 'abierta'`).all(mesa.id) as { id: number }[];
+  if (abiertas.length === 0) return abrir(null);
+  if (abiertas.length === 1) return abiertas[0].id;
+  throw new ErrorDeNegocio(`${mesa.nombre} tiene ${abiertas.length} cuentas abiertas; elige a cuál va`, 422, { cuentaInvalida: true });
+}
+
 // ---------- Crear comanda (idempotente) ----------
 
 /**
@@ -353,9 +451,10 @@ export function crearComanda(
       porId.get(e.lineas[i].productoId)!.precioCentavos + elegidas[i].reduce((s, o) => s + o.precioExtraCentavos, 0);
     const total = e.lineas.reduce((s, l, i) => s + precioDe(i) * l.cantidad, 0);
 
+    const cuentaId = resolverCuenta(e.cuenta, mesa, meseroId);
     const { lastInsertRowid } = conexion
-      .prepare(`INSERT INTO comandas (envio_id, mesa_id, total_centavos, mesero_id) VALUES (?, ?, ?, ?)`)
-      .run(e.envioId, mesa.id, total, meseroId);
+      .prepare(`INSERT INTO comandas (envio_id, mesa_id, total_centavos, mesero_id, cuenta_id) VALUES (?, ?, ?, ?, ?)`)
+      .run(e.envioId, mesa.id, total, meseroId, cuentaId);
     const comandaId = Number(lastInsertRowid);
 
     const insertarLinea = conexion.prepare(
@@ -374,21 +473,9 @@ export function crearComanda(
     });
 
     const comanda = comandaPorEnvioId(e.envioId)!;
-    const contenido: ContenidoComanda = {
-      comandaId,
-      mesa: mesa.nombre,
-      creadaEn: comanda.creadaEn,
-      mesero: comanda.mesero,
-      lineas: comanda.lineas.map((l) => ({
-        cantidad: l.cantidad,
-        nombre: l.nombre,
-        notas: l.notas,
-        opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`),
-      })),
-    };
     conexion
       .prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('comanda', ?, ?)`)
-      .run(comandaId, JSON.stringify(contenido));
+      .run(comandaId, JSON.stringify(contenidoDe(comanda)));
 
     // Releer para incluir el trabajo de impresión recién creado.
     return { comanda: comandaPorEnvioId(e.envioId)!, duplicada: false };

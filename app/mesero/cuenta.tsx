@@ -1,0 +1,396 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { Comanda, LineaComanda } from "@/lib/comandas";
+import type { Cuenta } from "@/lib/cuentas";
+import { nuevoUuid, pesos, type Empleado, type Mesa } from "./almacen";
+
+const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
+const SUPERVISORES: Empleado["rol"][] = ["caja", "admin"];
+
+/** POST a /api/comandas/acciones. Devuelve null si salió bien, o el error. */
+async function accionComanda(cuerpo: Record<string, unknown>): Promise<{ error: string; status: number; autorizacion?: boolean } | null> {
+  try {
+    const r = await fetch("/api/comandas/acciones", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cuerpo),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (r.ok) return null;
+    const j = await r.json().catch(() => ({}));
+    return { error: j.error ?? `Error ${r.status}`, status: r.status, autorizacion: j.autorizacion };
+  } catch {
+    return { error: "Sin conexión con el servidor; no se hizo", status: 0 };
+  }
+}
+
+function EstadoRonda({ c }: { c: Comanda }) {
+  if (c.estado === "cancelada") return <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-800">Cancelada</span>;
+  if (c.listaEn) return <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">Lista ✓ {hora(c.listaEn)}</span>;
+  return <span className="rounded-full bg-stone-200 px-2 py-0.5 text-xs font-bold text-stone-700">En cocina</span>;
+}
+
+/** Mesa con cuenta(s) abierta(s): lo que llevan, agregar ronda, cuenta aparte, reimprimir, cancelar. */
+export function VistaMesa({
+  mesa,
+  cuentas,
+  yo,
+  onAgregar,
+  onCuentaAparte,
+  onVolver,
+  onCambio,
+  barra,
+  cargando = false,
+}: {
+  mesa: Mesa;
+  cuentas: Cuenta[];
+  yo: Empleado;
+  /** null = mesa libre: cuenta nueva. */
+  onAgregar: (cuenta: Cuenta | null) => void;
+  onCuentaAparte: (nombre: string) => void;
+  onVolver: () => void;
+  /** Algo cambió en el servidor: recargar cuentas. */
+  onCambio: () => void;
+  barra: React.ReactNode;
+  /** Todavía no llegan las cuentas del servidor. */
+  cargando?: boolean;
+}) {
+  const [aparte, setAparte] = useState<string | null>(null);
+  const [cancelando, setCancelando] = useState<{ comanda: Comanda; linea: LineaComanda | null } | null>(null);
+  const [mensaje, setMensaje] = useState<{ texto: string; error: boolean } | null>(null);
+  const [ocupado, setOcupado] = useState<number | null>(null);
+
+  const reimprimir = async (c: Comanda) => {
+    setOcupado(c.id);
+    const e = await accionComanda({ accion: "reimprimir", comandaId: c.id });
+    setOcupado(null);
+    setMensaje(e ? { texto: e.error, error: true } : { texto: `Reimprimiendo ronda ${c.ronda} en cocina`, error: false });
+    if (!e) onCambio();
+  };
+
+  return (
+    <main className="flex flex-1 flex-col">
+      {barra}
+      <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-stone-200 bg-stone-50/95 px-4 py-3 backdrop-blur">
+        <button onClick={onVolver} className="rounded-lg px-2 py-1 text-stone-600 active:bg-stone-200" aria-label="Volver a mesas">
+          ←
+        </button>
+        <h1 className="flex-1 text-xl font-bold">{mesa.nombre}</h1>
+      </header>
+
+      {mensaje && (
+        <p role={mensaje.error ? "alert" : "status"} className={`mx-4 mt-3 rounded-xl px-3 py-2 text-sm font-medium ${mensaje.error ? "bg-red-50 text-red-800" : "bg-green-50 text-green-800"}`}>
+          {mensaje.texto}
+        </p>
+      )}
+
+      <div className="space-y-5 p-4 pb-40">
+        {cargando && (
+          <div className="rounded-2xl bg-white p-4 text-center shadow-sm ring-1 ring-stone-200">
+            <p className="text-stone-500">Cargando la cuenta…</p>
+            <button onClick={() => onAgregar(null)} className="mt-2 text-sm text-stone-600 underline">
+              Tomar pedido sin esperar
+            </button>
+          </div>
+        )}
+        {!cargando && cuentas.length === 0 && (
+          <button onClick={() => onAgregar(null)} className="w-full rounded-2xl bg-orange-600 px-4 py-4 text-lg font-semibold text-white active:bg-orange-700">
+            Mesa libre · tomar pedido
+          </button>
+        )}
+        {cuentas.map((cu) => (
+          <section key={cu.id} aria-label={`Cuenta ${cu.nombre ?? mesa.nombre}`} className="rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+            <div className="flex items-baseline justify-between gap-2 border-b border-stone-100 px-4 py-3">
+              <h2 className="text-lg font-bold">{cu.nombre ? `Cuenta de ${cu.nombre}` : cuentas.length > 1 ? "Cuenta de la mesa" : "Cuenta"}</h2>
+              <span className="text-lg font-bold">{pesos(cu.totalCentavos)}</span>
+            </div>
+            <ol className="divide-y divide-stone-100">
+              {cu.comandas.map((c) => (
+                <li key={c.id} className="px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-stone-500">
+                    <span className="font-semibold text-stone-800">Ronda {c.ronda}</span>
+                    <span>
+                      {hora(c.creadaEn)} · {c.mesero ?? "—"} · #{c.id}
+                    </span>
+                    <EstadoRonda c={c} />
+                  </div>
+                  <ul className="mt-2 space-y-1">
+                    {c.lineas.map((l) => {
+                      const quedan = l.cantidad - l.cancelada;
+                      return (
+                        <li key={l.id} className="flex items-start gap-2">
+                          <span className={`flex-1 ${quedan === 0 ? "text-stone-400 line-through" : ""}`}>
+                            <span className="font-medium">
+                              {quedan || l.cantidad} × {l.nombre}
+                            </span>
+                            {l.opciones.length > 0 && <span className="block pl-5 text-sm font-semibold">{l.opciones.map((o) => o.nombre).join(" · ")}</span>}
+                            {l.notas && <span className="block pl-5 text-sm text-orange-700">» {l.notas}</span>}
+                            {l.cancelada > 0 && quedan > 0 && <span className="block pl-5 text-xs font-semibold text-red-700">{l.cancelada} cancelado(s)</span>}
+                          </span>
+                          {quedan > 0 && c.estado !== "cancelada" && (
+                            <button
+                              onClick={() => setCancelando({ comanda: c, linea: l })}
+                              className="shrink-0 rounded-lg px-2 py-1 text-sm text-red-700 active:bg-red-50"
+                              aria-label={`Cancelar ${l.nombre}`}
+                            >
+                              Cancelar
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {c.estado !== "cancelada" && (
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        onClick={() => void reimprimir(c)}
+                        disabled={ocupado === c.id}
+                        className="rounded-lg px-3 py-2 text-sm font-semibold text-stone-700 ring-1 ring-stone-300 active:bg-stone-100 disabled:opacity-50"
+                      >
+                        Reimprimir
+                      </button>
+                      <button
+                        onClick={() => setCancelando({ comanda: c, linea: null })}
+                        className="rounded-lg px-3 py-2 text-sm font-semibold text-red-700 ring-1 ring-red-200 active:bg-red-50"
+                      >
+                        Cancelar ronda
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ol>
+            <button
+              onClick={() => onAgregar(cu)}
+              className="w-full rounded-b-2xl border-t border-stone-100 bg-orange-50 px-4 py-4 text-left text-lg font-semibold text-orange-800 active:bg-orange-100"
+            >
+              + Agregar ronda{cu.nombre ? ` a ${cu.nombre}` : ""}
+            </button>
+          </section>
+        ))}
+
+        {aparte === null ? (
+          <button onClick={() => setAparte("")} className="w-full rounded-2xl px-4 py-4 text-left font-semibold text-stone-700 border-2 border-dashed border-stone-300 active:bg-stone-100">
+            + Cuenta aparte en esta mesa
+            <span className="block text-sm font-normal text-stone-500">Si alguien paga por separado</span>
+          </button>
+        ) : (
+          <form
+            className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-stone-200"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (aparte.trim()) onCuentaAparte(aparte.trim());
+            }}
+          >
+            <label className="block text-sm font-semibold text-stone-700">
+              ¿A nombre de quién?
+              <input
+                autoFocus
+                value={aparte}
+                maxLength={40}
+                onChange={(e) => setAparte(e.target.value)}
+                placeholder="Juan, señora de rojo…"
+                className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-3 text-base focus:border-orange-500 focus:outline-none"
+              />
+            </label>
+            <div className="mt-3 flex gap-2">
+              <button type="button" onClick={() => setAparte(null)} className="flex-1 rounded-xl py-3 font-semibold ring-1 ring-stone-300">
+                Cancelar
+              </button>
+              <button disabled={!aparte.trim()} className="flex-1 rounded-xl bg-orange-600 py-3 font-semibold text-white disabled:bg-stone-300">
+                Tomar pedido
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+
+      {cancelando && (
+        <DialogoCancelar
+          comanda={cancelando.comanda}
+          linea={cancelando.linea}
+          yo={yo}
+          onCerrar={() => setCancelando(null)}
+          onHecho={(texto) => {
+            setCancelando(null);
+            setMensaje({ texto, error: false });
+            onCambio();
+          }}
+        />
+      )}
+    </main>
+  );
+}
+
+const MOTIVOS = ["El cliente cambió de opinión", "Error al tomar el pedido", "Se acabó", "Tardó demasiado"];
+
+/** Cancelar una línea (o parte) o la ronda completa. Un mesero necesita el PIN de caja/admin. */
+export function DialogoCancelar({
+  comanda,
+  linea,
+  yo,
+  onCerrar,
+  onHecho,
+}: {
+  comanda: Comanda;
+  linea: LineaComanda | null;
+  yo: Empleado;
+  onCerrar: () => void;
+  onHecho: (texto: string) => void;
+}) {
+  // Mismo envioId en cada reintento: el servidor no cancela dos veces.
+  const [envioId] = useState(nuevoUuid);
+  const quedan = linea ? linea.cantidad - linea.cancelada : 0;
+  const [cantidad, setCantidad] = useState(1);
+  const [motivo, setMotivo] = useState("");
+  const necesitaPermiso = !SUPERVISORES.includes(yo.rol);
+  const [supervisores, setSupervisores] = useState<Empleado[] | null>(null);
+  const [supervisor, setSupervisor] = useState<number | null>(null);
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+
+  useEffect(() => {
+    if (!necesitaPermiso) return;
+    fetch("/api/empleados", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((j: { empleados: Empleado[] }) => {
+        const s = j.empleados.filter((e) => SUPERVISORES.includes(e.rol));
+        setSupervisores(s);
+        if (s.length === 1) setSupervisor(s[0].id);
+      })
+      .catch(() => setSupervisores([]));
+  }, [necesitaPermiso]);
+
+  const valido = motivo.trim().length >= 3 && (!necesitaPermiso || (supervisor != null && /^\d{4,6}$/.test(pin)));
+  const que = linea ? `${linea.cantidad > 1 ? `${cantidad} de ` : ""}${linea.nombre}` : `toda la ronda ${comanda.ronda}`;
+
+  async function confirmar() {
+    if (!valido || enviando) return;
+    setEnviando(true);
+    setError(null);
+    const e = await accionComanda({
+      accion: "cancelar",
+      envioId,
+      comandaId: comanda.id,
+      ...(linea ? { lineaId: linea.id, cantidad } : {}),
+      motivo: motivo.trim(),
+      ...(necesitaPermiso ? { autoriza: { empleadoId: supervisor, pin } } : {}),
+    });
+    setEnviando(false);
+    if (!e) return onHecho(`Cancelado: ${que}. Se avisó a cocina.`);
+    setError(e.error);
+    if (e.autorizacion) setPin("");
+  }
+
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col justify-end bg-black/40" onClick={onCerrar}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Cancelar"
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[92dvh] space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]"
+      >
+        <div>
+          <h2 className="text-xl font-bold text-red-700">Cancelar {linea ? linea.nombre : `ronda ${comanda.ronda}`}</h2>
+          <p className="text-sm text-stone-500">
+            {comanda.mesa}
+            {comanda.cuenta ? ` · ${comanda.cuenta}` : ""} · comanda #{comanda.id}. Se imprime un aviso en cocina.
+          </p>
+        </div>
+
+        {linea && quedan > 1 && (
+          <div className="flex items-center gap-3">
+            <span className="flex-1 font-semibold">¿Cuántos?</span>
+            <button onClick={() => setCantidad((n) => Math.max(1, n - 1))} className="h-11 w-11 rounded-lg bg-stone-100 text-xl" aria-label="Menos">
+              −
+            </button>
+            <span className="w-14 text-center text-lg font-bold">
+              {cantidad} / {quedan}
+            </span>
+            <button onClick={() => setCantidad((n) => Math.min(quedan, n + 1))} className="h-11 w-11 rounded-lg bg-stone-100 text-xl" aria-label="Más">
+              +
+            </button>
+          </div>
+        )}
+
+        <div>
+          <span className="mb-1 block font-semibold">Motivo</span>
+          <div className="mb-2 flex flex-wrap gap-2">
+            {MOTIVOS.map((m) => (
+              <button
+                key={m}
+                onClick={() => setMotivo(m)}
+                aria-pressed={motivo === m}
+                className={`rounded-full px-3 py-1.5 text-sm ring-1 ${motivo === m ? "bg-stone-900 text-white ring-stone-900" : "ring-stone-300"}`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+          <input
+            value={motivo}
+            onChange={(e) => setMotivo(e.target.value)}
+            maxLength={200}
+            placeholder="U otro motivo…"
+            aria-label="Motivo"
+            className="w-full rounded-xl border border-stone-300 px-3 py-3 text-base focus:border-orange-500 focus:outline-none"
+          />
+        </div>
+
+        {necesitaPermiso && (
+          <div className="rounded-2xl bg-amber-50 p-3 ring-1 ring-amber-200">
+            <p className="mb-2 text-sm font-semibold text-amber-900">Autoriza caja o un administrador con su PIN:</p>
+            {supervisores === null ? (
+              <p className="text-sm text-stone-500">Cargando…</p>
+            ) : supervisores.length === 0 ? (
+              <p className="text-sm text-red-700">No hay nadie de caja o administrador dado de alta.</p>
+            ) : (
+              <>
+                <div className="mb-2 flex flex-wrap gap-2">
+                  {supervisores.map((s) => (
+                    <button
+                      key={s.id}
+                      onClick={() => setSupervisor(s.id)}
+                      aria-pressed={supervisor === s.id}
+                      className={`rounded-xl px-4 py-2 font-semibold ring-1 ${supervisor === s.id ? "bg-stone-900 text-white ring-stone-900" : "bg-white ring-stone-300"}`}
+                    >
+                      {s.nombre}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="PIN"
+                  aria-label="PIN de quien autoriza"
+                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-3 text-center text-xl tracking-[0.5em] focus:border-orange-500 focus:outline-none"
+                />
+              </>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+            {error}
+          </p>
+        )}
+
+        <div className="flex gap-2">
+          <button onClick={onCerrar} className="flex-1 rounded-xl py-4 font-semibold ring-1 ring-stone-300">
+            No cancelar
+          </button>
+          <button onClick={() => void confirmar()} disabled={!valido || enviando} className="flex-1 rounded-xl bg-red-600 py-4 font-semibold text-white disabled:bg-stone-300">
+            {enviando ? "Cancelando…" : `Cancelar ${linea ? (linea.cantidad > 1 ? cantidad : "") : "ronda"}`.trim()}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

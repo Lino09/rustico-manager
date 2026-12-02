@@ -29,8 +29,27 @@ type ContenidoComanda = {
   mesa: string;
   creadaEn: string;
   mesero?: string | null;
+  cuenta?: string | null;
+  ronda?: number;
+  reimpresion?: boolean;
   lineas: { cantidad: number; nombre: string; notas: string | null; opciones?: string[] }[];
 };
+
+type ContenidoCancelacion = {
+  comandaId: number;
+  mesa: string;
+  cuenta: string | null;
+  ronda: number;
+  creadaEn: string;
+  completa: boolean;
+  motivo: string;
+  pidio: string;
+  autorizo: string | null;
+  lineas: { cantidad: number; nombre: string; opciones: string[] }[];
+};
+
+/** "MESA 3", "MESA 3 · JUAN" */
+const titulo = (mesa: string, cuenta?: string | null) => (cuenta ? `${mesa} · ${cuenta}` : mesa).toUpperCase();
 
 function esContenidoComanda(x: unknown): x is ContenidoComanda {
   const c = x as ContenidoComanda;
@@ -49,10 +68,14 @@ export function plantillaComanda(c: ContenidoComanda, posibleDuplicado: boolean)
   if (posibleDuplicado) {
     bloques.push({ t: "aviso", texto: "POSIBLE DUPLICADO" }, { t: "texto", texto: "Revisar si ya se preparó", centrado: true }, { t: "espacio" });
   }
+  if (c.reimpresion) {
+    bloques.push({ t: "aviso", texto: "REIMPRESIÓN" }, { t: "texto", texto: "Copia: puede que ya se esté preparando", centrado: true }, { t: "espacio" });
+  }
   bloques.push(
-    { t: "titulo", texto: c.mesa.toUpperCase() },
+    { t: "titulo", texto: titulo(c.mesa, c.cuenta) },
     { t: "texto", texto: `Comanda #${c.comandaId}  ·  ${hora(c.creadaEn)}`, centrado: true },
   );
+  if (c.ronda && c.ronda > 1) bloques.push({ t: "texto", texto: `Ronda ${c.ronda}`, centrado: true, negrita: true });
   if (c.mesero) bloques.push({ t: "texto", texto: `Mesero: ${c.mesero}`, centrado: true });
   bloques.push({ t: "linea" });
   for (const l of c.lineas) {
@@ -62,6 +85,36 @@ export function plantillaComanda(c: ContenidoComanda, posibleDuplicado: boolean)
     if (l.notas) bloques.push({ t: "nota", texto: `>> ${l.notas}` });
   }
   bloques.push({ t: "linea" });
+  return bloques;
+}
+
+// ---------- Cancelación: que nadie la pase por alto ----------
+
+function esContenidoCancelacion(x: unknown): x is ContenidoCancelacion {
+  const c = x as ContenidoCancelacion;
+  return typeof c === "object" && c !== null && typeof c.comandaId === "number" && typeof c.mesa === "string" && Array.isArray(c.lineas);
+}
+
+export function plantillaCancelacion(c: ContenidoCancelacion, posibleDuplicado: boolean): Bloque[] {
+  const bloques: Bloque[] = [];
+  if (posibleDuplicado) bloques.push({ t: "aviso", texto: "POSIBLE DUPLICADO" }, { t: "espacio" });
+  bloques.push(
+    { t: "aviso", texto: c.completa ? "CANCELAR TODO" : "CANCELAR" },
+    { t: "espacio" },
+    { t: "titulo", texto: titulo(c.mesa, c.cuenta) },
+    { t: "texto", texto: `Comanda #${c.comandaId}${c.ronda > 1 ? ` (ronda ${c.ronda})` : ""}  ·  ${hora(c.creadaEn)}`, centrado: true },
+    { t: "linea" },
+  );
+  for (const l of c.lineas) {
+    bloques.push({ t: "texto", texto: `NO  ${l.cantidad} x ${l.nombre}`, grande: true, negrita: true });
+    for (const o of l.opciones) bloques.push({ t: "texto", texto: `   + ${o.toUpperCase()}`, negrita: true });
+  }
+  bloques.push(
+    { t: "linea" },
+    { t: "texto", texto: `Motivo: ${c.motivo}` },
+    { t: "texto", texto: `Pidió: ${c.pidio}${c.autorizo ? `  ·  Autorizó: ${c.autorizo}` : ""}` },
+    { t: "linea" },
+  );
   return bloques;
 }
 
@@ -78,8 +131,11 @@ export function renderizar(tipo: string, contenidoJson: string, posibleDuplicado
     case "comanda":
       if (!esContenidoComanda(contenido)) throw new ErrorPermanente("contenido de comanda inválido");
       return plantillaComanda(contenido, posibleDuplicado);
+    case "cambio":
+      if (!esContenidoCancelacion(contenido)) throw new ErrorPermanente("contenido de cancelación inválido");
+      return plantillaCancelacion(contenido, posibleDuplicado);
     default:
-      // 'cambio', 'cuenta' y 'corte' llegan en sprints siguientes.
+      // 'cuenta' y 'corte' llegan con el cobro.
       throw new ErrorPermanente(`no hay plantilla para el tipo '${tipo}'`);
   }
 }

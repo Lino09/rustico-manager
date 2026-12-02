@@ -4,7 +4,7 @@ import { ROLES_QUE_TOMAN_PEDIDOS, sesionActual } from "@/lib/auth";
 import {
   crearComanda,
   ErrorDeNegocio,
-  listarComandasAbiertas,
+  listarComandasPendientes,
   NuevaComandaSchema,
 } from "@/lib/comandas";
 import { seqActual } from "@/lib/eventos";
@@ -14,7 +14,7 @@ export async function GET() {
   await connection();
   // Lista y seq en el mismo tick (sin await en medio): la lista incluye
   // exactamente los cambios hasta ese seq.
-  const comandas = listarComandasAbiertas();
+  const comandas = listarComandasPendientes();
   return Response.json({ comandas, seq: seqActual() });
 }
 
