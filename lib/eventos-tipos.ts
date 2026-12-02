@@ -10,7 +10,9 @@ export type EstadoImpresora = { ok: boolean; error: string | null };
 export type Cambio =
   | { tipo: "impresora"; impresora: EstadoImpresora }
   | { tipo: "comanda.creada"; comanda: Comanda }
-  | { tipo: "impresion"; trabajoId: number; comandaId: number | null; impresion: Impresion };
+  | { tipo: "impresion"; trabajoId: number; comandaId: number | null; impresion: Impresion }
+  /** El admin cambió el menú o las mesas: los teléfonos recargan su catálogo. */
+  | { tipo: "catalogo" };
 
 /**
  * `seq` crece con cada cambio. Las respuestas de estado completo (p. ej.

@@ -3,10 +3,22 @@
 import { useEffect, useState } from "react";
 import type { Empleado } from "./almacen";
 
-const ROLES_QUE_TOMAN_PEDIDOS = ["mesero", "caja", "admin"];
+const ROLES_QUE_TOMAN_PEDIDOS: Empleado["rol"][] = ["mesero", "caja", "admin"];
 
 /** Pantalla de entrada: tocar tu nombre y escribir tu PIN. */
-export function Entrada({ aviso, onEntrar }: { aviso?: string; onEntrar: (e: Empleado) => void }) {
+export function Entrada({
+  aviso,
+  onEntrar,
+  roles = ROLES_QUE_TOMAN_PEDIDOS,
+  sinNadie = "No hay meseros dados de alta. En la computadora del local: npm run empleados -- agregar mesero 1234 Nombre",
+}: {
+  aviso?: string;
+  onEntrar: (e: Empleado) => void;
+  /** Quiénes aparecen en la lista. */
+  roles?: Empleado["rol"][];
+  /** Texto si nadie con esos roles está dado de alta. */
+  sinNadie?: string;
+}) {
   const [empleados, setEmpleados] = useState<Empleado[] | null>(null);
   const [errorLista, setErrorLista] = useState(false);
   const [elegido, setElegido] = useState<Empleado | null>(null);
@@ -19,10 +31,11 @@ export function Entrada({ aviso, onEntrar }: { aviso?: string; onEntrar: (e: Emp
     fetch("/api/empleados", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((j: { empleados: Empleado[] }) => {
-        setEmpleados(j.empleados.filter((e) => ROLES_QUE_TOMAN_PEDIDOS.includes(e.rol)));
+        setEmpleados(j.empleados.filter((e) => roles.includes(e.rol)));
         setErrorLista(false);
       })
       .catch(() => setErrorLista(true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `roles` es fijo por pantalla
   }, [intento]);
 
   async function entrar(pinCompleto: string) {
@@ -70,9 +83,7 @@ export function Entrada({ aviso, onEntrar }: { aviso?: string; onEntrar: (e: Emp
           ) : empleados === null ? (
             <p className="mt-6 text-stone-500">Cargando…</p>
           ) : empleados.length === 0 ? (
-            <p className="mt-6 text-stone-600">
-              No hay meseros dados de alta. En la computadora del local: <code>npm run empleados -- agregar mesero 1234 Nombre</code>
-            </p>
+            <p className="mt-6 text-stone-600">{sinNadie}</p>
           ) : (
             <ul className="mt-4 grid grid-cols-2 gap-3">
               {empleados.map((e) => (

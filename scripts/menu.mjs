@@ -7,6 +7,10 @@
 // Se puede correr las veces que haga falta: actualiza por código de producto,
 // por código de grupo y por nombre de categoría. Lo que ya no está en el archivo
 // se DESACTIVA (no se borra: las comandas viejas lo siguen referenciando).
+//
+// OJO: desde que existe la pantalla de admin (/admin), éste es sólo para la carga
+// inicial. Volver a correrlo pisa precios, nombres y opciones editados en el admin
+// con lo que diga el archivo (no toca "agotado").
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";

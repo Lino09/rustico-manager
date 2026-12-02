@@ -34,6 +34,8 @@ export type Producto = {
   precioCentavos: number;
   categoriaId: number | null;
   descripcion: string | null;
+  /** Está en el menú pero hoy no hay: se muestra, pero no se puede pedir. */
+  agotado: boolean;
   /** Ids de los grupos de opciones que hay que elegir, en orden. */
   grupos: number[];
 };
@@ -97,13 +99,18 @@ export class ErrorDeNegocio extends Error {
 export function listarMenu(): Menu {
   const conexion = db();
   const categorias = conexion
-    .prepare(`SELECT id, nombre FROM categorias WHERE activa = 1 ORDER BY orden, nombre`)
+    // Sin categorías vacías: un botón que no lleva a nada sólo confunde al mesero.
+    .prepare(
+      `SELECT id, nombre FROM categorias c
+       WHERE activa = 1 AND EXISTS (SELECT 1 FROM productos p WHERE p.categoria_id = c.id AND p.activo = 1)
+       ORDER BY orden, nombre`,
+    )
     .all() as Categoria[];
   const productos = (
     conexion
       .prepare(
         `SELECT p.id, p.codigo, p.nombre, p.precio_centavos AS precioCentavos,
-                p.categoria_id AS categoriaId, p.descripcion,
+                p.categoria_id AS categoriaId, p.descripcion, p.agotado,
                 (SELECT json_group_array(grupo_id) FROM
                    (SELECT grupo_id FROM producto_grupos WHERE producto_id = p.id ORDER BY orden)) AS grupos
          FROM productos p
@@ -111,8 +118,8 @@ export function listarMenu(): Menu {
          WHERE p.activo = 1
          ORDER BY c.orden IS NULL, c.orden, p.orden, p.nombre`,
       )
-      .all() as (Omit<Producto, "grupos"> & { grupos: string })[]
-  ).map((p) => ({ ...p, grupos: JSON.parse(p.grupos) as number[] }));
+      .all() as (Omit<Producto, "grupos" | "agotado"> & { grupos: string; agotado: number })[]
+  ).map((p) => ({ ...p, agotado: p.agotado === 1, grupos: JSON.parse(p.grupos) as number[] }));
 
   const usados = [...new Set(productos.flatMap((p) => p.grupos))];
   const grupos = conexion
@@ -141,7 +148,7 @@ export function listarMenu(): Menu {
 }
 
 export function listarMesas(): Mesa[] {
-  return db().prepare(`SELECT id, nombre FROM mesas WHERE activa = 1 ORDER BY id`).all() as Mesa[];
+  return db().prepare(`SELECT id, nombre FROM mesas WHERE activa = 1 ORDER BY orden, id`).all() as Mesa[];
 }
 
 function lineasDe(comandaIds: number[]): Map<number, LineaComanda[]> {
@@ -323,7 +330,7 @@ export function crearComanda(
     const productos = conexion
       .prepare(
         `SELECT id, nombre, precio_centavos AS precioCentavos FROM productos
-         WHERE activo = 1 AND id IN (SELECT value FROM json_each(?))`,
+         WHERE activo = 1 AND agotado = 0 AND id IN (SELECT value FROM json_each(?))`,
       )
       .all(JSON.stringify(ids)) as { id: number; nombre: string; precioCentavos: number }[];
     const porId = new Map(productos.map((p) => [p.id, p]));

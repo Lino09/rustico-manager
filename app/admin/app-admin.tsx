@@ -1,0 +1,197 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Accion, EstadoAdmin } from "@/lib/admin";
+import type { Empleado } from "../mesero/almacen";
+import { Entrada } from "../mesero/entrada";
+import { Empleados } from "./empleados";
+import { Opciones } from "./opciones";
+import { Platillos } from "./platillos";
+import { claseBotonPrincipal, ListaOrdenable, type Hacer } from "./ui";
+
+const PESTANAS = [
+  { id: "platillos", nombre: "Platillos" },
+  { id: "categorias", nombre: "Categorías" },
+  { id: "opciones", nombre: "Opciones" },
+  { id: "mesas", nombre: "Mesas" },
+  { id: "empleados", nombre: "Empleados" },
+] as const;
+type Pestana = (typeof PESTANAS)[number]["id"];
+
+export default function AppAdmin() {
+  const [estado, setEstado] = useState<EstadoAdmin | null>(null);
+  /** undefined = revisando; null = hay que entrar con PIN. */
+  const [yo, setYo] = useState<Empleado | null | undefined>(undefined);
+  const [noEsAdmin, setNoEsAdmin] = useState(false);
+  const [errorCarga, setErrorCarga] = useState(false);
+  const [pestana, setPestana] = useState<Pestana>("platillos");
+  const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
+  const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const avisar = (texto: string, error = false) => {
+    clearTimeout(timerAviso.current);
+    setAviso({ texto, error });
+    timerAviso.current = setTimeout(() => setAviso(null), error ? 6_000 : 2_000);
+  };
+
+  const cargar = useCallback(() => {
+    fetch("/api/admin", { cache: "no-store" })
+      .then(async (r) => {
+        if (r.status === 401) return setYo(null);
+        if (r.status === 403) return setNoEsAdmin(true);
+        if (!r.ok) throw new Error();
+        const j: { estado: EstadoAdmin; yo: Empleado } = await r.json();
+        setEstado(j.estado);
+        setYo(j.yo);
+        setNoEsAdmin(false);
+        setErrorCarga(false);
+      })
+      .catch(() => setErrorCarga(true));
+  }, []);
+
+  useEffect(() => {
+    cargar();
+  }, [cargar]);
+
+  const hacer: Hacer = async (accion: Accion) => {
+    try {
+      const r = await fetch("/api/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(accion),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) {
+        setEstado(j.estado);
+        avisar("Guardado");
+        return true;
+      }
+      if (r.status === 401) setYo(null);
+      avisar(j.error ?? `Error ${r.status}`, true);
+      return false;
+    } catch {
+      avisar("Sin conexión con el servidor; no se guardó", true);
+      return false;
+    }
+  };
+
+  const salir = async () => {
+    await fetch("/api/sesion", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+    setNoEsAdmin(false);
+    setEstado(null);
+    setYo(null);
+  };
+
+  if (errorCarga && !estado) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+        <p className="text-stone-600">No se pudo conectar con el servidor.</p>
+        <button onClick={() => cargar()} className={claseBotonPrincipal}>
+          Reintentar
+        </button>
+      </main>
+    );
+  }
+
+  if (noEsAdmin) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+        <p className="text-lg font-semibold">Sólo un administrador puede entrar aquí.</p>
+        <button onClick={() => void salir()} className={claseBotonPrincipal}>
+          Entrar con otro usuario
+        </button>
+      </main>
+    );
+  }
+
+  if (yo === null) {
+    return (
+      <Entrada
+        roles={["admin"]}
+        sinNadie="No hay administradores. En la computadora del local: npm run empleados -- agregar admin 1234 Nombre"
+        onEntrar={() => cargar()}
+      />
+    );
+  }
+
+  if (!estado || !yo) return <p className="p-6 text-stone-500">Cargando…</p>;
+
+  const contar = (categoriaId: number) => {
+    const n = estado.productos.filter((p) => p.activo && p.categoriaId === categoriaId).length;
+    return `${n} platillo${n === 1 ? "" : "s"}`;
+  };
+
+  return (
+    <main className="flex flex-1 flex-col">
+      <header className="sticky top-0 z-20 border-b border-stone-200 bg-stone-50/95 backdrop-blur">
+        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 pt-3">
+          <h1 className="flex-1 text-xl font-bold">Admin</h1>
+          <span className="text-sm text-stone-500">{yo.nombre}</span>
+          <button onClick={() => void salir()} className="rounded-lg px-2 py-1 text-sm text-stone-600 underline active:bg-stone-200">
+            Salir
+          </button>
+        </div>
+        <nav className="mx-auto flex max-w-3xl gap-1 overflow-x-auto px-2 pt-2" role="tablist">
+          {PESTANAS.map((p) => (
+            <button
+              key={p.id}
+              role="tab"
+              aria-selected={pestana === p.id}
+              onClick={() => setPestana(p.id)}
+              className={`shrink-0 border-b-2 px-3 py-2 font-semibold ${
+                pestana === p.id ? "border-orange-600 text-stone-900" : "border-transparent text-stone-500"
+              }`}
+            >
+              {p.nombre}
+            </button>
+          ))}
+        </nav>
+      </header>
+
+      <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-4 pb-12">
+        {pestana === "platillos" && <Platillos estado={estado} hacer={hacer} />}
+        {pestana === "categorias" && (
+          <>
+            <p className="mb-3 text-sm text-stone-600">Así se agrupan los botones en el teléfono del mesero. Usa ▲▼ para ordenarlas.</p>
+            <ListaOrdenable
+              items={estado.categorias}
+              nombreNuevo="Nueva categoría"
+              placeholder="Nueva categoría (p. ej. Bebidas)"
+              detalle={contar}
+              onGuardar={(id, nombre) => hacer({ accion: "categoria.guardar", id, nombre })}
+              onActiva={(id, activa) => void hacer({ accion: "categoria.activa", id, activa })}
+              onMover={(id, hacia) => void hacer({ accion: "categoria.mover", id, hacia })}
+            />
+          </>
+        )}
+        {pestana === "opciones" && <Opciones estado={estado} hacer={hacer} />}
+        {pestana === "mesas" && (
+          <>
+            <p className="mb-3 text-sm text-stone-600">Las mesas que el mesero ve al empezar una comanda, en este orden.</p>
+            <ListaOrdenable
+              items={estado.mesas}
+              nombreNuevo="Nueva mesa"
+              placeholder="Nueva mesa (p. ej. Terraza 1)"
+              onGuardar={(id, nombre) => hacer({ accion: "mesa.guardar", id, nombre })}
+              onActiva={(id, activa) => void hacer({ accion: "mesa.activa", id, activa })}
+              onMover={(id, hacia) => void hacer({ accion: "mesa.mover", id, hacia })}
+            />
+          </>
+        )}
+        {pestana === "empleados" && <Empleados estado={estado} yo={yo} hacer={hacer} />}
+      </div>
+
+      {aviso && (
+        <div
+          role={aviso.error ? "alert" : "status"}
+          className={`fixed inset-x-4 top-[calc(0.75rem+env(safe-area-inset-top,0px))] z-50 mx-auto max-w-md rounded-2xl px-4 py-3 text-center font-semibold shadow-lg ${
+            aviso.error ? "bg-red-600 text-white" : "bg-stone-900 text-white"
+          }`}
+        >
+          {aviso.texto}
+        </div>
+      )}
+    </main>
+  );
+}

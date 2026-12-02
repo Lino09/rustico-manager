@@ -7,6 +7,8 @@ export type Producto = {
   precioCentavos: number;
   categoriaId: number | null;
   descripcion: string | null;
+  /** Hoy no hay: se ve en el menú pero no se puede pedir. */
+  agotado?: boolean;
   /** Grupos de opciones a elegir (tamaño, salsa…), en orden. */
   grupos: number[];
 };

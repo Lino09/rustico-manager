@@ -109,7 +109,11 @@ export default function AppMesero() {
 
   // Hoja de opciones: para agregar un platillo nuevo o cambiar las de una línea.
   const [hoja, setHoja] = useState<{ producto: Producto; clave?: string; inicial?: number[] } | null>(null);
-  const tocarProducto = (p: Producto) => (p.grupos.length ? setHoja({ producto: p }) : agregar(p));
+  const tocarProducto = (p: Producto) => {
+    if (p.agotado) return;
+    if (p.grupos.length) setHoja({ producto: p });
+    else agregar(p);
+  };
 
   // ---------- Buscador y categorías ----------
   const [busqueda, setBusqueda] = useState("");
@@ -149,7 +153,7 @@ export default function AppMesero() {
     });
 
   // Una línea cuyo platillo ya no está en el menú (desactivado o agotado) no se puede enviar.
-  const yaNoHay = (l: LineaPedido) => !productoPorId.has(l.productoId);
+  const yaNoHay = (l: LineaPedido) => !productoPorId.has(l.productoId) || !!productoPorId.get(l.productoId)?.agotado;
   // Ni una con opciones incompletas o que ya no existen.
   const faltaEn = (l: LineaPedido) => {
     const p = productoPorId.get(l.productoId);
@@ -181,6 +185,8 @@ export default function AppMesero() {
   const [impresora, setImpresora] = useState<EstadoImpresora | null>(null);
   useEventos((ev) => {
     if (ev.tipo === "hola" || ev.tipo === "impresora") setImpresora(ev.impresora);
+    // El admin cambió el menú o las mesas (o se reconectó y pudo perderse el aviso).
+    if (ev.tipo === "catalogo" || ev.tipo === "hola") cargarCatalogo();
     else if (ev.tipo === "impresion" && ev.comandaId != null) {
       const id = ev.comandaId;
       setImpresiones((m) => ({ ...m, [id]: ev.impresion }));
@@ -537,11 +543,14 @@ export default function AppMesero() {
             <li key={p.id}>
               <button
                 onClick={() => tocarProducto(p)}
-                className="flex w-full items-center justify-between gap-3 rounded-xl bg-white px-4 py-4 text-left shadow-sm ring-1 ring-stone-200 active:bg-orange-50"
+                disabled={p.agotado}
+                className="flex w-full items-center justify-between gap-3 rounded-xl bg-white px-4 py-4 text-left shadow-sm ring-1 ring-stone-200 active:bg-orange-50 disabled:bg-stone-100 disabled:text-stone-400 disabled:shadow-none"
               >
                 <span className="min-w-0">
                   <span className="block font-medium">{p.nombre}</span>
-                  {p.grupos.length > 0 && (
+                  {p.agotado ? (
+                    <span className="block text-xs font-semibold uppercase text-red-700">Agotado</span>
+                  ) : p.grupos.length > 0 && (
                     <span className="block text-xs text-stone-500">
                       Elegir {p.grupos.map((g) => indice.grupo.get(g)?.nombre.toLowerCase()).filter(Boolean).join(", ")}
                     </span>

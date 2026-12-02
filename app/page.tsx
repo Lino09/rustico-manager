@@ -4,7 +4,7 @@ const roles = [
   { href: "/mesero", nombre: "Mesero", listo: true },
   { href: "/cocina", nombre: "Cocina", listo: true },
   { href: "#", nombre: "Caja", listo: false },
-  { href: "#", nombre: "Admin", listo: false },
+  { href: "/admin", nombre: "Admin", listo: true },
 ];
 
 export default function Inicio() {
