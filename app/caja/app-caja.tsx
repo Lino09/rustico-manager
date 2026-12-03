@@ -335,7 +335,7 @@ function SinTurno({ estado, hacer, avisar }: { estado: EstadoCaja; hacer: HacerC
       )}
 
       {ultimo && (
-        <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200" aria-label="Último corte">
+        <section className="scroll-mt-24 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200" aria-label="Último corte">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <h2 className="flex-1 text-lg font-bold">
               Último corte · turno #{ultimo.turno.id}
@@ -351,6 +351,9 @@ function SinTurno({ estado, hacer, avisar }: { estado: EstadoCaja; hacer: HacerC
             >
               Reimprimir corte
             </button>
+            <a href={`/api/caja/cierre?turno=${ultimo.turno.id}`} download className={claseBotonPrincipal}>
+              Descargar reporte (PDF)
+            </a>
           </div>
           <ResumenVista r={ultimo} />
         </section>

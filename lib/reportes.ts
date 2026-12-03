@@ -145,6 +145,90 @@ export function detalleTurno(turnoId: number): ResumenTurno {
   return resumenTurno(turnoId, turnoAbierto()?.id === turnoId);
 }
 
+// ---------- Reporte del cierre (PDF) ----------
+
+/** Todo lo que lleva el PDF del cierre de un turno. */
+export type DatosCierre = {
+  resumen: ResumenTurno;
+  /** Día de negocio en que se abrió el turno. */
+  dia: string;
+  ticketPromedioCentavos: number | null;
+  cancelaciones: {
+    creadaEn: string;
+    mesa: string;
+    cuenta: string | null;
+    que: string;
+    cantidad: number | null;
+    motivo: string;
+    pidio: string;
+    autorizo: string;
+    montoCentavos: number;
+    preparada: number | null;
+  }[];
+  anulados: { creadoEn: string; mesa: string; metodo: MetodoPago; montoCentavos: number; motivo: string | null; anulo: string | null }[];
+  platillos: Reporte["platillos"];
+  meseros: Reporte["meseros"];
+  pocoInventario: Reporte["pocoInventario"];
+};
+
+export function datosCierre(turnoId: number): DatosCierre {
+  const c = db();
+  const resumen = resumenTurno(turnoId, false);
+  const { turno } = resumen;
+  if (!turno.cerradoEn) throw new ErrorDeNegocio("El turno sigue abierto: el reporte se descarga al cerrarlo", 409);
+
+  const cancelaciones = c
+    .prepare(
+      `SELECT x.creada_en AS creadaEn, m.nombre AS mesa, cu.nombre AS cuenta,
+              coalesce(l.nombre_producto, 'Ronda completa') AS que, x.cantidad, x.motivo,
+              e.nombre AS pidio, a.nombre AS autorizo, x.monto_centavos AS montoCentavos, x.preparada
+       FROM cancelaciones x
+       JOIN comandas co ON co.id = x.comanda_id
+       JOIN mesas m ON m.id = co.mesa_id
+       LEFT JOIN cuentas cu ON cu.id = co.cuenta_id
+       LEFT JOIN comanda_lineas l ON l.id = x.linea_id
+       JOIN empleados e ON e.id = x.empleado_id
+       JOIN empleados a ON a.id = x.autorizo_id
+       WHERE x.creada_en >= ? AND x.creada_en <= ?
+       ORDER BY x.creada_en, x.id`,
+    )
+    .all(turno.abiertoEn, turno.cerradoEn) as DatosCierre["cancelaciones"];
+  const anulados = c
+    .prepare(
+      `SELECT p.creado_en AS creadoEn, m.nombre AS mesa, p.metodo, p.monto_centavos AS montoCentavos,
+              p.anulado_motivo AS motivo, a.nombre AS anulo
+       FROM pagos p
+       JOIN cuentas cu ON cu.id = p.cuenta_id
+       JOIN mesas m ON m.id = cu.mesa_id
+       LEFT JOIN empleados a ON a.id = p.anulado_por
+       WHERE p.turno_id = ? AND p.anulado = 1
+       ORDER BY p.creado_en, p.id`,
+    )
+    .all(turnoId) as DatosCierre["anulados"];
+
+  // Lo que se pidió mientras estuvo abierto el turno.
+  const lineas = lineasPedidas(turno.abiertoEn, turno.cerradoEn);
+  return {
+    resumen,
+    dia: diaDeNegocio(turno.abiertoEn),
+    ticketPromedioCentavos: resumen.cuentasCobradas ? Math.round(resumen.ventasCentavos / resumen.cuentasCobradas) : null,
+    cancelaciones,
+    anulados,
+    platillos: platillosDe(lineas),
+    meseros: meserosDe(lineas),
+    pocoInventario: insumosBajos(),
+  };
+}
+
+function insumosBajos(): Reporte["pocoInventario"] {
+  return db()
+    .prepare(
+      `SELECT id, nombre, unidad, stock, minimo FROM insumos
+       WHERE activo = 1 AND minimo > 0 AND stock <= minimo ORDER BY stock / minimo, nombre`,
+    )
+    .all() as Reporte["pocoInventario"];
+}
+
 // ---------- Reporte ----------
 
 type PagoFila = { metodo: MetodoPago; monto: number; propina: number; creadoEn: string };
@@ -216,12 +300,7 @@ export function reporte(desde: string, hasta: string): Reporte {
     meseros: meserosDe(lineas),
     turnos: turnosDe(desdeIso, hastaIso),
     enCurso,
-    pocoInventario: c
-      .prepare(
-        `SELECT id, nombre, unidad, stock, minimo FROM insumos
-         WHERE activo = 1 AND minimo > 0 AND stock <= minimo ORDER BY stock / minimo, nombre`,
-      )
-      .all() as Reporte["pocoInventario"],
+    pocoInventario: insumosBajos(),
   };
 }
 

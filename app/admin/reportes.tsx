@@ -472,9 +472,18 @@ function DetalleTurno({
       ancha
       pie={
         turno.cerradoEn && (
-          <button onClick={() => void reimprimir()} disabled={imprimiendo} className={claseBotonPrincipal}>
-            Reimprimir corte
-          </button>
+          <>
+            <a
+              href={`/api/caja/cierre?turno=${turno.id}`}
+              download
+              className={`${claseBotonPrincipal} flex flex-1 items-center justify-center whitespace-nowrap`}
+            >
+              Descargar PDF
+            </a>
+            <button onClick={() => void reimprimir()} disabled={imprimiendo} className={`${claseBotonSecundario} flex-1 whitespace-nowrap`}>
+              Reimprimir corte
+            </button>
+          </>
         )
       }
     >

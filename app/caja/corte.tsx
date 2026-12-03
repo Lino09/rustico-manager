@@ -110,8 +110,11 @@ export function Corte({ resumen: r, hacer, avisar }: { resumen: ResumenTurno; ha
     setEnviando(true);
     const res = await hacer({ accion: "turno.cerrar", efectivoContadoCentavos: contado, notas: notas.trim() || undefined });
     setEnviando(false);
-    if (res.ok) avisar("Corte hecho; se está imprimiendo");
-    else avisar(res.error, true);
+    if (res.ok) {
+      avisar("Corte hecho; se está imprimiendo. Aquí puedes descargar el reporte en PDF");
+      // La pantalla cambia a "sin turno": llevar la vista al último corte, donde está el botón del PDF.
+      setTimeout(() => document.querySelector('[aria-label="Último corte"]')?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+    } else avisar(res.error, true);
   };
 
   return (
