@@ -79,7 +79,9 @@ try {
     .map((f) => path.join("pruebas", f));
   if (!archivos.length) throw new Error(`no hay pruebas que coincidan con "${filtro}"`);
   try {
-    execFileSync(process.execPath, ["--test", "--test-concurrency=1", ...archivos], {
+    // strip-types: pruebas/calculos.test.mjs importa lib/*.ts sin compilar.
+    const banderas = ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--disable-warning=MODULE_TYPELESS_PACKAGE_JSON"];
+    execFileSync(process.execPath, [...banderas, "--test", "--test-concurrency=1", ...archivos], {
       env: { ...env, PRUEBA_URL: url },
       cwd: raiz,
       stdio: "inherit",
