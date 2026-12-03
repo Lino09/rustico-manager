@@ -9,6 +9,11 @@ const ANCHO = Number(process.env.PRINTER_WIDTH) || 48; // 80 mm, fuente A
 const CHARSET = (process.env.PRINTER_CHARSET ?? "PC850_MULTILINGUAL") as CharacterSet;
 
 export const hayImpresora = PRINTER_URL !== "";
+/** Error de configuración (se muestra en las pantallas como problema de impresora). */
+export const errorConfigImpresora =
+  hayImpresora && !/^tcp:\/\/[^\s/:]+(:\d{1,5})?\/?$/.test(PRINTER_URL)
+    ? `PRINTER_URL mal escrita ("${PRINTER_URL}"); debe ser como tcp://192.168.1.60:9100`
+    : null;
 
 /** Parte `texto` en renglones de `ancho` caracteres, cortando por palabras. */
 export function envolver(texto: string, ancho: number): string[] {
@@ -122,6 +127,7 @@ function consultarPapel(timeoutMs = 2000): Promise<EstadoPapel> {
 }
 
 export async function imprimirEnTermica(bloques: Bloque[]) {
+  if (errorConfigImpresora) throw new Error(errorConfigImpresora);
   const papel = await consultarPapel();
   if (papel === "sin-papel") throw new Error("impresora sin papel");
   if (papel === "poco") console.warn("[impresión] queda poco papel");

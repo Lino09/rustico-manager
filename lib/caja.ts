@@ -71,7 +71,8 @@ function turnoPorId(turnoId: number): Turno | undefined {
   return db().prepare(`${SELECT_TURNO} WHERE t.id = ?`).get(turnoId) as Turno | undefined;
 }
 
-export function resumenTurno(turnoId: number): ResumenTurno {
+/** `conAbiertas`: incluir las cuentas abiertas de este momento (turno en curso o justo al cerrarlo). */
+export function resumenTurno(turnoId: number, conAbiertas = true): ResumenTurno {
   const conexion = db();
   const turno = turnoPorId(turnoId);
   if (!turno) throw new ErrorDeNegocio("Ese turno no existe", 404);
@@ -99,7 +100,7 @@ export function resumenTurno(turnoId: number): ResumenTurno {
     )
     .get(turno.abiertoEn, turno.cerradoEn, turno.cerradoEn) as ResumenTurno["cancelaciones"];
 
-  const abiertasLista = listarCuentasAbiertas();
+  const abiertasLista = conAbiertas ? listarCuentasAbiertas() : null;
   const ventasCentavos = porMetodo.reduce((s, m) => s + m.montoCentavos, 0);
   const propinasCentavos = porMetodo.reduce((s, m) => s + m.propinaCentavos, 0);
   // Las propinas son fondo común y se pagan en efectivo del cajón, también las de tarjeta.
@@ -114,7 +115,7 @@ export function resumenTurno(turnoId: number): ResumenTurno {
     diferenciaCentavos: turno.efectivoContadoCentavos == null ? null : turno.efectivoContadoCentavos - efectivoEsperadoCentavos,
     cancelaciones,
     anulados,
-    abiertas: {
+    abiertas: abiertasLista && {
       cuentas: abiertasLista.length,
       pendienteCentavos: abiertasLista.reduce((s, c) => s + c.totalCentavos - c.pagadoCentavos, 0),
     },
@@ -140,7 +141,7 @@ export function estadoCaja(): EstadoCaja {
     turno,
     resumen: turno ? resumenTurno(turno.id) : null,
     cuentas: listarCuentasAbiertas(),
-    ultimoCorte: ultimo ? resumenTurno(ultimo.id) : null,
+    ultimoCorte: ultimo ? resumenTurno(ultimo.id, false) : null,
   };
 }
 
@@ -190,7 +191,7 @@ export function ejecutarAccionCaja(a: AccionCaja, yo: Empleado): Record<string, 
       const t = turnoPorId(a.turnoId);
       if (!t) throw new ErrorDeNegocio("Ese turno no existe", 404);
       if (!t.cerradoEn) throw new ErrorDeNegocio("Ese turno sigue abierto; el corte se imprime al cerrarlo");
-      encolarCorte(t.id);
+      encolarCorte(t.id, false);
       despertarColaImpresion();
       return {};
     }
@@ -311,7 +312,7 @@ function anularPago(a: Extract<AccionCaja, { accion: "pago.anular" }>, yo: Emple
   return p.cuentaId;
 }
 
-function encolarCorte(turnoId: number) {
-  const contenido: ContenidoCorte = { restaurante: NOMBRE_RESTAURANTE, impresoEn: ahora(), ...resumenTurno(turnoId) };
+function encolarCorte(turnoId: number, conAbiertas = true) {
+  const contenido: ContenidoCorte = { restaurante: NOMBRE_RESTAURANTE, impresoEn: ahora(), ...resumenTurno(turnoId, conAbiertas) };
   db().prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('corte', NULL, ?)`).run(JSON.stringify(contenido));
 }

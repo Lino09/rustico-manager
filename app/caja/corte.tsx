@@ -129,7 +129,7 @@ export function Corte({ resumen: r, hacer, avisar }: { resumen: ResumenTurno; ha
             )}
           </div>
         )}
-        {r.abiertas.cuentas > 0 && (
+        {r.abiertas && r.abiertas.cuentas > 0 && (
           <p className="mt-3 rounded-xl bg-amber-100 px-3 py-2 text-sm font-medium text-amber-900">
             Ojo: hay {r.abiertas.cuentas} cuenta{r.abiertas.cuentas === 1 ? "" : "s"} abierta{r.abiertas.cuentas === 1 ? "" : "s"} sin cobrar (
             {pesos(r.abiertas.pendienteCentavos)}). Se pueden cobrar en el siguiente turno.

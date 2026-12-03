@@ -296,6 +296,10 @@ function aplicar(a: Accion, yo: Empleado) {
       return;
     case "mesa.activa":
       existe("mesas", a.id);
+      if (!a.activa && c.prepare(`SELECT 1 FROM cuentas WHERE mesa_id = ? AND estado = 'abierta'`).get(a.id)) {
+        // Si se oculta, la cuenta deja de verse en los teléfonos de los meseros.
+        throw new ErrorDeNegocio("Esa mesa tiene una cuenta abierta; cóbrala antes de ocultarla", 409);
+      }
       c.prepare(`UPDATE mesas SET activa = ? WHERE id = ?`).run(a.activa ? 1 : 0, a.id);
       return;
     case "mesa.mover":

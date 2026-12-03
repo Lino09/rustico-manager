@@ -49,6 +49,9 @@ export type ResumenTurno = {
   diferenciaCentavos: number | null;
   cancelaciones: { cantidad: number; montoCentavos: number };
   anulados: { cantidad: number; montoCentavos: number };
-  /** Cuentas que seguían abiertas al momento del resumen. */
-  abiertas: { cuentas: number; pendienteCentavos: number };
+  /**
+   * Cuentas abiertas al momento del resumen. null en un turno ya cerrado consultado
+   * después (no se guarda cuáles quedaban al cerrar; el ticket original sí lo dice).
+   */
+  abiertas: { cuentas: number; pendienteCentavos: number } | null;
 };

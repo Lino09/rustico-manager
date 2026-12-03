@@ -9,6 +9,8 @@
 //        (sudo systemctl stop comandas). Antes guarda la base actual como respaldo "previo".
 //
 // Carpetas: RESPALDO_DIR (por defecto data/respaldos) y RESPALDO_COPIA (opcional, p. ej. una USB).
+import "./entorno.mjs";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { carpetasRespaldo, listarRespaldos, respaldar, rutaDb, verificarRespaldo } from "../lib/db/respaldo.mjs";
@@ -21,11 +23,18 @@ function salir(msg) {
   process.exit(1);
 }
 
+/** ¿Está corriendo? Pregunta a systemd y además al puerto configurado (por si se arrancó a mano). */
 async function servidorCorriendo() {
+  try {
+    execFileSync("systemctl", ["is-active", "--quiet", "comandas"], { stdio: "ignore" });
+    return true; // salió con 0: el servicio está activo
+  } catch {
+    // inactivo, o no hay systemd: se revisa el puerto
+  }
   const puerto = process.env.PORT || 3000;
   try {
-    const r = await fetch(`http://127.0.0.1:${puerto}/api/salud`, { signal: AbortSignal.timeout(1500) });
-    return r.ok;
+    await fetch(`http://127.0.0.1:${puerto}/api/salud`, { signal: AbortSignal.timeout(1500) });
+    return true; // cualquier respuesta: algo escucha ahí
   } catch {
     return false;
   }

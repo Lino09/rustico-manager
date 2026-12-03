@@ -258,7 +258,7 @@ export function plantillaCorte(c: ContenidoCorte, posibleDuplicado: boolean): Bl
     { t: "fila", izq: `Cancelaciones (${c.cancelaciones.cantidad})`, der: pesos(c.cancelaciones.montoCentavos) },
     { t: "fila", izq: `Pagos anulados (${c.anulados.cantidad})`, der: pesos(c.anulados.montoCentavos) },
   );
-  if (c.abiertas.cuentas > 0) {
+  if (c.abiertas && c.abiertas.cuentas > 0) {
     bloques.push({
       t: "texto",
       texto: `OJO: ${c.abiertas.cuentas} cuenta${c.abiertas.cuentas === 1 ? "" : "s"} abierta${c.abiertas.cuentas === 1 ? "" : "s"} sin cobrar (${pesos(c.abiertas.pendienteCentavos)})`,

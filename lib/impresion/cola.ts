@@ -2,7 +2,7 @@ import { db } from "../db";
 import { publicar } from "../eventos";
 import type { EstadoImpresora, Impresion } from "../eventos-tipos";
 import { ErrorPermanente, renderizar } from "./plantillas";
-import { hayImpresora, imprimirEnConsola, imprimirEnTermica } from "./salida";
+import { errorConfigImpresora, hayImpresora, imprimirEnConsola, imprimirEnTermica } from "./salida";
 
 type Trabajo = {
   id: number;
@@ -49,6 +49,7 @@ class ColaImpresion {
       .run(ahora());
     if (changes) console.warn(`[impresión] ${changes} trabajo(s) interrumpido(s); se reimprimen como posible duplicado`);
     console.log(`[impresión] cola iniciada (${hayImpresora ? process.env.PRINTER_URL : "sin impresora: salida a consola"})`);
+    if (errorConfigImpresora) console.error(`[impresión] ${errorConfigImpresora}`);
     this.despertar();
   }
 

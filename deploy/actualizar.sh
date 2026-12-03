@@ -7,6 +7,11 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$DIR"
 if [ "$(id -u)" -eq 0 ]; then echo "Córrelo como tu usuario normal, sin sudo." >&2; exit 1; fi
 
+echo "Se va a compilar y reiniciar el servidor: por un par de minutos los teléfonos pueden ver"
+echo "\"Sin conexión\" (lo que envíen se guarda y sale solo al volver). Mejor con el local cerrado."
+read -r -p "¿Seguir? [s/N] " respuesta
+case "$respuesta" in s | S | si | sí | SI | Sí) ;; *) echo "Cancelado."; exit 0 ;; esac
+
 echo "==> Respaldo antes de actualizar"
 # Con el servicio: usa la misma configuración (.env.production) que el timer.
 sudo systemctl start comandas-respaldo.service

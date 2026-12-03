@@ -8,6 +8,7 @@
 //
 // El formato del hash debe coincidir con lib/auth.ts (scrypt$sal$hash).
 import crypto from "node:crypto";
+import "./entorno.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
