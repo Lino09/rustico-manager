@@ -29,6 +29,9 @@ function Insignia({ impresion }: { impresion: Impresion | null }) {
 
 const enOrden = (cs: Comanda[]) => [...cs].sort((a, b) => a.creadaEn.localeCompare(b.creadaEn) || a.id - b.id);
 
+/** Quién puede marcar comandas como listas (igual que en el servidor, lib/cuentas.ts). */
+const ROLES_COCINA: Empleado["rol"][] = ["cocina", "caja", "admin"];
+
 /** Aplica un cambio a la lista (función pura). */
 function aplicar(cs: Comanda[], e: EventoCambio): Comanda[] {
   if (e.tipo === "comanda.creada") return cs.some((c) => c.id === e.comanda.id) ? cs : [...cs, e.comanda];
@@ -93,6 +96,8 @@ export default function PantallaCocina() {
   }, []);
 
   // ---------- Sesión: la pantalla se ve siempre; para tocar botones hay que entrar ----------
+  // Si en este aparato quedó abierta la sesión de un mesero (no puede marcar listo), se trata
+  // como si no hubiera nadie: se pide el PIN de cocina, caja o admin.
   const [yo, setYoEstado] = useState<Empleado | null | undefined>(undefined);
   // `accion` la lee de aquí: una acción que quedó esperando el PIN corre con la sesión nueva.
   const yoRef = useRef<Empleado | null | undefined>(undefined);
@@ -100,6 +105,7 @@ export default function PantallaCocina() {
     yoRef.current = e;
     setYoEstado(e);
   }, []);
+  const puedeMarcar = !!yo && ROLES_COCINA.includes(yo.rol);
   const [pidiendoEntrada, setPidiendoEntrada] = useState(false);
   useEscape(() => setPidiendoEntrada(false), pidiendoEntrada);
   const pendiente = useRef<(() => void) | null>(null);
@@ -120,7 +126,8 @@ export default function PantallaCocina() {
 
   /** `repetir`: la acción completa, para hacerla en cuanto entre si no había sesión. */
   async function accion(cuerpo: Record<string, unknown>, comandaId: number, repetir: () => void): Promise<boolean> {
-    if (!yoRef.current) {
+    const actual = yoRef.current;
+    if (!actual || (cuerpo.accion === "lista" && !ROLES_COCINA.includes(actual.rol))) {
       // Se hace en cuanto entre.
       pendiente.current = repetir;
       setPidiendoEntrada(true);
@@ -137,6 +144,12 @@ export default function PantallaCocina() {
       const j = await r.json().catch(() => ({}));
       if (r.status === 401) {
         setYo(null);
+        pendiente.current = repetir;
+        setPidiendoEntrada(true);
+        return false;
+      }
+      if (r.status === 403 && !j.autorizacion) {
+        // Su usuario no puede hacer esto: que entre alguien que sí.
         pendiente.current = repetir;
         setPidiendoEntrada(true);
         return false;
@@ -181,12 +194,12 @@ export default function PantallaCocina() {
             {comandas.length} pendiente{comandas.length === 1 ? "" : "s"}
           </span>
         )}
-        {yo === null && (
+        {yo && <span className="text-sm text-stone-400">{yo.nombre}</span>}
+        {(yo === null || (yo && !puedeMarcar)) && (
           <button onClick={() => setPidiendoEntrada(true)} className="min-h-11 rounded-lg bg-stone-700 px-4 text-sm font-semibold">
-            Entrar
+            {yo ? "Entrar como cocina" : "Entrar"}
           </button>
         )}
-        {yo && <span className="text-sm text-stone-400">{yo.nombre}</span>}
       </header>
 
       {impresora && !impresora.ok && (
@@ -324,8 +337,12 @@ export default function PantallaCocina() {
             onClick={(e) => e.stopPropagation()}
           >
             <Entrada
-              roles={["cocina", "caja", "admin"]}
-              aviso="Entra para marcar comandas como listas o reimprimir. En esta pantalla la sesión dura 30 días."
+              roles={ROLES_COCINA}
+              aviso={
+                yo && !puedeMarcar
+                  ? `${yo.nombre} es mesero y no puede marcar comandas. Entra con el PIN de cocina, caja o un administrador.`
+                  : "Entra para marcar comandas como listas o reimprimir. En esta pantalla la sesión dura 30 días."
+              }
               sinNadie="No hay usuario de cocina. En la computadora del local: npm run empleados -- agregar cocina 1234 Cocina"
               onEntrar={(e) => {
                 setYo(e);
