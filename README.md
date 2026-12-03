@@ -119,7 +119,10 @@ npm install
 npm run dev            # http://localhost:3000; sin PRINTER_URL los tickets salen en la consola
 npm run lint
 npm run build
+npm run probar         # compila y corre pruebas/ contra un servidor con una base temporal
 ```
+
+- Las pruebas (`pruebas/*.test.mjs`, con `node --test`) no tocan `data/comandas.db`: `scripts/probar.mjs` crea una base nueva con empleados de prueba y el menú, levanta el servidor en el puerto 3299 y la borra al terminar. No se corren en el servidor del restaurante.
 
 - Next.js 16 (App Router), React 19, Tailwind 4, SQLite con better-sqlite3 (`data/comandas.db`, no se sube a git).
 - Migraciones en `lib/db/migraciones.mjs`: nunca edites una ya aplicada; agrega una nueva al final.

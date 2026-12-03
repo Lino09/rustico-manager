@@ -21,6 +21,8 @@ export type Cuenta = {
   nombre: string | null;
   estado: "abierta" | "cerrada" | "cancelada";
   abiertaEn: string;
+  /** Cuándo se cobró o se cerró (null si sigue abierta). */
+  cerradaEn: string | null;
   /** Quien la abrió (a quien le toca la propina). */
   mesero: string | null;
   /** Suma de las rondas, sin lo cancelado. */
@@ -36,7 +38,7 @@ type FilaCuenta = Omit<Cuenta, "comandas" | "totalCentavos" | "pagos" | "pagadoC
 function cuentasDonde(where: string, ...args: unknown[]): Cuenta[] {
   const filas = db()
     .prepare(
-      `SELECT cu.id, cu.mesa_id AS mesaId, m.nombre AS mesa, cu.nombre, cu.estado, cu.abierta_en AS abiertaEn, e.nombre AS mesero
+      `SELECT cu.id, cu.mesa_id AS mesaId, m.nombre AS mesa, cu.nombre, cu.estado, cu.abierta_en AS abiertaEn, cu.cerrada_en AS cerradaEn, e.nombre AS mesero
        FROM cuentas cu JOIN mesas m ON m.id = cu.mesa_id LEFT JOIN empleados e ON e.id = cu.abierta_por
        WHERE ${where}`,
     )
@@ -59,6 +61,14 @@ function cuentasDonde(where: string, ...args: unknown[]): Cuenta[] {
 
 export function listarCuentasAbiertas(): Cuenta[] {
   return cuentasDonde(`cu.estado = 'abierta' ORDER BY m.orden, m.id, cu.id`);
+}
+
+/** Cuentas ya cobradas con algún pago de este turno, la más reciente primero (para corregir o reimprimir). */
+export function listarCuentasCobradas(turnoId: number): Cuenta[] {
+  return cuentasDonde(
+    `cu.estado = 'cerrada' AND cu.id IN (SELECT cuenta_id FROM pagos WHERE turno_id = ? AND anulado = 0) ORDER BY cu.cerrada_en DESC, cu.id DESC`,
+    turnoId,
+  );
 }
 
 export function cuentaPorId(id: number): Cuenta | undefined {

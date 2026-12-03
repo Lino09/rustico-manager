@@ -62,6 +62,8 @@ export type FilaConteo = {
   teorico: number;
   contado: number;
   diferencia: number;
+  /** Lo que se vendió entre que se contó y que se guardó (ya descontado del stock). */
+  vendidoAlContar: number;
   /** Lo que vale la diferencia (negativo = faltante). null sin costo. */
   valorCentavos: number | null;
 };
@@ -89,6 +91,7 @@ type Registro = {
   lote?: string | null;
   nota?: string | null;
   empleadoId?: number | null;
+  contado?: number | null;
 };
 
 /** Mueve existencias y deja el registro con el saldo. `fijarEn`: el conteo deja el stock exacto. Va dentro de una transacción. */
@@ -99,8 +102,8 @@ function mover(r: Registro, fijarEn?: number) {
   c.prepare(`UPDATE insumos SET stock = ? WHERE id = ?`).run(saldo, r.insumoId);
   c.prepare(
     `INSERT INTO movimientos_inventario
-       (insumo_id, tipo, cantidad, saldo, comanda_id, linea_id, cancelacion_id, costo_centavos, lote, nota, empleado_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (insumo_id, tipo, cantidad, saldo, comanda_id, linea_id, cancelacion_id, costo_centavos, lote, nota, empleado_id, contado)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     r.insumoId,
     r.tipo,
@@ -113,6 +116,7 @@ function mover(r: Registro, fijarEn?: number) {
     r.lote ?? null,
     r.nota ?? null,
     r.empleadoId ?? null,
+    r.contado ?? null,
   );
 }
 
@@ -254,20 +258,24 @@ function ultimoConteo(porId: Map<number, Insumo>): Conteo | null {
     .get() as Omit<Conteo, "filas"> | undefined;
   if (!ultimo) return null;
   const filas = (
-    c.prepare(`SELECT insumo_id AS insumoId, cantidad, saldo FROM movimientos_inventario WHERE lote = ? ORDER BY id`).all(ultimo.lote) as {
+    c.prepare(`SELECT insumo_id AS insumoId, cantidad, saldo, contado FROM movimientos_inventario WHERE lote = ? ORDER BY id`).all(ultimo.lote) as {
       insumoId: number;
       cantidad: number;
       saldo: number;
+      contado: number | null;
     }[]
   ).map((m) => {
     const ins = porId.get(m.insumoId)!;
+    // Lo que había según el sistema en el momento de contar = contado − diferencia.
+    const contado = m.contado ?? m.saldo;
     return {
       insumoId: m.insumoId,
       nombre: ins.nombre,
       unidad: ins.unidad,
-      teorico: redondear(m.saldo - m.cantidad),
-      contado: m.saldo,
+      teorico: redondear(contado - m.cantidad),
+      contado,
       diferencia: m.cantidad,
+      vendidoAlContar: redondear(contado - m.saldo),
       valorCentavos: ins.costoUnitarioCentavos == null ? null : Math.round(m.cantidad * ins.costoUnitarioCentavos),
     };
   });
@@ -317,7 +325,17 @@ export const AccionInventarioSchema = z.discriminatedUnion("accion", [
   /** Conteo físico: el stock queda en lo contado y se registra la diferencia. */
   z.object({
     accion: z.literal("conteo"),
-    filas: z.array(z.object({ insumoId: id, contado: z.number().finite().min(0).max(10_000_000) })).min(1, "No contaste nada").max(500),
+    filas: z
+      .array(
+        z.object({
+          insumoId: id,
+          contado: z.number().finite().min(0).max(10_000_000),
+          /** Cuándo se escribió ese número: lo vendido después ya no estaba en lo contado. */
+          contadoEn: z.iso.datetime().optional(),
+        }),
+      )
+      .min(1, "No contaste nada")
+      .max(500),
     nota,
   }),
 ]);
@@ -402,10 +420,26 @@ function aplicar(a: AccionInventario, yo: Empleado) {
     case "conteo": {
       if (new Set(a.filas.map((f) => f.insumoId)).size !== a.filas.length) throw new ErrorDeNegocio("Hay un insumo contado dos veces");
       const lote = crypto.randomUUID();
+      const ahora = Date.now();
+      // Ventas (menos devoluciones) de un insumo desde un momento. Sólo eso pasa solo mientras se cuenta;
+      // compras y merma las captura el admin, que no las hace a medio conteo.
+      const vendidoDesde = c.prepare(
+        `SELECT coalesce(-sum(cantidad), 0) AS v FROM movimientos_inventario
+         WHERE insumo_id = ? AND tipo IN ('venta', 'devolucion') AND creado_en > ?`,
+      );
       for (const f of a.filas) {
         exigirInsumo(f.insumoId);
         const { stock } = c.prepare(`SELECT stock FROM insumos WHERE id = ?`).get(f.insumoId) as { stock: number };
-        mover({ insumoId: f.insumoId, tipo: "conteo", cantidad: f.contado - stock, lote, nota: a.nota || null, empleadoId: yo.id }, redondear(f.contado));
+        // Un reloj de teléfono adelantado o un borrador de hace días no deben descontar de más:
+        // sólo cuenta si fue en las últimas 12 horas.
+        const en = f.contadoEn ? Date.parse(f.contadoEn) : NaN;
+        const vendido =
+          Number.isFinite(en) && en < ahora && ahora - en <= 12 * 3_600_000
+            ? (vendidoDesde.get(f.insumoId, new Date(en).toISOString()) as { v: number }).v
+            : 0;
+        // Hay ahora lo contado menos lo que salió después; la diferencia es contra lo que había al contar.
+        const saldo = redondear(f.contado - vendido);
+        mover({ insumoId: f.insumoId, tipo: "conteo", cantidad: saldo - stock, lote, nota: a.nota || null, empleadoId: yo.id, contado: f.contado }, saldo);
       }
       return;
     }

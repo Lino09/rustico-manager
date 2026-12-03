@@ -571,7 +571,7 @@ function HojaReceta({
                 onChange={(e) => setFilas(filas.map((x, k) => (k === n ? { ...x, cantidad: e.target.value } : x)))}
                 aria-label={`Cantidad de ${ins?.nombre ?? "insumo"}`}
                 placeholder="0"
-                className={`${claseInput} w-24 text-right`}
+                className={`${claseInput} w-24! shrink-0 text-right`}
               />
               <span className="w-6 text-sm text-stone-600">{ins ? BASE[ins.unidad] : ""}</span>
               <button onClick={() => setFilas(filas.filter((_, k) => k !== n))} className="rounded-lg px-2 py-2 text-xl text-stone-500 active:bg-stone-100" aria-label={`Quitar ${ins?.nombre ?? "insumo"}`}>
@@ -592,13 +592,40 @@ function HojaReceta({
 
 // ---------- Conteo físico ----------
 
+// Un conteo de 40 insumos toma rato: lo capturado se guarda en el teléfono por si se recarga la página.
+type BorradorConteo = { valores: Record<number, { texto: string; en: string }>; nota: string };
+const CLAVE_BORRADOR = "comandas:conteo-borrador";
+function leerBorrador(): BorradorConteo {
+  try {
+    const b = JSON.parse(localStorage.getItem(CLAVE_BORRADOR) ?? "null") as BorradorConteo | null;
+    if (b && typeof b.valores === "object" && typeof b.nota === "string") return b;
+  } catch {
+    // sin almacenamiento o borrador dañado: se empieza vacío
+  }
+  return { valores: {}, nota: "" };
+}
+function guardarBorrador(b: BorradorConteo) {
+  try {
+    if (Object.keys(b.valores).length || b.nota) localStorage.setItem(CLAVE_BORRADOR, JSON.stringify(b));
+    else localStorage.removeItem(CLAVE_BORRADOR);
+  } catch {
+    // sin almacenamiento: el conteo funciona igual, sólo no sobrevive a una recarga
+  }
+}
+
 function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) {
   const activos = estado.insumos.filter((i) => i.activo);
-  const [valores, setValores] = useState<Record<number, string>>({});
-  const [nota, setNota] = useState("");
-  const llenos = activos.filter((i) => (valores[i.id] ?? "").trim() !== "");
+  // Esta sección sólo se ve en el navegador (el estado llega por fetch), así que se puede leer el borrador al iniciar.
+  const [borrador, setBorrador] = useState<BorradorConteo>(leerBorrador);
+  const { valores, nota } = borrador;
+  const cambiar = (b: BorradorConteo) => {
+    setBorrador(b);
+    guardarBorrador(b);
+  };
+  const texto = (id: number) => valores[id]?.texto ?? "";
+  const llenos = activos.filter((i) => texto(i.id).trim() !== "");
   const malos = llenos.filter((i) => {
-    const n = leerNumero(valores[i.id]);
+    const n = leerNumero(texto(i.id));
     return n == null || n < 0;
   });
   const c = estado.ultimoConteo;
@@ -608,19 +635,19 @@ function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hacer: Hace
     if (!llenos.length || malos.length) return;
     const ok = await hacer({
       accion: "conteo",
-      filas: llenos.map((i) => ({ insumoId: i.id, contado: leerNumero(valores[i.id])! * GRANDE[i.unidad].factor })),
+      filas: llenos.map((i) => ({ insumoId: i.id, contado: leerNumero(texto(i.id))! * GRANDE[i.unidad].factor, contadoEn: valores[i.id].en })),
       nota: nota.trim() || undefined,
     });
-    if (ok) {
-      setValores({});
-      setNota("");
-    }
+    if (ok) cambiar({ valores: {}, nota: "" });
   };
 
   return (
     <div className="space-y-4">
       <p className="text-sm text-stone-600">
-        Cuenta lo que hay de verdad y escríbelo. El sistema se ajusta a lo contado y te muestra la diferencia contra lo que debería haber. Puedes contar sólo algunos (los vacíos no cambian).
+        Cuenta lo que hay de verdad y escríbelo en cuanto lo cuentes. Al guardar, el sistema se ajusta y te muestra la diferencia contra lo que debería haber. Puedes contar sólo algunos (los vacíos no cambian).
+      </p>
+      <p className="text-sm text-stone-600">
+        Se puede contar durante el servicio: lo que se venda después de escribir cada número se descuenta solo. Lo capturado se queda guardado en este teléfono hasta que guardes.
       </p>
       {activos.length === 0 ? (
         <p className="py-6 text-center text-stone-500">No hay insumos que contar.</p>
@@ -629,24 +656,29 @@ function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hacer: Hace
           <ul className="divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
             {activos.map((i) => (
               <li key={i.id} className="flex items-center gap-3 px-4 py-2">
-                <label htmlFor={`conteo-${i.id}`} className="min-w-0 flex-1">
-                  <span className="block font-semibold">{i.nombre}</span>
-                  <span className="block text-xs text-stone-500">el sistema dice {enGrande(i.stock, i.unidad)}</span>
+                {/* Sin "el sistema dice": se cuenta a ciegas, si no se copia el número. */}
+                <label htmlFor={`conteo-${i.id}`} className="min-w-0 flex-1 font-semibold">
+                  {i.nombre}
                 </label>
                 <input
                   id={`conteo-${i.id}`}
                   inputMode="decimal"
-                  value={valores[i.id] ?? ""}
-                  onChange={(e) => setValores({ ...valores, [i.id]: e.target.value })}
+                  value={texto(i.id)}
+                  onChange={(e) => {
+                    const resto = { ...valores };
+                    if (e.target.value.trim() === "") delete resto[i.id];
+                    else resto[i.id] = { texto: e.target.value, en: new Date().toISOString() };
+                    cambiar({ valores: resto, nota });
+                  }}
                   placeholder="—"
-                  className={`${claseInput} w-24 text-right`}
+                  className={`${claseInput} w-24! shrink-0 text-right`}
                 />
                 <span className="w-6 text-sm text-stone-600">{GRANDE[i.unidad].nombre}</span>
               </li>
             ))}
           </ul>
           <Campo etiqueta="Nota (opcional)">
-            <input value={nota} maxLength={200} onChange={(e) => setNota(e.target.value)} placeholder="Conteo semanal, cierre de mes…" className={claseInput} />
+            <input value={nota} maxLength={200} onChange={(e) => cambiar({ valores, nota: e.target.value })} placeholder="Conteo semanal, cierre de mes…" className={claseInput} />
           </Campo>
           {malos.length > 0 && <p className="text-sm text-red-700">Revisa: {malos.map((i) => i.nombre).join(", ")}</p>}
           <button onClick={() => void guardar()} disabled={!llenos.length || malos.length > 0} className={`${claseBotonPrincipal} w-full`}>
@@ -677,7 +709,10 @@ function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hacer: Hace
               <tbody className="divide-y divide-stone-100">
                 {c.filas.map((f) => (
                   <tr key={f.insumoId}>
-                    <td className="py-1.5">{f.nombre}</td>
+                    <td className="py-1.5">
+                      {f.nombre}
+                      {f.vendidoAlContar > 0 && <span className="block text-xs text-stone-500">ya descontado lo vendido al contar: {enGrande(f.vendidoAlContar, f.unidad)}</span>}
+                    </td>
                     <td className="py-1.5 text-right tabular-nums">{enGrande(f.teorico, f.unidad)}</td>
                     <td className="py-1.5 text-right tabular-nums">{enGrande(f.contado, f.unidad)}</td>
                     <td className={`py-1.5 text-right font-semibold tabular-nums ${f.diferencia < 0 ? "text-red-700" : f.diferencia > 0 ? "text-green-700" : ""}`}>

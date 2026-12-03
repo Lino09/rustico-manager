@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "./db";
 import type { Empleado } from "./auth";
 import { ErrorDeNegocio } from "./comandas";
-import { imprimirCuenta, listarCuentasAbiertas, NOMBRE_RESTAURANTE, saldoDeCuenta, type Cuenta } from "./cuentas";
+import { imprimirCuenta, listarCuentasAbiertas, listarCuentasCobradas, NOMBRE_RESTAURANTE, saldoDeCuenta, type Cuenta } from "./cuentas";
 import { publicar } from "./eventos";
 import { despertarColaImpresion } from "./impresion/senal";
 import { respaldar } from "./db/respaldo.mjs";
@@ -128,6 +128,8 @@ export type EstadoCaja = {
   turno: Turno | null;
   resumen: ResumenTurno | null;
   cuentas: Cuenta[];
+  /** Cerradas con pagos de este turno: se pueden revisar, reimprimir o corregir (anular un pago la reabre). */
+  cobradas: Cuenta[];
   /** El último corte hecho, para consultarlo o reimprimirlo. */
   ultimoCorte: ResumenTurno | null;
 };
@@ -141,6 +143,7 @@ export function estadoCaja(): EstadoCaja {
     turno,
     resumen: turno ? resumenTurno(turno.id) : null,
     cuentas: listarCuentasAbiertas(),
+    cobradas: turno ? listarCuentasCobradas(turno.id) : [],
     ultimoCorte: ultimo ? resumenTurno(ultimo.id, false) : null,
   };
 }

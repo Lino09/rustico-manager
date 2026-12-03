@@ -42,7 +42,7 @@ export default function AppCaja() {
   const [yo, setYo] = useState<Empleado | null | undefined>(undefined);
   const [noPuede, setNoPuede] = useState(false);
   const [errorCarga, setErrorCarga] = useState(false);
-  const [pestana, setPestana] = useState<"cuentas" | "corte">("cuentas");
+  const [pestana, setPestana] = useState<"cuentas" | "cobradas" | "corte">("cuentas");
   const [detalle, setDetalle] = useState<number | null>(null);
   /** Copia de la cuenta al empezar a cobrar: si se paga completa sale de la lista, pero la hoja sigue. */
   const [cobrando, setCobrando] = useState<Cuenta | null>(null);
@@ -150,7 +150,8 @@ export default function AppCaja() {
   }
   if (!estado || !yo) return <p className="p-6 text-stone-500">Cargando…</p>;
 
-  const cuentaDetalle = detalle == null ? null : (estado.cuentas.find((c) => c.id === detalle) ?? null);
+  // Al anular un pago, una cuenta cobrada se reabre y pasa a "abiertas": el detalle la sigue por id.
+  const cuentaDetalle = detalle == null ? null : ([...estado.cuentas, ...estado.cobradas].find((c) => c.id === detalle) ?? null);
   const cuentaCobrando = cobrando ? (estado.cuentas.find((c) => c.id === cobrando.id) ?? null) : null;
 
   return (
@@ -183,10 +184,11 @@ export default function AppCaja() {
         <SinTurno estado={estado} hacer={hacer} avisar={avisar} />
       ) : (
         <>
-          <nav className="mt-4 flex gap-2" aria-label="Secciones">
+          <nav className="-mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label="Secciones">
             {(
               [
                 ["cuentas", `Cuentas abiertas (${estado.cuentas.length})`],
+                ["cobradas", `Cobradas (${estado.cobradas.length})`],
                 ["corte", "Corte"],
               ] as const
             ).map(([id, nombre]) => (
@@ -194,7 +196,7 @@ export default function AppCaja() {
                 key={id}
                 onClick={() => setPestana(id)}
                 aria-pressed={pestana === id}
-                className={`rounded-full px-4 py-2 font-semibold ${pestana === id ? "bg-stone-900 text-white" : "bg-white text-stone-700 ring-1 ring-stone-300"}`}
+                className={`shrink-0 rounded-full px-4 py-2 font-semibold ${pestana === id ? "bg-stone-900 text-white" : "bg-white text-stone-700 ring-1 ring-stone-300"}`}
               >
                 {nombre}
               </button>
@@ -234,6 +236,8 @@ export default function AppCaja() {
                 })}
               </ul>
             )
+          ) : pestana === "cobradas" ? (
+            <Cobradas cuentas={estado.cobradas} onAbrir={setDetalle} />
           ) : (
             estado.resumen && <Corte resumen={estado.resumen} hacer={hacer} avisar={avisar} />
           )}
@@ -333,6 +337,35 @@ function SinTurno({ estado, hacer, avisar }: { estado: EstadoCaja; hacer: HacerC
   );
 }
 
+// ---------- Cuentas ya cobradas en este turno ----------
+
+function Cobradas({ cuentas, onAbrir }: { cuentas: Cuenta[]; onAbrir: (id: number) => void }) {
+  if (cuentas.length === 0) return <p className="mt-16 text-center text-lg text-stone-500">Todavía no se cobra ninguna cuenta en este turno</p>;
+  return (
+    <ul className="mt-4 divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+      {cuentas.map((cu) => {
+        const propina = cu.pagos.reduce((s, p) => s + p.propinaCentavos, 0);
+        const metodos = [...new Set(cu.pagos.map((p) => NOMBRE_METODO[p.metodo]))].join(" + ");
+        return (
+          <li key={cu.id}>
+            <button onClick={() => onAbrir(cu.id)} aria-label={`Cuenta cobrada ${nombreCuenta(cu)}`} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-stone-50">
+              <span className="w-12 shrink-0 text-sm tabular-nums text-stone-500">{cu.cerradaEn ? hora(cu.cerradaEn) : ""}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">{nombreCuenta(cu)}</span>
+                <span className="block text-sm text-stone-500">
+                  {metodos}
+                  {propina > 0 && ` · propina ${pesos(propina)}`}
+                </span>
+              </span>
+              <span className="font-bold tabular-nums">{pesos(cu.pagadoCentavos)}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 // ---------- Detalle de una cuenta ----------
 
 function DetalleCuenta({
@@ -353,6 +386,7 @@ function DetalleCuenta({
   const [anulando, setAnulando] = useState<{ pagoId: number; motivo: string; error?: string } | null>(null);
   const falta = cu.totalCentavos - cu.pagadoCentavos;
   const lineas = lineasDeCuenta(cu);
+  const cobrada = cu.estado === "cerrada";
 
   return (
     <Hoja
@@ -365,9 +399,9 @@ function DetalleCuenta({
             disabled={cu.totalCentavos === 0}
             className={claseBotonSecundario}
           >
-            Imprimir cuenta
+            {cobrada ? "Reimprimir comprobante" : "Imprimir cuenta"}
           </button>
-          {falta > 0 ? (
+          {cobrada ? null : falta > 0 ? (
             <button onClick={onCobrar} disabled={!hayTurno} className={`${claseBotonPrincipal} flex-1`}>
               Cobrar {pesos(falta)}
             </button>
@@ -387,6 +421,11 @@ function DetalleCuenta({
       <p className="text-sm text-stone-500">
         {cu.mesero ?? "—"} · abierta {hora(cu.abiertaEn)} · cuenta #{cu.id}
       </p>
+      {cobrada && (
+        <p className="rounded-xl bg-green-100 px-3 py-2 text-sm font-semibold text-green-900">
+          Cobrada{cu.cerradaEn ? ` a las ${hora(cu.cerradaEn)}` : ""}. Si se cobró mal, anula el pago: la cuenta se reabre para cobrarla bien.
+        </p>
+      )}
       <ul className="divide-y divide-stone-100">
         {lineas.map((l) => (
           <li key={`${l.nombre}|${l.detalle}|${l.importe}`} className="flex items-start gap-3 py-2">
