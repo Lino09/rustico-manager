@@ -152,7 +152,10 @@ npm run dev            # http://localhost:3000; sin PRINTER_URL los tickets sale
 npm run lint
 npm run build
 npm run probar         # compila y corre pruebas/ contra un servidor con una base temporal
+npm run impresora-falsa  # impresora de mentira en el puerto 9100; los tickets se ven en http://localhost:9101
 ```
+
+- Sin la impresora a la mano: `npm run impresora-falsa` y arranca la app con `PRINTER_URL=tcp://127.0.0.1:9100`. Muestra cada ticket como saldría en el papel (letra grande, notas en negativo, ñ y acentos con la misma tabla `PRINTER_CHARSET`) y desde su página se puede apagar o dejarla sin papel para ver los avisos y la cola de reintentos.
 
 - Las pruebas (`pruebas/*.test.mjs`, con `node --test`) no tocan `data/comandas.db`: `scripts/probar.mjs` crea una base nueva con empleados de prueba y el menú, levanta el servidor en el puerto 3299 y la borra al terminar. No se corren en el servidor del restaurante.
 
