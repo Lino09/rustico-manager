@@ -1,11 +1,7 @@
 import Link from "next/link";
+import { APPS, type App } from "@/lib/apps";
 
-const roles = [
-  { href: "/mesero", nombre: "Mesero", listo: true },
-  { href: "/cocina", nombre: "Cocina", listo: true },
-  { href: "/caja", nombre: "Caja", listo: true },
-  { href: "/admin", nombre: "Admin", listo: true },
-];
+const roles: App[] = ["mesero", "cocina", "caja", "admin"];
 
 export default function Inicio() {
   return (
@@ -13,26 +9,18 @@ export default function Inicio() {
       <h1 className="text-3xl font-bold">Comandas</h1>
       <p className="mt-1 text-stone-500">¿Quién eres?</p>
       <ul className="mt-8 grid grid-cols-2 gap-3">
-        {roles.map((r) =>
-          r.listo ? (
-            <li key={r.nombre}>
-              <Link
-                href={r.href}
-                className="flex h-24 items-center justify-center rounded-2xl bg-stone-900 text-xl font-semibold text-white active:bg-stone-700"
-              >
-                {r.nombre}
-              </Link>
-            </li>
-          ) : (
-            <li
-              key={r.nombre}
-              className="flex h-24 flex-col items-center justify-center rounded-2xl border border-dashed border-stone-300 text-stone-400"
+        {roles.map((r) => (
+          <li key={r}>
+            <Link
+              href={`/${r}`}
+              className="flex flex-col items-center justify-center gap-2 rounded-2xl bg-stone-900 py-4 text-xl font-semibold text-white active:bg-stone-700"
             >
-              <span className="text-xl font-semibold">{r.nombre}</span>
-              <span className="text-xs">próximamente</span>
-            </li>
-          ),
-        )}
+              {/* eslint-disable-next-line @next/next/no-img-element -- ícono fijo ya en su tamaño */}
+              <img src={`/iconos/${r}-192.png`} alt="" width={64} height={64} className="rounded-2xl" />
+              {APPS[r].corto}
+            </Link>
+          </li>
+        ))}
       </ul>
     </main>
   );
