@@ -7,7 +7,7 @@ Sistema de comandas para el restaurante: los meseros toman pedidos en el celular
 | Mesero | `/mesero` | meseros, caja, admin |
 | Cocina | `/cocina` | pantalla fija en cocina (para tocar botones: cocina, caja o admin) |
 | Caja | `/caja` | caja, admin |
-| Admin | `/admin` | admin: menú, agotados, mesas, empleados |
+| Admin | `/admin` | admin: menú, agotados, mesas, empleados, inventario |
 
 ## Lo que se necesita
 
@@ -33,6 +33,16 @@ Después:
 3. Carga el menú (sólo la primera vez; después se edita en Admin): `npm run menu -- cargar scripts/menu-rustico.json`.
 4. Entra a `/admin` y da de alta a los demás empleados (meseros, cocina, caja) con su PIN.
 5. En cada teléfono abre la dirección y "Agregar a pantalla de inicio".
+
+## Inventario de insumos
+
+En Admin → Inventario:
+
+- **Insumos**: lo que se compra (carne en g, refresco en pieza, aceite en ml). Cada compra suma al stock y actualiza el costo; la merma (lo que se tira) se registra con una nota.
+- **Recetas**: cuánto de cada insumo lleva un platillo, y también las opciones (p. ej. "con arrachera" agrega 120 g de arrachera). Cada venta descuenta todo de las mismas existencias, así un insumo que comparten varios platillos se va gastando entre todos. Si se cancela antes de que cocina marque listo, se devuelve; después, no (ya se preparó).
+- **Conteo**: se captura lo que hay de verdad; el sistema ajusta el stock y muestra cuánto faltó y cuánto vale.
+
+Platillo sin receta = no descuenta nada (se puede ir armando poco a poco).
 
 ## Respaldos
 

@@ -4,6 +4,7 @@ import { db } from "./db";
 import { autorizarSupervisor, ROLES_SUPERVISOR, type Empleado } from "./auth";
 import { comandaPorId, comandasDeCuentas, contenidoDe, ErrorDeNegocio, type Comanda } from "./comandas";
 import { publicar } from "./eventos";
+import { devolverCancelacion } from "./inventario";
 import { despertarColaImpresion } from "./impresion/senal";
 import type { ContenidoCuenta } from "./impresion/plantillas";
 import type { Pago } from "./caja-tipos";
@@ -232,7 +233,7 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
   }
 
   // Qué se cancela: una línea (todas o algunas piezas) o todo lo que queda.
-  let afectadas: { lineaId: number; nombre: string; opciones: string[]; cantidad: number; precio: number }[];
+  let afectadas: { lineaId: number; nombre: string; opciones: string[]; cantidad: number; precio: number; deTotal: number }[];
   if (a.lineaId != null) {
     const l = c.lineas.find((x) => x.id === a.lineaId);
     if (!l) throw new ErrorDeNegocio("Ese platillo no es de esta comanda", 404);
@@ -241,7 +242,14 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
     if (quedan === 0) throw new ErrorDeNegocio(`${l.nombre} ya estaba cancelado`);
     if (cantidad > quedan) throw new ErrorDeNegocio(`Sólo quedan ${quedan} de ${l.nombre}`);
     afectadas = [
-      { lineaId: l.id, nombre: l.nombre, opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`), cantidad, precio: l.precioUnitarioCentavos },
+      {
+        lineaId: l.id,
+        nombre: l.nombre,
+        opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`),
+        cantidad,
+        precio: l.precioUnitarioCentavos,
+        deTotal: l.cantidad,
+      },
     ];
   } else {
     afectadas = c.lineas
@@ -252,12 +260,13 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
         opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`),
         cantidad: l.cantidad - l.cancelada,
         precio: l.precioUnitarioCentavos,
+        deTotal: l.cantidad,
       }));
   }
 
   const sumar = conexion.prepare(`UPDATE comanda_lineas SET cancelada = cancelada + ? WHERE id = ?`);
   for (const x of afectadas) sumar.run(x.cantidad, x.lineaId);
-  conexion
+  const { lastInsertRowid: cancelacionId } = conexion
     .prepare(
       `INSERT INTO cancelaciones (envio_id, comanda_id, linea_id, cantidad, motivo, empleado_id, autorizo_id, monto_centavos)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -272,6 +281,16 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
       autorizo.id,
       afectadas.reduce((s, x) => s + x.cantidad * x.precio, 0),
     );
+  // Si cocina no la había terminado, los insumos vuelven al inventario. Si ya estaba
+  // lista, se gastaron: no se devuelven (cuenta como merma en el siguiente conteo).
+  if (!c.listaEn) {
+    devolverCancelacion(
+      Number(cancelacionId),
+      c.id,
+      afectadas.map((x) => ({ lineaId: x.lineaId, piezas: x.cantidad, deTotal: x.deTotal })),
+      yo.id,
+    );
+  }
 
   // Total sin lo cancelado; si ya no queda nada, la comanda entera queda cancelada.
   const { total, quedan } = conexion

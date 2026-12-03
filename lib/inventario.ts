@@ -1,0 +1,413 @@
+import "server-only";
+import crypto from "node:crypto";
+import { z } from "zod";
+import { db } from "./db";
+import type { Empleado } from "./auth";
+import { ErrorDeNegocio } from "./errores";
+
+// Inventario de insumos. Cada platillo (y cada opción que cambia lo que se cocina) tiene
+// una receta; al enviar una comanda se descuenta lo que gasta, y si se cancela antes de
+// que cocina la termine, se devuelve. Las existencias son teóricas: el conteo físico las
+// corrige y muestra la diferencia (merma, porciones grandes, lo que se pierde).
+
+export type Unidad = "g" | "ml" | "pieza";
+export const UNIDADES: Unidad[] = ["g", "ml", "pieza"];
+
+export type Insumo = {
+  id: number;
+  nombre: string;
+  unidad: Unidad;
+  stock: number;
+  minimo: number;
+  /** Por unidad base (por gramo, por ml, por pieza). null = no se ha capturado. */
+  costoUnitarioCentavos: number | null;
+  activo: boolean;
+  /** Gastado en los últimos 7 días (ventas menos devoluciones). */
+  usado7d: number;
+  /** En cuántas recetas (platillos u opciones) aparece. */
+  enRecetas: number;
+};
+export type ItemReceta = { insumoId: number; cantidad: number };
+export type RecetaProducto = {
+  productoId: number;
+  nombre: string;
+  categoria: string | null;
+  precioCentavos: number;
+  activo: boolean;
+  items: ItemReceta[];
+  /** Costo de los insumos con costo capturado. */
+  costoCentavos: number;
+  /** false si a algún insumo de la receta le falta el costo. */
+  costoCompleto: boolean;
+  /** Cuántos alcanzan con lo que hay. null si no tiene receta. */
+  alcanza: number | null;
+};
+export type RecetaOpcion = { opcionId: number; grupo: string; nombre: string; activa: boolean; items: ItemReceta[] };
+export type Movimiento = {
+  id: number;
+  tipo: "venta" | "devolucion" | "compra" | "merma" | "conteo";
+  cantidad: number;
+  saldo: number;
+  creadoEn: string;
+  empleado: string | null;
+  nota: string | null;
+  comandaId: number | null;
+  costoCentavos: number | null;
+};
+export type FilaConteo = {
+  insumoId: number;
+  nombre: string;
+  unidad: Unidad;
+  /** Lo que decía el sistema antes de contar. */
+  teorico: number;
+  contado: number;
+  diferencia: number;
+  /** Lo que vale la diferencia (negativo = faltante). null sin costo. */
+  valorCentavos: number | null;
+};
+export type Conteo = { lote: string; creadoEn: string; empleado: string | null; nota: string | null; filas: FilaConteo[] };
+export type EstadoInventario = {
+  insumos: Insumo[];
+  productos: RecetaProducto[];
+  opciones: RecetaOpcion[];
+  ultimoConteo: Conteo | null;
+};
+
+/** Evita que se acumulen errores de punto flotante (0.1 + 0.2…). */
+const redondear = (x: number) => Math.round(x * 10_000) / 10_000;
+
+// ---------- Movimientos ----------
+
+type Registro = {
+  insumoId: number;
+  tipo: Movimiento["tipo"];
+  cantidad: number;
+  comandaId?: number | null;
+  lineaId?: number | null;
+  cancelacionId?: number | null;
+  costoCentavos?: number | null;
+  lote?: string | null;
+  nota?: string | null;
+  empleadoId?: number | null;
+};
+
+/** Mueve existencias y deja el registro con el saldo. `fijarEn`: el conteo deja el stock exacto. Va dentro de una transacción. */
+function mover(r: Registro, fijarEn?: number) {
+  const c = db();
+  const { stock } = c.prepare(`SELECT stock FROM insumos WHERE id = ?`).get(r.insumoId) as { stock: number };
+  const saldo = fijarEn ?? redondear(stock + r.cantidad);
+  c.prepare(`UPDATE insumos SET stock = ? WHERE id = ?`).run(saldo, r.insumoId);
+  c.prepare(
+    `INSERT INTO movimientos_inventario
+       (insumo_id, tipo, cantidad, saldo, comanda_id, linea_id, cancelacion_id, costo_centavos, lote, nota, empleado_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    r.insumoId,
+    r.tipo,
+    redondear(r.cantidad),
+    saldo,
+    r.comandaId ?? null,
+    r.lineaId ?? null,
+    r.cancelacionId ?? null,
+    r.costoCentavos ?? null,
+    r.lote ?? null,
+    r.nota ?? null,
+    r.empleadoId ?? null,
+  );
+}
+
+/** Receta por dueño (producto u opción), sólo insumos activos. */
+function recetasDe(columna: "producto_id" | "opcion_id", ids: number[]): Map<number, ItemReceta[]> {
+  const mapa = new Map<number, ItemReceta[]>();
+  if (!ids.length) return mapa;
+  const filas = db()
+    .prepare(
+      `SELECT r.${columna} AS dueno, r.insumo_id AS insumoId, r.cantidad
+       FROM recetas r JOIN insumos i ON i.id = r.insumo_id AND i.activo = 1
+       WHERE r.${columna} IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify(ids)) as { dueno: number; insumoId: number; cantidad: number }[];
+  for (const { dueno, ...item } of filas) {
+    if (!mapa.has(dueno)) mapa.set(dueno, []);
+    mapa.get(dueno)!.push(item);
+  }
+  return mapa;
+}
+
+/**
+ * Descuenta lo que gasta una comanda nueva. Se llama dentro de la transacción que la crea:
+ * si algo falla, no se crea ni la comanda ni el descuento. Nunca bloquea la venta: si el
+ * stock teórico queda en negativo, el conteo lo corrige.
+ */
+export function descontarVenta(
+  comandaId: number,
+  lineas: { lineaId: number; productoId: number; cantidad: number; opcionIds: number[] }[],
+  empleadoId: number,
+) {
+  const deProducto = recetasDe("producto_id", [...new Set(lineas.map((l) => l.productoId))]);
+  const deOpcion = recetasDe("opcion_id", [...new Set(lineas.flatMap((l) => l.opcionIds))]);
+  for (const l of lineas) {
+    const porInsumo = new Map<number, number>();
+    for (const it of [...(deProducto.get(l.productoId) ?? []), ...l.opcionIds.flatMap((o) => deOpcion.get(o) ?? [])]) {
+      porInsumo.set(it.insumoId, (porInsumo.get(it.insumoId) ?? 0) + it.cantidad);
+    }
+    for (const [insumoId, porPieza] of porInsumo) {
+      // "Sin pan" en un platillo que no lleva pan no debe sumar pan.
+      if (porPieza <= 0) continue;
+      mover({ insumoId, tipo: "venta", cantidad: -porPieza * l.cantidad, comandaId, lineaId: l.lineaId, empleadoId });
+    }
+  }
+}
+
+/**
+ * Devuelve lo de piezas canceladas que cocina no había terminado. Devuelve exactamente la
+ * parte proporcional de lo que se descontó en la venta (aunque la receta haya cambiado).
+ */
+export function devolverCancelacion(
+  cancelacionId: number,
+  comandaId: number,
+  partes: { lineaId: number; piezas: number; deTotal: number }[],
+  empleadoId: number,
+) {
+  const gastado = db().prepare(
+    `SELECT insumo_id AS insumoId, -sum(cantidad) AS cantidad FROM movimientos_inventario
+     WHERE linea_id = ? AND tipo = 'venta' GROUP BY insumo_id`,
+  );
+  for (const p of partes) {
+    for (const g of gastado.all(p.lineaId) as { insumoId: number; cantidad: number }[]) {
+      const cantidad = (g.cantidad * p.piezas) / p.deTotal;
+      if (cantidad > 0) mover({ insumoId: g.insumoId, tipo: "devolucion", cantidad, comandaId, lineaId: p.lineaId, cancelacionId, empleadoId });
+    }
+  }
+}
+
+// ---------- Consultas para Admin ----------
+
+export function estadoInventario(): EstadoInventario {
+  const c = db();
+  const hace7d = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const insumos = (
+    c
+      .prepare(
+        `SELECT i.id, i.nombre, i.unidad, i.stock, i.minimo, i.costo_unitario_centavos AS costoUnitarioCentavos, i.activo,
+                coalesce((SELECT -sum(m.cantidad) FROM movimientos_inventario m
+                          WHERE m.insumo_id = i.id AND m.tipo IN ('venta', 'devolucion') AND m.creado_en >= ?), 0) AS usado7d,
+                (SELECT count(*) FROM recetas r WHERE r.insumo_id = i.id) AS enRecetas
+         FROM insumos i ORDER BY i.activo DESC, i.nombre`,
+      )
+      .all(hace7d) as (Omit<Insumo, "activo"> & { activo: number })[]
+  ).map((i) => ({ ...i, activo: i.activo === 1, usado7d: redondear(i.usado7d) }));
+  const porId = new Map(insumos.map((i) => [i.id, i]));
+
+  const todas = c.prepare(`SELECT producto_id AS productoId, opcion_id AS opcionId, insumo_id AS insumoId, cantidad FROM recetas ORDER BY id`).all() as {
+    productoId: number | null;
+    opcionId: number | null;
+    insumoId: number;
+    cantidad: number;
+  }[];
+  const itemsDe = (campo: "productoId" | "opcionId", id: number) =>
+    todas.filter((r) => r[campo] === id).map(({ insumoId, cantidad }) => ({ insumoId, cantidad }));
+
+  const productos = (
+    c
+      .prepare(
+        `SELECT p.id AS productoId, p.nombre, ca.nombre AS categoria, p.precio_centavos AS precioCentavos, p.activo
+         FROM productos p LEFT JOIN categorias ca ON ca.id = p.categoria_id
+         ORDER BY p.activo DESC, ca.orden IS NULL, ca.orden, p.orden, p.nombre`,
+      )
+      .all() as { productoId: number; nombre: string; categoria: string | null; precioCentavos: number; activo: number }[]
+  ).map((p) => {
+    const items = itemsDe("productoId", p.productoId);
+    let costoCentavos = 0;
+    let costoCompleto = items.length > 0;
+    let alcanza: number | null = null;
+    for (const it of items) {
+      const ins = porId.get(it.insumoId)!;
+      if (ins.costoUnitarioCentavos == null) costoCompleto = false;
+      else costoCentavos += ins.costoUnitarioCentavos * it.cantidad;
+      if (!ins.activo) continue;
+      const n = Math.max(0, Math.floor(ins.stock / it.cantidad + 1e-9));
+      alcanza = alcanza == null ? n : Math.min(alcanza, n);
+    }
+    return { ...p, activo: p.activo === 1, items, costoCentavos: Math.round(costoCentavos), costoCompleto, alcanza };
+  });
+
+  const opciones = (
+    c
+      .prepare(
+        `SELECT o.id AS opcionId, g.nombre AS grupo, o.nombre, o.activa
+         FROM opciones o JOIN grupos_opciones g ON g.id = o.grupo_id ORDER BY g.nombre, o.orden, o.id`,
+      )
+      .all() as { opcionId: number; grupo: string; nombre: string; activa: number }[]
+  ).map((o) => ({ ...o, activa: o.activa === 1, items: itemsDe("opcionId", o.opcionId) }));
+
+  return { insumos, productos, opciones, ultimoConteo: ultimoConteo(porId) };
+}
+
+function ultimoConteo(porId: Map<number, Insumo>): Conteo | null {
+  const c = db();
+  const ultimo = c
+    .prepare(
+      `SELECT m.lote, m.creado_en AS creadoEn, e.nombre AS empleado, m.nota FROM movimientos_inventario m
+       LEFT JOIN empleados e ON e.id = m.empleado_id WHERE m.tipo = 'conteo' ORDER BY m.id DESC LIMIT 1`,
+    )
+    .get() as Omit<Conteo, "filas"> | undefined;
+  if (!ultimo) return null;
+  const filas = (
+    c.prepare(`SELECT insumo_id AS insumoId, cantidad, saldo FROM movimientos_inventario WHERE lote = ? ORDER BY id`).all(ultimo.lote) as {
+      insumoId: number;
+      cantidad: number;
+      saldo: number;
+    }[]
+  ).map((m) => {
+    const ins = porId.get(m.insumoId)!;
+    return {
+      insumoId: m.insumoId,
+      nombre: ins.nombre,
+      unidad: ins.unidad,
+      teorico: redondear(m.saldo - m.cantidad),
+      contado: m.saldo,
+      diferencia: m.cantidad,
+      valorCentavos: ins.costoUnitarioCentavos == null ? null : Math.round(m.cantidad * ins.costoUnitarioCentavos),
+    };
+  });
+  return { ...ultimo, filas };
+}
+
+export function movimientosDe(insumoId: number, limite = 60): Movimiento[] {
+  return db()
+    .prepare(
+      `SELECT m.id, m.tipo, m.cantidad, m.saldo, m.creado_en AS creadoEn, e.nombre AS empleado, m.nota,
+              m.comanda_id AS comandaId, m.costo_centavos AS costoCentavos
+       FROM movimientos_inventario m LEFT JOIN empleados e ON e.id = m.empleado_id
+       WHERE m.insumo_id = ? ORDER BY m.id DESC LIMIT ?`,
+    )
+    .all(insumoId, limite) as Movimiento[];
+}
+
+// ---------- Acciones de Admin ----------
+
+const id = z.number().int().positive();
+const cantidadPositiva = z.number().finite().positive("La cantidad debe ser mayor a cero").max(10_000_000);
+const nota = z.string().trim().max(200).optional();
+
+export const AccionInventarioSchema = z.discriminatedUnion("accion", [
+  z.object({
+    accion: z.literal("insumo.guardar"),
+    id: id.optional(),
+    nombre: z.string().trim().min(1, "Falta el nombre").max(60),
+    /** Sólo al crear: cambiarla después descompondría las recetas y el historial. */
+    unidad: z.enum(UNIDADES).optional(),
+    minimo: z.number().finite().min(0).max(10_000_000),
+    costoUnitarioCentavos: z.number().finite().min(0).max(100_000_000).nullable().optional(),
+  }),
+  z.object({ accion: z.literal("insumo.activo"), id, activo: z.boolean() }),
+  z.object({
+    accion: z.literal("receta.guardar"),
+    productoId: id.optional(),
+    opcionId: id.optional(),
+    items: z
+      .array(z.object({ insumoId: id, cantidad: z.number().finite().min(-1_000_000).max(1_000_000) }))
+      .max(40),
+  }),
+  /** Entrada de mercancía. Con costo, actualiza el costo unitario (último precio de compra). */
+  z.object({ accion: z.literal("compra"), insumoId: id, cantidad: cantidadPositiva, costoTotalCentavos: z.number().int().min(0).max(100_000_000).optional(), nota }),
+  /** Lo que se tira, se quema, se cae… */
+  z.object({ accion: z.literal("merma"), insumoId: id, cantidad: cantidadPositiva, nota: z.string().trim().min(3, "Escribe qué pasó").max(200) }),
+  /** Conteo físico: el stock queda en lo contado y se registra la diferencia. */
+  z.object({
+    accion: z.literal("conteo"),
+    filas: z.array(z.object({ insumoId: id, contado: z.number().finite().min(0).max(10_000_000) })).min(1, "No contaste nada").max(500),
+    nota,
+  }),
+]);
+export type AccionInventario = z.infer<typeof AccionInventarioSchema>;
+
+function exigirInsumo(insumoId: number): { unidad: Unidad; activo: number } {
+  const i = db().prepare(`SELECT unidad, activo FROM insumos WHERE id = ?`).get(insumoId) as { unidad: Unidad; activo: number } | undefined;
+  if (!i) throw new ErrorDeNegocio("Ese insumo ya no existe; recarga la pantalla", 404);
+  return i;
+}
+
+export function ejecutarAccionInventario(a: AccionInventario, yo: Empleado) {
+  const c = db();
+  try {
+    c.transaction(() => aplicar(a, yo)).immediate();
+  } catch (e) {
+    if ((e as { code?: string }).code === "SQLITE_CONSTRAINT_UNIQUE") throw new ErrorDeNegocio("Ya hay un insumo con ese nombre", 409);
+    throw e;
+  }
+}
+
+function aplicar(a: AccionInventario, yo: Empleado) {
+  const c = db();
+  switch (a.accion) {
+    case "insumo.guardar":
+      if (a.id == null) {
+        if (!a.unidad) throw new ErrorDeNegocio("Elige la unidad (g, ml o pieza)");
+        c.prepare(`INSERT INTO insumos (nombre, unidad, minimo, costo_unitario_centavos) VALUES (?, ?, ?, ?)`).run(
+          a.nombre,
+          a.unidad,
+          a.minimo,
+          a.costoUnitarioCentavos ?? null,
+        );
+      } else {
+        exigirInsumo(a.id);
+        c.prepare(`UPDATE insumos SET nombre = ?, minimo = ?, costo_unitario_centavos = ? WHERE id = ?`).run(
+          a.nombre,
+          a.minimo,
+          a.costoUnitarioCentavos ?? null,
+          a.id,
+        );
+      }
+      return;
+
+    case "insumo.activo":
+      exigirInsumo(a.id);
+      c.prepare(`UPDATE insumos SET activo = ? WHERE id = ?`).run(a.activo ? 1 : 0, a.id);
+      return;
+
+    case "receta.guardar": {
+      if ((a.productoId == null) === (a.opcionId == null)) throw new ErrorDeNegocio("La receta es de un platillo o de una opción", 400);
+      const deProducto = a.productoId != null;
+      const dueno = (deProducto ? a.productoId : a.opcionId)!;
+      if (!c.prepare(`SELECT 1 FROM ${deProducto ? "productos" : "opciones"} WHERE id = ?`).get(dueno)) {
+        throw new ErrorDeNegocio("Ya no existe; recarga la pantalla", 404);
+      }
+      const items = a.items.filter((it) => it.cantidad !== 0);
+      if (new Set(items.map((it) => it.insumoId)).size !== items.length) throw new ErrorDeNegocio("Hay un insumo repetido en la receta");
+      for (const it of items) {
+        exigirInsumo(it.insumoId);
+        if (deProducto && it.cantidad < 0) throw new ErrorDeNegocio("En un platillo las cantidades van en positivo");
+      }
+      c.prepare(`DELETE FROM recetas WHERE ${deProducto ? "producto_id" : "opcion_id"} = ?`).run(dueno);
+      const insertar = c.prepare(`INSERT INTO recetas (producto_id, opcion_id, insumo_id, cantidad) VALUES (?, ?, ?, ?)`);
+      for (const it of items) insertar.run(deProducto ? dueno : null, deProducto ? null : dueno, it.insumoId, it.cantidad);
+      return;
+    }
+
+    case "compra":
+      exigirInsumo(a.insumoId);
+      mover({ insumoId: a.insumoId, tipo: "compra", cantidad: a.cantidad, costoCentavos: a.costoTotalCentavos ?? null, nota: a.nota || null, empleadoId: yo.id });
+      if (a.costoTotalCentavos != null) {
+        c.prepare(`UPDATE insumos SET costo_unitario_centavos = ? WHERE id = ?`).run(a.costoTotalCentavos / a.cantidad, a.insumoId);
+      }
+      return;
+
+    case "merma":
+      exigirInsumo(a.insumoId);
+      mover({ insumoId: a.insumoId, tipo: "merma", cantidad: -a.cantidad, nota: a.nota, empleadoId: yo.id });
+      return;
+
+    case "conteo": {
+      if (new Set(a.filas.map((f) => f.insumoId)).size !== a.filas.length) throw new ErrorDeNegocio("Hay un insumo contado dos veces");
+      const lote = crypto.randomUUID();
+      for (const f of a.filas) {
+        exigirInsumo(f.insumoId);
+        const { stock } = c.prepare(`SELECT stock FROM insumos WHERE id = ?`).get(f.insumoId) as { stock: number };
+        mover({ insumoId: f.insumoId, tipo: "conteo", cantidad: f.contado - stock, lote, nota: a.nota || null, empleadoId: yo.id }, redondear(f.contado));
+      }
+      return;
+    }
+  }
+}

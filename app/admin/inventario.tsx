@@ -1,0 +1,698 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { AccionInventario, EstadoInventario, Insumo, ItemReceta, Movimiento, Unidad } from "@/lib/inventario";
+import { pesos } from "../mesero/almacen";
+import { Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja, Interruptor } from "./ui";
+
+// Existencias, compras, mínimos y conteos van en la unidad "grande" (como se compra y se
+// cuenta: kg, L, piezas); las recetas en la base (como se sirve: g, ml, piezas).
+const GRANDE: Record<Unidad, { nombre: string; factor: number }> = {
+  g: { nombre: "kg", factor: 1000 },
+  ml: { nombre: "L", factor: 1000 },
+  pieza: { nombre: "pz", factor: 1 },
+};
+const BASE: Record<Unidad, string> = { g: "g", ml: "ml", pieza: "pz" };
+const NOMBRE_UNIDAD: Record<Unidad, string> = { g: "Peso (kg / g)", ml: "Volumen (L / ml)", pieza: "Piezas" };
+
+const num = (n: number, decimales = 2) => n.toLocaleString("es-MX", { maximumFractionDigits: decimales });
+/** 1500 g → "1.5 kg" */
+const enGrande = (n: number, u: Unidad) => `${num(n / GRANDE[u].factor, 3)} ${GRANDE[u].nombre}`;
+/** "1.5" o "1,5" → 1.5; null si no es número. */
+function leerNumero(texto: string): number | null {
+  const t = texto.trim().replace(",", ".");
+  if (!/^-?\d+(\.\d+)?$/.test(t)) return null;
+  return Number(t);
+}
+const bajo = (i: Insumo) => i.activo && i.minimo > 0 && i.stock < i.minimo;
+
+type Hacer = (a: AccionInventario) => Promise<boolean>;
+
+export function Inventario({ avisar, onSinSesion }: { avisar: (t: string, error?: boolean) => void; onSinSesion: () => void }) {
+  const [estado, setEstado] = useState<EstadoInventario | null>(null);
+  const [error, setError] = useState(false);
+  const [seccion, setSeccion] = useState<"insumos" | "recetas" | "conteo">("insumos");
+
+  const cargar = useCallback(() => {
+    fetch("/api/inventario", { cache: "no-store" })
+      .then(async (r) => {
+        if (r.status === 401) return onSinSesion();
+        if (!r.ok) throw new Error();
+        setEstado((await r.json()).estado);
+        setError(false);
+      })
+      .catch(() => setError(true));
+  }, [onSinSesion]);
+  useEffect(() => {
+    cargar();
+  }, [cargar]);
+
+  const hacer: Hacer = async (accion) => {
+    try {
+      const r = await fetch("/api/inventario", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(accion),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) {
+        setEstado(j.estado);
+        avisar("Guardado");
+        return true;
+      }
+      if (r.status === 401) onSinSesion();
+      avisar(j.error ?? `Error ${r.status}`, true);
+      return false;
+    } catch {
+      avisar("Sin conexión con el servidor; no se guardó", true);
+      return false;
+    }
+  };
+
+  if (!estado) {
+    return error ? (
+      <div className="text-center">
+        <p className="text-stone-600">No se pudo cargar el inventario.</p>
+        <button onClick={cargar} className={`${claseBotonPrincipal} mt-3`}>
+          Reintentar
+        </button>
+      </div>
+    ) : (
+      <p className="text-stone-500">Cargando…</p>
+    );
+  }
+
+  return (
+    <div>
+      <div className="mb-4 flex items-center gap-2">
+        {(
+          [
+            ["insumos", "Insumos"],
+            ["recetas", "Recetas"],
+            ["conteo", "Conteo"],
+          ] as const
+        ).map(([id, nombre]) => (
+          <button
+            key={id}
+            onClick={() => setSeccion(id)}
+            aria-pressed={seccion === id}
+            className={`rounded-full px-4 py-2 text-sm font-semibold ${seccion === id ? "bg-stone-900 text-white" : "bg-white text-stone-700 ring-1 ring-stone-300"}`}
+          >
+            {nombre}
+          </button>
+        ))}
+        <button onClick={cargar} className="ml-auto rounded-lg px-2 py-1 text-sm text-stone-600 underline" aria-label="Actualizar inventario">
+          Actualizar
+        </button>
+      </div>
+      {seccion === "insumos" && <Insumos estado={estado} hacer={hacer} />}
+      {seccion === "recetas" && <Recetas estado={estado} hacer={hacer} />}
+      {seccion === "conteo" && <ConteoFisico estado={estado} hacer={hacer} />}
+    </div>
+  );
+}
+
+// ---------- Insumos ----------
+
+function Insumos({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) {
+  const [abierto, setAbierto] = useState<Insumo | "nuevo" | null>(null);
+  const pocos = estado.insumos.filter(bajo);
+  const actual = abierto === "nuevo" || abierto == null ? abierto : (estado.insumos.find((i) => i.id === abierto.id) ?? null);
+
+  return (
+    <div className="space-y-3">
+      {pocos.length > 0 && (
+        <div role="status" className="rounded-2xl bg-amber-100 px-4 py-3 text-amber-950">
+          <p className="font-bold">Queda poco</p>
+          <ul className="mt-1 text-sm">
+            {pocos.map((i) => (
+              <li key={i.id}>
+                {i.nombre}: {enGrande(i.stock, i.unidad)} (mínimo {enGrande(i.minimo, i.unidad)})
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="text-sm text-stone-600">
+        Lo que se compra y se gasta. Cada platillo descuenta lo de su receta al enviarse a cocina; si se cancela antes de que cocina lo termine, se devuelve.
+      </p>
+      <button onClick={() => setAbierto("nuevo")} className={`${claseBotonPrincipal} w-full`}>
+        + Nuevo insumo
+      </button>
+      {estado.insumos.length === 0 ? (
+        <p className="py-6 text-center text-stone-500">Todavía no hay insumos. Empieza por lo caro o lo que se acaba: carnes, pan, quesos, papas, bebidas.</p>
+      ) : (
+        <ul className="divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+          {estado.insumos.map((i) => (
+            <li key={i.id}>
+              <button onClick={() => setAbierto(i)} className={`flex w-full items-center gap-3 px-4 py-3 text-left active:bg-stone-50 ${i.activo ? "" : "opacity-50"}`}>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">
+                    {i.nombre}
+                    {!i.activo && <span className="ml-2 text-xs font-normal">(no se lleva)</span>}
+                  </span>
+                  <span className="block text-xs text-stone-500">
+                    {i.minimo > 0 ? `mínimo ${enGrande(i.minimo, i.unidad)} · ` : ""}
+                    usado en 7 días: {enGrande(i.usado7d, i.unidad)}
+                    {i.enRecetas === 0 && <span className="text-amber-700"> · no está en ninguna receta</span>}
+                  </span>
+                </span>
+                <span className={`text-right font-bold tabular-nums ${bajo(i) ? "text-red-700" : i.stock < 0 ? "text-red-700" : ""}`}>{enGrande(i.stock, i.unidad)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {actual && (
+        <HojaInsumo
+          // Una compra con precio cambia el costo: el formulario se rehace con el valor nuevo
+          // (si no, al guardar se sobrescribiría con el viejo).
+          key={actual === "nuevo" ? "nuevo" : `${actual.id}:${actual.costoUnitarioCentavos}`}
+          insumo={actual === "nuevo" ? null : actual}
+          hacer={hacer}
+          onCerrar={() => setAbierto(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+const NOMBRE_MOV: Record<Movimiento["tipo"], string> = {
+  venta: "Venta",
+  devolucion: "Cancelado (regresa)",
+  compra: "Compra",
+  merma: "Merma",
+  conteo: "Conteo",
+};
+
+function HojaInsumo({ insumo, hacer, onCerrar }: { insumo: Insumo | null; hacer: Hacer; onCerrar: () => void }) {
+  const [modo, setModo] = useState<"datos" | "compra" | "merma">("datos");
+  const [nombre, setNombre] = useState(insumo?.nombre ?? "");
+  const [unidad, setUnidad] = useState<Unidad>(insumo?.unidad ?? "g");
+  const g = GRANDE[unidad];
+  const [minimo, setMinimo] = useState(insumo && insumo.minimo ? num(insumo.minimo / g.factor, 3).replace(/,/g, "") : "");
+  const [costo, setCosto] = useState(
+    insumo?.costoUnitarioCentavos != null ? String(Math.round(((insumo.costoUnitarioCentavos * g.factor) / 100) * 100) / 100) : "",
+  );
+  const [cantidad, setCantidad] = useState("");
+  const [costoTotal, setCostoTotal] = useState("");
+  const [nota, setNota] = useState("");
+  const [movimientos, setMovimientos] = useState<Movimiento[] | null>(null);
+
+  const cargarMovimientos = useCallback(() => {
+    if (!insumo) return;
+    fetch(`/api/inventario?movimientos=${insumo.id}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((j: { movimientos: Movimiento[] }) => setMovimientos(j.movimientos))
+      .catch(() => setMovimientos([]));
+  }, [insumo]);
+  useEffect(() => {
+    cargarMovimientos();
+  }, [cargarMovimientos, insumo?.stock]);
+
+  const minimoNum = minimo.trim() === "" ? 0 : leerNumero(minimo);
+  const costoNum = costo.trim() === "" ? null : leerNumero(costo);
+  const datosValidos = nombre.trim() !== "" && minimoNum != null && minimoNum >= 0 && (costo.trim() === "" || (costoNum != null && costoNum >= 0));
+
+  const guardarDatos = async () => {
+    if (!datosValidos) return;
+    const ok = await hacer({
+      accion: "insumo.guardar",
+      id: insumo?.id,
+      nombre,
+      ...(insumo ? {} : { unidad }),
+      minimo: minimoNum! * g.factor,
+      costoUnitarioCentavos: costoNum == null ? null : (costoNum * 100) / g.factor,
+    });
+    if (ok) onCerrar();
+  };
+
+  const cantidadNum = leerNumero(cantidad);
+  const costoTotalNum = costoTotal.trim() === "" ? null : leerNumero(costoTotal);
+  const movimientoValido =
+    cantidadNum != null && cantidadNum > 0 && (modo === "merma" ? nota.trim().length >= 3 : costoTotal.trim() === "" || (costoTotalNum != null && costoTotalNum >= 0));
+  const registrar = async () => {
+    if (!insumo || !movimientoValido) return;
+    const base = cantidadNum! * g.factor;
+    const ok =
+      modo === "compra"
+        ? await hacer({
+            accion: "compra",
+            insumoId: insumo.id,
+            cantidad: base,
+            ...(costoTotalNum != null ? { costoTotalCentavos: Math.round(costoTotalNum * 100) } : {}),
+            nota: nota.trim() || undefined,
+          })
+        : await hacer({ accion: "merma", insumoId: insumo.id, cantidad: base, nota });
+    if (ok) {
+      setCantidad("");
+      setCostoTotal("");
+      setNota("");
+      setModo("datos");
+    }
+  };
+
+  if (insumo && modo !== "datos") {
+    return (
+      <Hoja
+        titulo={`${modo === "compra" ? "Compra" : "Merma"}: ${insumo.nombre}`}
+        onCerrar={() => setModo("datos")}
+        pie={
+          <>
+            <button onClick={() => setModo("datos")} className={claseBotonSecundario}>
+              Volver
+            </button>
+            <button onClick={() => void registrar()} disabled={!movimientoValido} className={`${claseBotonPrincipal} flex-1`}>
+              {modo === "compra" ? "Registrar compra" : "Registrar merma"}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-stone-600">Hay {enGrande(insumo.stock, insumo.unidad)}.</p>
+        <Campo etiqueta={`Cantidad (${g.nombre})`}>
+          <input autoFocus inputMode="decimal" value={cantidad} onChange={(e) => setCantidad(e.target.value)} placeholder="0" className={claseInput} />
+        </Campo>
+        {modo === "compra" ? (
+          <>
+            <Campo etiqueta="Cuánto se pagó en total (opcional)" ayuda="Con esto se calcula el costo por unidad y el costo de cada platillo.">
+              <input inputMode="decimal" value={costoTotal} onChange={(e) => setCostoTotal(e.target.value)} placeholder="$0" className={claseInput} />
+            </Campo>
+            {cantidadNum && costoTotalNum != null && cantidadNum > 0 ? (
+              <p className="text-sm text-stone-600">
+                = {pesos(Math.round((costoTotalNum / cantidadNum) * 100))} por {g.nombre}
+              </p>
+            ) : null}
+            <Campo etiqueta="Nota (opcional)">
+              <input value={nota} maxLength={200} onChange={(e) => setNota(e.target.value)} placeholder="Proveedor, factura…" className={claseInput} />
+            </Campo>
+          </>
+        ) : (
+          <Campo etiqueta="¿Qué pasó?">
+            <input value={nota} maxLength={200} onChange={(e) => setNota(e.target.value)} placeholder="Se quemó, se cayó, caducó…" className={claseInput} />
+          </Campo>
+        )}
+      </Hoja>
+    );
+  }
+
+  return (
+    <Hoja
+      titulo={insumo ? insumo.nombre : "Nuevo insumo"}
+      onCerrar={onCerrar}
+      pie={
+        <button onClick={() => void guardarDatos()} disabled={!datosValidos} className={`${claseBotonPrincipal} w-full`}>
+          Guardar
+        </button>
+      }
+    >
+      {insumo && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-stone-100 p-3">
+          <span className="flex-1">
+            <span className="block text-sm text-stone-600">Hay</span>
+            <span className="text-2xl font-bold tabular-nums">{enGrande(insumo.stock, insumo.unidad)}</span>
+          </span>
+          <button onClick={() => setModo("compra")} className={claseBotonPrincipal}>
+            + Compra
+          </button>
+          <button onClick={() => setModo("merma")} className={claseBotonSecundario}>
+            Merma
+          </button>
+        </div>
+      )}
+      <Campo etiqueta="Nombre">
+        <input value={nombre} maxLength={60} onChange={(e) => setNombre(e.target.value)} placeholder="Carne de res molida, Pan de hamburguesa…" className={claseInput} />
+      </Campo>
+      {insumo ? (
+        <p className="text-sm text-stone-600">
+          Se mide en {GRANDE[insumo.unidad].nombre} (recetas en {BASE[insumo.unidad]}).
+        </p>
+      ) : (
+        <fieldset>
+          <legend className="mb-1 text-sm font-semibold text-stone-700">¿Cómo se mide?</legend>
+          <div className="grid grid-cols-3 gap-2">
+            {(["g", "ml", "pieza"] as Unidad[]).map((u) => (
+              <button
+                key={u}
+                type="button"
+                onClick={() => setUnidad(u)}
+                aria-pressed={unidad === u}
+                className={`rounded-xl px-2 py-3 text-sm font-semibold ${unidad === u ? "bg-stone-900 text-white" : "bg-white ring-1 ring-stone-300"}`}
+              >
+                {NOMBRE_UNIDAD[u]}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-stone-500">No se puede cambiar después.</p>
+        </fieldset>
+      )}
+      <Campo etiqueta={`Avisar cuando queden menos de (${g.nombre})`}>
+        <input inputMode="decimal" value={minimo} onChange={(e) => setMinimo(e.target.value)} placeholder="0 = no avisar" className={claseInput} />
+      </Campo>
+      <Campo etiqueta={`Costo por ${g.nombre} (opcional)`} ayuda="Se actualiza solo al registrar una compra con su precio.">
+        <input inputMode="decimal" value={costo} onChange={(e) => setCosto(e.target.value)} placeholder="$0" className={claseInput} />
+      </Campo>
+      {insumo && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm text-stone-700">Se lleva en inventario</span>
+          <Interruptor
+            encendido={insumo.activo}
+            si="Sí"
+            no="No"
+            etiqueta={`Llevar ${insumo.nombre}`}
+            onClick={() => void hacer({ accion: "insumo.activo", id: insumo.id, activo: !insumo.activo })}
+          />
+        </div>
+      )}
+      {insumo && (
+        <section aria-label="Movimientos">
+          <h3 className="mb-1 font-semibold text-stone-700">Últimos movimientos</h3>
+          {movimientos === null ? (
+            <p className="text-sm text-stone-500">Cargando…</p>
+          ) : movimientos.length === 0 ? (
+            <p className="text-sm text-stone-500">Sin movimientos todavía.</p>
+          ) : (
+            <ul className="divide-y divide-stone-100 text-sm">
+              {movimientos.map((m) => (
+                <li key={m.id} className="flex items-baseline gap-2 py-1.5">
+                  <span className="w-28 shrink-0 text-xs text-stone-500">
+                    {new Date(m.creadoEn).toLocaleString("es-MX", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    {NOMBRE_MOV[m.tipo]}
+                    {m.comandaId ? ` #${m.comandaId}` : ""}
+                    {m.nota && <span className="text-stone-500"> · {m.nota}</span>}
+                  </span>
+                  <span className={`tabular-nums ${m.cantidad < 0 ? "text-red-700" : "text-green-700"}`}>
+                    {m.cantidad > 0 ? "+" : ""}
+                    {num(m.cantidad / g.factor, 3)}
+                  </span>
+                  <span className="w-20 text-right text-xs text-stone-500 tabular-nums">= {num(m.saldo / g.factor, 3)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </Hoja>
+  );
+}
+
+// ---------- Recetas ----------
+
+const resumen = (items: ItemReceta[], porId: Map<number, Insumo>) =>
+  items
+    .map((it) => {
+      const i = porId.get(it.insumoId);
+      return i ? `${i.nombre} ${it.cantidad > 0 ? "" : "−"}${num(Math.abs(it.cantidad))} ${BASE[i.unidad]}` : "";
+    })
+    .join(" · ");
+
+function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) {
+  const porId = useMemo(() => new Map(estado.insumos.map((i) => [i.id, i])), [estado.insumos]);
+  const [buscar, setBuscar] = useState("");
+  const [soloSin, setSoloSin] = useState(false);
+  const [editando, setEditando] = useState<{ tipo: "producto" | "opcion"; id: number; titulo: string; items: ItemReceta[] } | null>(null);
+
+  const q = buscar.trim().toLowerCase();
+  const productos = estado.productos.filter((p) => p.activo && (!q || p.nombre.toLowerCase().includes(q)) && (!soloSin || p.items.length === 0));
+  const sinReceta = estado.productos.filter((p) => p.activo && p.items.length === 0).length;
+  const opciones = estado.opciones.filter((o) => o.activa && (!q || `${o.grupo} ${o.nombre}`.toLowerCase().includes(q)));
+
+  if (estado.insumos.length === 0) {
+    return <p className="py-6 text-center text-stone-500">Primero da de alta los insumos (pestaña Insumos).</p>;
+  }
+
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-stone-600">
+        Lo que gasta cada platillo. Si una opción cambia lo que se usa (arrachera o chistorra, tamaño grande, doble carne), ponle receta a la opción: se suma a la del platillo.
+      </p>
+      <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar platillo u opción" aria-label="Buscar receta" className={claseInput} />
+      <label className="flex items-center gap-2 text-sm text-stone-700">
+        <input type="checkbox" checked={soloSin} onChange={(e) => setSoloSin(e.target.checked)} className="h-5 w-5" />
+        Sólo platillos sin receta ({sinReceta})
+      </label>
+
+      <ul className="divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+        {productos.map((p) => {
+          const margen = p.precioCentavos - p.costoCentavos;
+          return (
+            <li key={p.productoId}>
+              <button
+                onClick={() => setEditando({ tipo: "producto", id: p.productoId, titulo: p.nombre, items: p.items })}
+                aria-label={`Receta de ${p.nombre}`}
+                className="flex w-full items-start gap-3 px-4 py-3 text-left active:bg-stone-50"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{p.nombre}</span>
+                  <span className={`block text-xs ${p.items.length ? "text-stone-600" : "text-amber-700"}`}>{p.items.length ? resumen(p.items, porId) : "Sin receta"}</span>
+                  {p.items.length > 0 && p.costoCentavos > 0 && (
+                    <span className="block text-xs text-stone-500">
+                      Costo {pesos(p.costoCentavos)}
+                      {!p.costoCompleto && " (incompleto)"} · deja {pesos(margen)} ({Math.round((margen / p.precioCentavos) * 100)}%)
+                    </span>
+                  )}
+                </span>
+                {p.alcanza != null && (
+                  <span className={`shrink-0 text-right text-sm font-semibold ${p.alcanza <= 3 ? "text-red-700" : "text-stone-700"}`}>
+                    alcanza
+                    <span className="block text-lg tabular-nums">{p.alcanza}</span>
+                  </span>
+                )}
+              </button>
+            </li>
+          );
+        })}
+        {productos.length === 0 && <li className="px-4 py-3 text-stone-500">Nada que mostrar.</li>}
+      </ul>
+
+      <h3 className="pt-3 font-bold">Opciones que cambian la receta</h3>
+      <ul className="divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+        {opciones.map((o) => (
+          <li key={o.opcionId}>
+            <button
+              onClick={() => setEditando({ tipo: "opcion", id: o.opcionId, titulo: `${o.grupo}: ${o.nombre}`, items: o.items })}
+              aria-label={`Receta de la opción ${o.grupo}: ${o.nombre}`}
+              className="flex w-full flex-col px-4 py-2.5 text-left active:bg-stone-50"
+            >
+              <span className="text-sm">
+                <span className="text-stone-500">{o.grupo}:</span> <span className="font-semibold">{o.nombre}</span>
+              </span>
+              <span className="text-xs text-stone-600">{o.items.length ? resumen(o.items, porId) : "—"}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      {editando && (
+        <HojaReceta
+          {...editando}
+          insumos={estado.insumos}
+          hacer={hacer}
+          onCerrar={() => setEditando(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function HojaReceta({
+  tipo,
+  id,
+  titulo,
+  items: iniciales,
+  insumos,
+  hacer,
+  onCerrar,
+}: {
+  tipo: "producto" | "opcion";
+  id: number;
+  titulo: string;
+  items: ItemReceta[];
+  insumos: Insumo[];
+  hacer: Hacer;
+  onCerrar: () => void;
+}) {
+  const porId = new Map(insumos.map((i) => [i.id, i]));
+  const [filas, setFilas] = useState(() => iniciales.map((it) => ({ insumoId: it.insumoId, cantidad: num(it.cantidad, 4).replace(/,/g, "") })));
+  const disponibles = insumos.filter((i) => i.activo || filas.some((f) => f.insumoId === i.id));
+  const leidas = filas.map((f) => ({ insumoId: f.insumoId, cantidad: leerNumero(f.cantidad) }));
+  const repetido = new Set(filas.map((f) => f.insumoId)).size !== filas.length;
+  const invalida = leidas.some((f) => f.cantidad == null || f.cantidad === 0 || (tipo === "producto" && f.cantidad < 0));
+  const costo = leidas.reduce((s, f) => s + (f.cantidad ?? 0) * (porId.get(f.insumoId)?.costoUnitarioCentavos ?? 0), 0);
+
+  const agregar = () => {
+    const libre = disponibles.find((i) => !filas.some((f) => f.insumoId === i.id));
+    if (libre) setFilas([...filas, { insumoId: libre.id, cantidad: "" }]);
+  };
+  const guardar = async () => {
+    if (repetido || invalida) return;
+    const items = leidas.map((f) => ({ insumoId: f.insumoId, cantidad: f.cantidad! }));
+    const ok = await hacer(tipo === "producto" ? { accion: "receta.guardar", productoId: id, items } : { accion: "receta.guardar", opcionId: id, items });
+    if (ok) onCerrar();
+  };
+
+  return (
+    <Hoja
+      titulo={`Receta: ${titulo}`}
+      onCerrar={onCerrar}
+      pie={
+        <button onClick={() => void guardar()} disabled={repetido || invalida} className={`${claseBotonPrincipal} w-full`}>
+          Guardar receta
+        </button>
+      }
+    >
+      <p className="text-sm text-stone-600">
+        {tipo === "producto"
+          ? "Lo que se gasta en UNA porción."
+          : "Lo que esta opción agrega a la receta del platillo. Usa negativo para lo que quita (\"Sin pan\" = −1)."}
+      </p>
+      <ul className="space-y-2">
+        {filas.map((f, n) => {
+          const ins = porId.get(f.insumoId);
+          return (
+            <li key={n} className="flex items-center gap-2">
+              <select
+                value={f.insumoId}
+                onChange={(e) => setFilas(filas.map((x, k) => (k === n ? { ...x, insumoId: Number(e.target.value) } : x)))}
+                aria-label={`Insumo ${n + 1}`}
+                className={`${claseInput} min-w-0 flex-1`}
+              >
+                {disponibles.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.nombre}
+                  </option>
+                ))}
+              </select>
+              <input
+                inputMode="decimal"
+                value={f.cantidad}
+                onChange={(e) => setFilas(filas.map((x, k) => (k === n ? { ...x, cantidad: e.target.value } : x)))}
+                aria-label={`Cantidad de ${ins?.nombre ?? "insumo"}`}
+                placeholder="0"
+                className={`${claseInput} w-24 text-right`}
+              />
+              <span className="w-6 text-sm text-stone-600">{ins ? BASE[ins.unidad] : ""}</span>
+              <button onClick={() => setFilas(filas.filter((_, k) => k !== n))} className="rounded-lg px-2 py-2 text-xl text-stone-500 active:bg-stone-100" aria-label={`Quitar ${ins?.nombre ?? "insumo"}`}>
+                ×
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <button onClick={agregar} disabled={filas.length >= disponibles.length} className={claseBotonSecundario}>
+        + Agregar insumo
+      </button>
+      {repetido && <p className="text-sm text-red-700">Hay un insumo repetido.</p>}
+      {costo > 0 && <p className="text-sm text-stone-600">Costo de insumos: {pesos(Math.round(costo))}</p>}
+    </Hoja>
+  );
+}
+
+// ---------- Conteo físico ----------
+
+function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) {
+  const activos = estado.insumos.filter((i) => i.activo);
+  const [valores, setValores] = useState<Record<number, string>>({});
+  const [nota, setNota] = useState("");
+  const llenos = activos.filter((i) => (valores[i.id] ?? "").trim() !== "");
+  const malos = llenos.filter((i) => {
+    const n = leerNumero(valores[i.id]);
+    return n == null || n < 0;
+  });
+  const c = estado.ultimoConteo;
+  const faltante = c ? c.filas.reduce((s, f) => s + (f.valorCentavos != null && f.valorCentavos < 0 ? f.valorCentavos : 0), 0) : 0;
+
+  const guardar = async () => {
+    if (!llenos.length || malos.length) return;
+    const ok = await hacer({
+      accion: "conteo",
+      filas: llenos.map((i) => ({ insumoId: i.id, contado: leerNumero(valores[i.id])! * GRANDE[i.unidad].factor })),
+      nota: nota.trim() || undefined,
+    });
+    if (ok) {
+      setValores({});
+      setNota("");
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-stone-600">
+        Cuenta lo que hay de verdad y escríbelo. El sistema se ajusta a lo contado y te muestra la diferencia contra lo que debería haber. Puedes contar sólo algunos (los vacíos no cambian).
+      </p>
+      {activos.length === 0 ? (
+        <p className="py-6 text-center text-stone-500">No hay insumos que contar.</p>
+      ) : (
+        <>
+          <ul className="divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+            {activos.map((i) => (
+              <li key={i.id} className="flex items-center gap-3 px-4 py-2">
+                <label htmlFor={`conteo-${i.id}`} className="min-w-0 flex-1">
+                  <span className="block font-semibold">{i.nombre}</span>
+                  <span className="block text-xs text-stone-500">el sistema dice {enGrande(i.stock, i.unidad)}</span>
+                </label>
+                <input
+                  id={`conteo-${i.id}`}
+                  inputMode="decimal"
+                  value={valores[i.id] ?? ""}
+                  onChange={(e) => setValores({ ...valores, [i.id]: e.target.value })}
+                  placeholder="—"
+                  className={`${claseInput} w-24 text-right`}
+                />
+                <span className="w-6 text-sm text-stone-600">{GRANDE[i.unidad].nombre}</span>
+              </li>
+            ))}
+          </ul>
+          <Campo etiqueta="Nota (opcional)">
+            <input value={nota} maxLength={200} onChange={(e) => setNota(e.target.value)} placeholder="Conteo semanal, cierre de mes…" className={claseInput} />
+          </Campo>
+          {malos.length > 0 && <p className="text-sm text-red-700">Revisa: {malos.map((i) => i.nombre).join(", ")}</p>}
+          <button onClick={() => void guardar()} disabled={!llenos.length || malos.length > 0} className={`${claseBotonPrincipal} w-full`}>
+            Guardar conteo ({llenos.length} insumo{llenos.length === 1 ? "" : "s"})
+          </button>
+        </>
+      )}
+
+      {c && (
+        <section aria-label="Último conteo" className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-stone-200">
+          <h3 className="font-bold">Último conteo</h3>
+          <p className="text-sm text-stone-500">
+            {new Date(c.creadoEn).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}
+            {c.empleado ? ` · ${c.empleado}` : ""}
+            {c.nota ? ` · ${c.nota}` : ""}
+          </p>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-stone-500">
+                <tr>
+                  <th className="py-1 font-semibold">Insumo</th>
+                  <th className="py-1 text-right font-semibold">Sistema</th>
+                  <th className="py-1 text-right font-semibold">Contado</th>
+                  <th className="py-1 text-right font-semibold">Diferencia</th>
+                  <th className="py-1 text-right font-semibold">Vale</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {c.filas.map((f) => (
+                  <tr key={f.insumoId}>
+                    <td className="py-1.5">{f.nombre}</td>
+                    <td className="py-1.5 text-right tabular-nums">{enGrande(f.teorico, f.unidad)}</td>
+                    <td className="py-1.5 text-right tabular-nums">{enGrande(f.contado, f.unidad)}</td>
+                    <td className={`py-1.5 text-right font-semibold tabular-nums ${f.diferencia < 0 ? "text-red-700" : f.diferencia > 0 ? "text-green-700" : ""}`}>
+                      {f.diferencia > 0 ? "+" : ""}
+                      {enGrande(f.diferencia, f.unidad)}
+                    </td>
+                    <td className="py-1.5 text-right tabular-nums">{f.valorCentavos == null ? "—" : pesos(f.valorCentavos)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {faltante < 0 && <p className="mt-2 font-semibold text-red-700">Faltante en este conteo: {pesos(-faltante)}</p>}
+        </section>
+      )}
+    </div>
+  );
+}

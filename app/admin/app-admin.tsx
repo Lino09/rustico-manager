@@ -5,6 +5,7 @@ import type { Accion, EstadoAdmin } from "@/lib/admin";
 import type { Empleado } from "../mesero/almacen";
 import { Entrada } from "../mesero/entrada";
 import { Empleados } from "./empleados";
+import { Inventario } from "./inventario";
 import { Opciones } from "./opciones";
 import { Platillos } from "./platillos";
 import { claseBotonPrincipal, ListaOrdenable, type Hacer } from "./ui";
@@ -15,6 +16,7 @@ const PESTANAS = [
   { id: "opciones", nombre: "Opciones" },
   { id: "mesas", nombre: "Mesas" },
   { id: "empleados", nombre: "Empleados" },
+  { id: "inventario", nombre: "Inventario" },
 ] as const;
 type Pestana = (typeof PESTANAS)[number]["id"];
 
@@ -33,6 +35,9 @@ export default function AppAdmin() {
     setAviso({ texto, error });
     timerAviso.current = setTimeout(() => setAviso(null), error ? 6_000 : 2_000);
   };
+
+  // Estable: el inventario la usa en su efecto de carga.
+  const sinSesion = useCallback(() => setYo(null), []);
 
   const cargar = useCallback(() => {
     fetch("/api/admin", { cache: "no-store" })
@@ -180,6 +185,7 @@ export default function AppAdmin() {
           </>
         )}
         {pestana === "empleados" && <Empleados estado={estado} yo={yo} hacer={hacer} />}
+        {pestana === "inventario" && <Inventario avisar={avisar} onSinSesion={sinSesion} />}
       </div>
 
       {aviso && (

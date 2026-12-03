@@ -3,6 +3,8 @@ import { z } from "zod";
 import { db } from "./db";
 import { despertarColaImpresion } from "./impresion/senal";
 import { publicar } from "./eventos";
+import { ErrorDeNegocio } from "./errores";
+import { descontarVenta } from "./inventario";
 import type { Impresion } from "./eventos-tipos";
 
 // ---------- Validación de entrada ----------
@@ -132,16 +134,8 @@ export function contenidoDe(c: Comanda, reimpresion = false): ContenidoComanda {
   };
 }
 
-export class ErrorDeNegocio extends Error {
-  constructor(
-    message: string,
-    public status = 422,
-    /** Datos extra para el cliente (se incluyen en la respuesta JSON). */
-    public detalle: Record<string, unknown> = {},
-  ) {
-    super(message);
-  }
-}
+// Vive en su propio módulo para que otros (inventario) lo usen sin importar éste.
+export { ErrorDeNegocio };
 
 // ---------- Consultas ----------
 
@@ -466,11 +460,14 @@ export function crearComanda(
       `INSERT INTO comanda_linea_opciones (linea_id, opcion_id, grupo, nombre, precio_extra_centavos)
        VALUES (?, ?, ?, ?, ?)`,
     );
-    e.lineas.forEach((l, i) => {
+    const paraInventario = e.lineas.map((l, i) => {
       const p = porId.get(l.productoId)!;
       const { lastInsertRowid: lineaId } = insertarLinea.run(comandaId, p.id, p.nombre, precioDe(i), l.cantidad, l.notas || null);
       for (const o of elegidas[i]) insertarOpcion.run(lineaId, o.id, o.grupo, o.nombre, o.precioExtraCentavos);
+      return { lineaId: Number(lineaId), productoId: p.id, cantidad: l.cantidad, opcionIds: elegidas[i].map((o) => o.id) };
     });
+    // Lo que gasta de cada insumo (carne, pan…), en la misma transacción.
+    descontarVenta(comandaId, paraInventario, meseroId);
 
     const comanda = comandaPorEnvioId(e.envioId)!;
     conexion
