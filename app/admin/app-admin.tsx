@@ -135,7 +135,7 @@ export default function AppAdmin() {
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 pt-3">
           <h1 className="flex-1 text-xl font-bold">Admin</h1>
           <span className="text-sm text-stone-500">{yo.nombre}</span>
-          <button onClick={() => void salir()} className="rounded-lg px-2 py-1 text-sm text-stone-600 underline active:bg-stone-200">
+          <button onClick={() => void salir()} className="-mr-2 min-h-10 rounded-lg px-3 text-sm text-stone-600 underline active:bg-stone-200">
             Salir
           </button>
         </div>
@@ -195,7 +195,7 @@ export default function AppAdmin() {
         <div
           role={aviso.error ? "alert" : "status"}
           className={`fixed inset-x-4 top-[calc(0.75rem+env(safe-area-inset-top,0px))] z-50 mx-auto max-w-md rounded-2xl px-4 py-3 text-center font-semibold shadow-lg ${
-            aviso.error ? "bg-red-600 text-white" : "bg-stone-900 text-white"
+            aviso.error ? "bg-red-700 text-white" : "bg-stone-900 text-white"
           }`}
         >
           {aviso.texto}

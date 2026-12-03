@@ -121,7 +121,7 @@ function FormMovimiento({ tipo, hacer, onCerrar, onHecho }: { tipo: Tipo; hacer:
               type="button"
               onClick={() => setMotivo(m)}
               aria-pressed={motivo === m}
-              className={`rounded-full px-3 py-1.5 text-sm ring-1 ${motivo === m ? "bg-stone-900 text-white ring-stone-900" : "bg-white ring-stone-300"}`}
+              className={`min-h-10 rounded-full px-3 text-sm ring-1 ${motivo === m ? "bg-stone-900 text-white ring-stone-900" : "bg-white ring-stone-300"}`}
             >
               {m}
             </button>

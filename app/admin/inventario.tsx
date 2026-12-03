@@ -102,7 +102,7 @@ export function Inventario({ avisar, onSinSesion }: { avisar: (t: string, error?
             {nombre}
           </button>
         ))}
-        <button onClick={cargar} className="ml-auto rounded-lg px-2 py-1 text-sm text-stone-600 underline" aria-label="Actualizar inventario">
+        <button onClick={cargar} className="ml-auto min-h-10 rounded-lg px-2 text-sm text-stone-600 underline active:bg-stone-200" aria-label="Actualizar inventario">
           Actualizar
         </button>
       </div>
@@ -135,7 +135,7 @@ function Insumos({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
         </div>
       )}
       <p className="text-sm text-stone-600">
-        Lo que se compra y se gasta. Cada platillo descuenta lo de su receta al enviarse a cocina; si se cancela antes de que cocina lo termine, se devuelve.
+        Lo que se compra y se gasta. Cada platillo descuenta lo de su receta al enviarse a cocina; si se cancela antes de que cocina lo termine, se devuelve. Toca un insumo para registrar una compra, merma o ver su historial.
       </p>
       <button onClick={() => setAbierto("nuevo")} className={`${claseBotonPrincipal} w-full`}>
         + Nuevo insumo
@@ -159,6 +159,9 @@ function Insumos({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
                   </span>
                 </span>
                 <span className={`text-right font-bold tabular-nums ${bajo(i) ? "text-red-700" : i.stock < 0 ? "text-red-700" : ""}`}>{enGrande(i.stock, i.unidad)}</span>
+                <span aria-hidden="true" className="text-stone-400">
+                  ›
+                </span>
               </button>
             </li>
           ))}
@@ -446,7 +449,7 @@ function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
         Lo que gasta cada platillo. Si una opción cambia lo que se usa (arrachera o chistorra, tamaño grande, doble carne), ponle receta a la opción: se suma a la del platillo.
       </p>
       <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar platillo u opción" aria-label="Buscar receta" className={claseInput} />
-      <label className="flex items-center gap-2 text-sm text-stone-700">
+      <label className="flex min-h-11 items-center gap-2 text-sm text-stone-700">
         <input type="checkbox" checked={soloSin} onChange={(e) => setSoloSin(e.target.checked)} className="h-5 w-5" />
         Sólo platillos sin receta ({sinReceta})
       </label>

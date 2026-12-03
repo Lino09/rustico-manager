@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Comanda } from "@/lib/comandas";
+import { useEscape } from "@/lib/use-escape";
 import type { EstadoImpresora, EventoCambio, Impresion } from "@/lib/eventos-tipos";
 import { useEventos } from "@/lib/cliente/use-eventos";
 import type { Empleado } from "../mesero/almacen";
@@ -96,6 +97,7 @@ export default function PantallaCocina() {
     setYoEstado(e);
   }, []);
   const [pidiendoEntrada, setPidiendoEntrada] = useState(false);
+  useEscape(() => setPidiendoEntrada(false), pidiendoEntrada);
   const pendiente = useRef<(() => void) | null>(null);
   useEffect(() => {
     fetch("/api/sesion", { cache: "no-store" })
@@ -176,7 +178,7 @@ export default function PantallaCocina() {
           </span>
         )}
         {yo === null && (
-          <button onClick={() => setPidiendoEntrada(true)} className="rounded-lg bg-stone-700 px-3 py-1.5 text-sm font-semibold">
+          <button onClick={() => setPidiendoEntrada(true)} className="min-h-11 rounded-lg bg-stone-700 px-4 text-sm font-semibold">
             Entrar
           </button>
         )}
@@ -195,7 +197,7 @@ export default function PantallaCocina() {
       ) : comandas.length === 0 ? (
         <p className="mt-20 text-center text-xl text-stone-500">Sin comandas pendientes</p>
       ) : (
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <ul className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {comandas.map((c) => {
             const minutos = Math.max(0, Math.floor((ahora - Date.parse(c.creadaEn)) / 60_000));
             const cancelada = c.estado === "cancelada";
@@ -208,7 +210,7 @@ export default function PantallaCocina() {
                 aria-label={`Comanda ${c.id}`}
                 className={`flex flex-col rounded-xl p-4 text-stone-900 ${cancelada ? "bg-red-100 ring-4 ring-red-600" : "bg-stone-50"} ${conCambios ? "ring-4 ring-amber-400" : ""}`}
               >
-                {cancelada && <p className="mb-2 rounded bg-red-600 px-2 py-1 text-center text-lg font-extrabold text-white">CANCELADA · NO PREPARAR</p>}
+                {cancelada && <p className="mb-2 rounded bg-red-700 px-2 py-1 text-center text-lg font-extrabold text-white">CANCELADA · NO PREPARAR</p>}
                 {conCambios && <p className="mb-2 rounded bg-amber-400 px-2 py-1 text-center font-bold text-amber-950">Cambió: se canceló algo</p>}
                 {partes.length > 0 && (
                   <p className="mb-2 rounded bg-sky-100 px-2 py-1 text-center font-semibold text-sky-900">
@@ -223,14 +225,18 @@ export default function PantallaCocina() {
                     {c.mesa}
                     {c.cuenta && <span className="text-lg font-bold text-stone-600"> · {c.cuenta}</span>}
                   </h2>
-                  <span className={`text-sm font-semibold ${minutos >= 20 ? "text-red-600" : "text-stone-500"}`}>
+                  <span
+                    className={`shrink-0 whitespace-nowrap ${minutos >= 20 ? "rounded-lg bg-red-700 px-2 py-0.5 text-lg font-extrabold text-white" : "text-sm font-semibold text-stone-600"}`}
+                  >
                     {minutos} min
                   </span>
                 </div>
-                <div className="mt-1 flex items-center gap-2 text-sm text-stone-500">
-                  #{c.id} · {hora(c.creadaEn)}
-                  {c.mesero && <span className="font-medium text-stone-700">· {c.mesero}</span>}
-                  {c.ronda > 1 && <span className="rounded-full bg-stone-800 px-2 py-0.5 text-xs font-bold text-white">Ronda {c.ronda}</span>}
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-stone-600">
+                  {c.ronda > 1 && <span className="whitespace-nowrap rounded-full bg-stone-800 px-2 py-0.5 text-xs font-bold text-white">Ronda {c.ronda}</span>}
+                  <span className="whitespace-nowrap">
+                    #{c.id} · {hora(c.creadaEn)}
+                  </span>
+                  {c.mesero && <span className="whitespace-nowrap font-medium text-stone-700">· {c.mesero}</span>}
                   <Insignia impresion={c.impresion} />
                 </div>
                 <ul className="mt-3 space-y-1.5 border-t border-dashed border-stone-300 pt-3">
@@ -240,7 +246,7 @@ export default function PantallaCocina() {
                         {l.cantidad - l.cancelada || l.cantidad} × {l.nombre}
                       </span>
                       {l.cancelada > 0 && (
-                        <span className="ml-2 rounded bg-red-600 px-1.5 py-0.5 text-xs font-bold text-white no-underline">
+                        <span className="ml-2 whitespace-nowrap rounded bg-red-700 px-1.5 py-0.5 text-sm font-bold text-white no-underline">
                           {l.cancelada >= l.cantidad ? "CANCELADO" : `${l.cancelada} cancelado${l.cancelada > 1 ? "s" : ""}`}
                         </span>
                       )}
@@ -265,8 +271,8 @@ export default function PantallaCocina() {
                   <button
                     onClick={() => void marcarLista(c)}
                     disabled={ocupadas.has(c.id)}
-                    className={`flex-1 rounded-xl py-3 text-lg font-bold text-white disabled:opacity-50 ${
-                      cancelada ? "bg-red-600 active:bg-red-700" : "bg-green-600 active:bg-green-700"
+                    className={`min-h-14 flex-1 rounded-xl py-3 text-lg font-bold text-white disabled:opacity-50 ${
+                      cancelada ? "bg-red-700 active:bg-red-800" : "bg-green-700 active:bg-green-800"
                     }`}
                   >
                     {cancelada ? "Enterado" : "Listo ✓"}
@@ -275,7 +281,7 @@ export default function PantallaCocina() {
                     <button
                       onClick={() => void reimprimir(c)}
                       disabled={ocupadas.has(c.id)}
-                      className="rounded-xl px-3 py-3 text-sm font-semibold text-stone-600 ring-1 ring-stone-300 active:bg-stone-200 disabled:opacity-50"
+                      className="rounded-xl px-3 py-3 text-sm font-semibold text-stone-700 ring-1 ring-stone-300 active:bg-stone-200 disabled:opacity-50"
                     >
                       Reimprimir
                     </button>

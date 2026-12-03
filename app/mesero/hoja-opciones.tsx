@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { pesos, type Producto } from "./almacen";
 import { faltaPara, ordenarOpciones, precioUnitario, type IndiceMenu } from "./menu";
+import { useEscape } from "@/lib/use-escape";
 
 /** Hoja que sube desde abajo para elegir tamaño, salsa, término… antes de agregar. */
 export function HojaOpciones({
@@ -20,6 +21,7 @@ export function HojaOpciones({
   onListo: (opciones: number[]) => void;
   onCerrar: () => void;
 }) {
+  useEscape(onCerrar);
   // Sólo se conservan las opciones iniciales que siguen existiendo.
   const [elegidas, setElegidas] = useState<number[]>(() => inicial.filter((id) => indice.opcion.has(id)));
   const falta = faltaPara(producto, elegidas, indice);
@@ -48,7 +50,7 @@ export function HojaOpciones({
             <h2 className="text-xl font-bold">{producto.nombre}</h2>
             {producto.descripcion && <p className="mt-0.5 text-sm text-stone-500">{producto.descripcion}</p>}
           </div>
-          <button onClick={onCerrar} className="rounded-lg px-3 py-1 text-2xl leading-none text-stone-500 active:bg-stone-100" aria-label="Cerrar">
+          <button onClick={onCerrar} className="-mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-2xl leading-none text-stone-500 active:bg-stone-100" aria-label="Cerrar">
             ×
           </button>
         </div>
@@ -75,7 +77,7 @@ export function HojaOpciones({
                         aria-checked={activa}
                         onClick={() => tocar(gid, o.id)}
                         className={`min-h-14 rounded-xl px-3 py-2 text-left font-medium ring-1 ${
-                          activa ? "bg-orange-600 text-white ring-orange-600" : "bg-stone-50 ring-stone-200 active:bg-stone-100"
+                          activa ? "bg-orange-700 text-white ring-orange-700" : "bg-stone-50 ring-stone-200 active:bg-stone-100"
                         }`}
                       >
                         {o.nombre}
@@ -97,7 +99,7 @@ export function HojaOpciones({
           <button
             onClick={() => onListo(ordenarOpciones(producto, elegidas, indice))}
             disabled={falta !== null}
-            className="flex w-full items-center justify-between rounded-2xl bg-orange-600 px-5 py-4 text-lg font-semibold text-white active:bg-orange-700 disabled:bg-stone-300"
+            className="flex w-full items-center justify-between rounded-2xl bg-orange-700 px-5 py-4 text-lg font-semibold text-white active:bg-orange-800 disabled:bg-stone-300"
           >
             <span>{falta ?? textoBoton}</span>
             <span className="text-base font-normal opacity-90">{pesos(precioUnitario(producto, elegidas, indice))}</span>

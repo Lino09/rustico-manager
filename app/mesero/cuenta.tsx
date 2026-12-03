@@ -7,6 +7,7 @@ import { nuevoUuid, pesos, type Empleado, type Mesa } from "./almacen";
 import { Autoriza, autorizacionLista, SUPERVISORES, type Autorizacion } from "./autoriza";
 import { DialogoDescuento, ListaDescuentos } from "./descuento";
 import { BotonesTraspaso, DialogoJuntar, DialogoMesa, DialogoPasar } from "./traspaso";
+import { useEscape } from "@/lib/use-escape";
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -123,7 +124,7 @@ export function VistaMesa({
     <main className="flex flex-1 flex-col">
       {barra}
       <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-stone-200 bg-stone-50/95 px-4 py-3 backdrop-blur">
-        <button onClick={onVolver} className="rounded-lg px-2 py-1 text-stone-600 active:bg-stone-200" aria-label="Volver a mesas">
+        <button onClick={onVolver} className="-ml-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-2xl text-stone-600 active:bg-stone-200" aria-label="Volver a mesas">
           ←
         </button>
         <h1 className="flex-1 text-xl font-bold">{mesa.nombre}</h1>
@@ -145,7 +146,7 @@ export function VistaMesa({
           </div>
         )}
         {!cargando && cuentas.length === 0 && (
-          <button onClick={() => onAgregar(null)} className="w-full rounded-2xl bg-orange-600 px-4 py-4 text-lg font-semibold text-white active:bg-orange-700">
+          <button onClick={() => onAgregar(null)} className="w-full rounded-2xl bg-orange-700 px-4 py-4 text-lg font-semibold text-white active:bg-orange-800">
             Mesa libre · tomar pedido
           </button>
         )}
@@ -192,7 +193,7 @@ export function VistaMesa({
                           {quedan > 0 && c.estado !== "cancelada" && (
                             <button
                               onClick={() => setCancelando({ comanda: c, linea: l })}
-                              className="shrink-0 rounded-lg px-2 py-1 text-sm text-red-700 active:bg-red-50"
+                              className="-my-1 min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold text-red-700 active:bg-red-50"
                               aria-label={`Cancelar ${l.nombre}`}
                             >
                               Cancelar
@@ -207,13 +208,13 @@ export function VistaMesa({
                       <button
                         onClick={() => void reimprimir(c)}
                         disabled={ocupado === c.id}
-                        className="rounded-lg px-3 py-2 text-sm font-semibold text-stone-700 ring-1 ring-stone-300 active:bg-stone-100 disabled:opacity-50"
+                        className="min-h-11 rounded-lg px-4 text-sm font-semibold text-stone-700 ring-1 ring-stone-300 active:bg-stone-100 disabled:opacity-50"
                       >
                         Reimprimir
                       </button>
                       <button
                         onClick={() => setCancelando({ comanda: c, linea: null })}
-                        className="rounded-lg px-3 py-2 text-sm font-semibold text-red-700 ring-1 ring-red-200 active:bg-red-50"
+                        className="min-h-11 rounded-lg px-4 text-sm font-semibold text-red-700 ring-1 ring-red-200 active:bg-red-50"
                       >
                         Cancelar ronda
                       </button>
@@ -233,7 +234,7 @@ export function VistaMesa({
               {cu.pendienteCentavos > 0 && (
                 <button
                   onClick={() => setDescontando(cu)}
-                  className="mt-2 w-full rounded-xl px-3 py-2 text-sm font-semibold text-stone-700 ring-1 ring-stone-200 active:bg-stone-100"
+                  className="mt-2 min-h-11 w-full rounded-xl px-3 text-sm font-semibold text-stone-700 ring-1 ring-stone-300 active:bg-stone-100"
                 >
                   Descuento o cortesía{cu.nombre ? ` a ${cu.nombre}` : ""}
                 </button>
@@ -244,12 +245,14 @@ export function VistaMesa({
                 onJuntar={() => setMoviendo({ que: "juntar", cuentaId: cu.id })}
               />
             </div>
-            <button
-              onClick={() => onAgregar(cu)}
-              className="w-full rounded-b-2xl border-t border-stone-100 bg-orange-50 px-4 py-4 text-left text-lg font-semibold text-orange-800 active:bg-orange-100"
-            >
-              + Agregar ronda{cu.nombre ? ` a ${cu.nombre}` : ""}
-            </button>
+            {cuentas.length > 1 && (
+              <button
+                onClick={() => onAgregar(cu)}
+                className="w-full rounded-b-2xl border-t border-stone-100 bg-orange-50 px-4 py-4 text-left text-lg font-semibold text-orange-800 active:bg-orange-100"
+              >
+                + Agregar ronda{cu.nombre ? ` a ${cu.nombre}` : ""}
+              </button>
+            )}
           </section>
         ))}
 
@@ -281,13 +284,24 @@ export function VistaMesa({
               <button type="button" onClick={() => setAparte(null)} className="flex-1 rounded-xl py-3 font-semibold ring-1 ring-stone-300">
                 Cancelar
               </button>
-              <button disabled={!aparte.trim()} className="flex-1 rounded-xl bg-orange-600 py-3 font-semibold text-white disabled:bg-stone-300">
+              <button disabled={!aparte.trim()} className="flex-1 rounded-xl bg-orange-700 py-3 font-semibold text-white disabled:bg-stone-300">
                 Tomar pedido
               </button>
             </div>
           </form>
         )}
       </div>
+
+      {cuentas.length === 1 && (
+        <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+          <button
+            onClick={() => onAgregar(cuentas[0])}
+            className="w-full rounded-2xl bg-orange-700 px-5 py-4 text-lg font-semibold text-white active:bg-orange-800"
+          >
+            + Agregar ronda{cuentas[0].nombre ? ` a ${cuentas[0].nombre}` : ""}
+          </button>
+        </footer>
+      )}
 
       {moviendo && cuentaMovida && moviendo.que === "pasar" && (
         <DialogoPasar cuenta={cuentaMovida} todas={todas} enviar={enviarACuentas} onCerrar={() => setMoviendo(null)} onHecho={alMover} />
@@ -347,6 +361,7 @@ export function DialogoCancelar({
   onCerrar: () => void;
   onHecho: (texto: string) => void;
 }) {
+  useEscape(onCerrar);
   // Mismo envioId en cada reintento: el servidor no cancela dos veces.
   const [envioId] = useState(nuevoUuid);
   const quedan = linea ? linea.cantidad - linea.cancelada : 0;
@@ -418,7 +433,7 @@ export function DialogoCancelar({
                 key={m}
                 onClick={() => setMotivo(m)}
                 aria-pressed={motivo === m}
-                className={`rounded-full px-3 py-1.5 text-sm ring-1 ${motivo === m ? "bg-stone-900 text-white ring-stone-900" : "ring-stone-300"}`}
+                className={`min-h-10 rounded-full px-3 text-sm ring-1 ${motivo === m ? "bg-stone-900 text-white ring-stone-900" : "ring-stone-300"}`}
               >
                 {m}
               </button>
@@ -446,7 +461,7 @@ export function DialogoCancelar({
           <button onClick={onCerrar} className="flex-1 rounded-xl py-4 font-semibold ring-1 ring-stone-300">
             No cancelar
           </button>
-          <button onClick={() => void confirmar()} disabled={!valido || enviando} className="flex-1 rounded-xl bg-red-600 py-4 font-semibold text-white disabled:bg-stone-300">
+          <button onClick={() => void confirmar()} disabled={!valido || enviando} className="flex-1 rounded-xl bg-red-700 py-4 font-semibold text-white disabled:bg-stone-300">
             {enviando ? "Cancelando…" : `Cancelar ${linea ? (linea.cantidad > 1 ? cantidad : "") : "ronda"}`.trim()}
           </button>
         </div>

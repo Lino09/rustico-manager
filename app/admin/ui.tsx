@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import type { Accion } from "@/lib/admin";
+import { useEscape } from "@/lib/use-escape";
 
 /** Ejecuta una acción en el servidor; true si se guardó. Los errores los muestra la app. */
 export type Hacer = (a: Accion) => Promise<boolean>;
@@ -9,7 +10,7 @@ export type Hacer = (a: Accion) => Promise<boolean>;
 export const claseInput =
   "w-full rounded-xl border border-stone-300 bg-white px-3 py-3 text-base placeholder:text-stone-400 focus:border-orange-500 focus:outline-none";
 export const claseBotonPrincipal =
-  "rounded-xl bg-orange-600 px-5 py-3 font-semibold text-white active:bg-orange-700 disabled:bg-stone-300";
+  "rounded-xl bg-orange-700 px-5 py-3 font-semibold text-white active:bg-orange-800 disabled:bg-stone-300";
 export const claseBotonSecundario =
   "rounded-xl px-4 py-3 font-semibold text-stone-700 ring-1 ring-stone-300 active:bg-stone-100 disabled:opacity-50";
 
@@ -37,6 +38,7 @@ export function Hoja({
   /** Para contenido en dos columnas (p. ej. un corte de caja). */
   ancha?: boolean;
 }) {
+  useEscape(onCerrar);
   return (
     <div className="fixed inset-0 z-40 flex flex-col justify-end bg-black/40 sm:items-center sm:justify-center sm:p-6" onClick={onCerrar}>
       <div
@@ -48,7 +50,7 @@ export function Hoja({
       >
         <div className="flex items-center gap-3 border-b border-stone-100 px-5 py-4">
           <h2 className="flex-1 text-xl font-bold">{titulo}</h2>
-          <button onClick={onCerrar} className="rounded-lg px-3 py-1 text-2xl leading-none text-stone-500 active:bg-stone-100" aria-label="Cerrar">
+          <button onClick={onCerrar} className="-mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-2xl leading-none text-stone-500 active:bg-stone-100" aria-label="Cerrar">
             ×
           </button>
         </div>
@@ -89,7 +91,7 @@ export function Interruptor({
       aria-pressed={encendido}
       aria-label={`${etiqueta}: ${encendido ? si : no}`}
       className={`min-w-24 shrink-0 rounded-full px-3 py-2 text-sm font-bold ${
-        encendido ? "bg-green-100 text-green-800 active:bg-green-200" : "bg-red-600 text-white active:bg-red-700"
+        encendido ? "bg-green-100 text-green-800 active:bg-green-200" : "bg-red-700 text-white active:bg-red-800"
       }`}
     >
       {encendido ? si : no}
@@ -116,7 +118,7 @@ export function BotonConfirmar({
       <button onClick={() => setArmado(false)} className={claseBotonSecundario}>
         No
       </button>
-      <button onClick={onConfirmar} className={`rounded-xl px-4 py-3 font-semibold text-white ${peligro ? "bg-red-600 active:bg-red-700" : "bg-stone-900"}`}>
+      <button onClick={onConfirmar} className={`rounded-xl px-4 py-3 font-semibold text-white ${peligro ? "bg-red-700 active:bg-red-800" : "bg-stone-900"}`}>
         Sí, {texto.toLowerCase()}
       </button>
     </span>
@@ -158,14 +160,14 @@ export function ListaOrdenable({
       <ul className="divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
         {items.map((it, i) => (
           <li key={it.id} className={`flex items-center gap-2 px-3 py-2 ${it.activa ? "" : "bg-stone-50"}`}>
-            <span className="flex flex-col">
-              <button onClick={() => onMover(it.id, -1)} disabled={i === 0} className="px-2 text-stone-500 disabled:opacity-20" aria-label={`Subir ${it.nombre}`}>
+            <span className="-ml-1 flex">
+              <button onClick={() => onMover(it.id, -1)} disabled={i === 0} className="h-11 w-10 rounded-lg text-stone-500 active:bg-stone-100 disabled:opacity-20" aria-label={`Subir ${it.nombre}`}>
                 ▲
               </button>
               <button
                 onClick={() => onMover(it.id, 1)}
                 disabled={i === items.length - 1}
-                className="px-2 text-stone-500 disabled:opacity-20"
+                className="h-11 w-10 rounded-lg text-stone-500 active:bg-stone-100 disabled:opacity-20"
                 aria-label={`Bajar ${it.nombre}`}
               >
                 ▼

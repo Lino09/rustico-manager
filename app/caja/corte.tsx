@@ -137,7 +137,7 @@ export function Corte({ resumen: r, hacer, avisar }: { resumen: ResumenTurno; ha
               value={personas}
               onChange={(e) => setPersonas(e.target.value.replace(/\D/g, "").slice(0, 2))}
               placeholder="0"
-              className="w-16 rounded-lg border border-stone-300 px-2 py-1.5 text-center"
+              className="h-11 w-16 rounded-lg border border-stone-300 px-2 text-center text-base"
             />
             <span className="text-stone-700">personas</span>
             {porPersona != null && (

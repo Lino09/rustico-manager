@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Cuenta } from "@/lib/cuentas";
 import { nuevoUuid, pesos, type Mesa } from "./almacen";
+import { useEscape } from "@/lib/use-escape";
 
 /** Manda la acción (cada pantalla a su API). null si salió bien. */
 export type EnviarTraspaso = (cuerpo: Record<string, unknown>) => Promise<{ error: string } | null>;
@@ -10,6 +11,7 @@ export type EnviarTraspaso = (cuerpo: Record<string, unknown>) => Promise<{ erro
 export const nombreCuenta = (cu: Cuenta) => (cu.nombre ? `${cu.mesa} · ${cu.nombre}` : cu.mesa);
 
 function Dialogo({ titulo, subtitulo, onCerrar, children }: { titulo: string; subtitulo: string; onCerrar: () => void; children: React.ReactNode }) {
+  useEscape(onCerrar);
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/40 sm:items-center sm:justify-center" onClick={onCerrar}>
       <div
@@ -356,7 +358,7 @@ export function DialogoJuntar({
 
 /** Los tres botones de mover, debajo de una cuenta. */
 export function BotonesTraspaso({ onPasar, onMesa, onJuntar }: { onPasar: () => void; onMesa: () => void; onJuntar: () => void }) {
-  const clase = "flex-1 rounded-xl px-2 py-2 text-sm font-semibold text-stone-700 ring-1 ring-stone-200 active:bg-stone-100";
+  const clase = "min-h-11 flex-1 rounded-xl px-2 py-2 text-sm font-semibold text-stone-700 ring-1 ring-stone-300 active:bg-stone-100";
   return (
     <div className="mt-2 flex gap-2">
       <button type="button" onClick={onPasar} className={clase}>

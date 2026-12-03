@@ -21,6 +21,7 @@ import type { Cuenta } from "@/lib/cuentas";
 import { etiquetasDe, faltaPara, indexar, normalizar, precioUnitario } from "./menu";
 import { useConexion } from "./conexion";
 import { useEventos } from "@/lib/cliente/use-eventos";
+import { useEscape } from "@/lib/use-escape";
 import type { EstadoImpresora, Impresion } from "@/lib/eventos-tipos";
 
 type EstadoEnvio = "enviando" | "sin-confirmar";
@@ -114,6 +115,9 @@ export default function AppMesero() {
 
   // Hoja de opciones: para agregar un platillo nuevo o cambiar las de una línea.
   const [hoja, setHoja] = useState<{ producto: Producto; clave?: string; inicial?: number[] } | null>(null);
+  // El pedido se revisa en una hoja aparte: con el menú completo quedaría muy abajo.
+  const [verPedido, setVerPedido] = useState(false);
+  useEscape(() => setVerPedido(false), verPedido && !hoja);
   const tocarProducto = (p: Producto) => {
     if (p.agotado) return;
     if (p.grupos.length) setHoja({ producto: p });
@@ -363,12 +367,12 @@ export default function AppMesero() {
   const barraConexion = (
     <>
       {conectado === false && (
-        <div className="sticky top-0 z-30 bg-red-600 px-4 py-2 text-center text-sm font-semibold text-white">Sin conexión con el servidor</div>
+        <div className="sticky top-0 z-30 bg-red-700 px-4 py-2 text-center text-sm font-semibold text-white">Sin conexión con el servidor</div>
       )}
       {listas.map((l) => (
-        <div key={l.id} role="status" className="flex items-center gap-2 bg-green-600 px-4 py-3 font-semibold text-white">
+        <div key={l.id} role="status" className="flex items-center gap-2 bg-green-700 px-4 py-3 font-semibold text-white">
           <span className="flex-1">🔔 {l.texto}</span>
-          <button onClick={() => setListas((ls) => ls.filter((x) => x.id !== l.id))} className="rounded-lg bg-white/20 px-3 py-1" aria-label="Enterado">
+          <button onClick={() => setListas((ls) => ls.filter((x) => x.id !== l.id))} className="min-h-11 rounded-lg bg-black/20 px-4" aria-label="Enterado">
             OK
           </button>
         </div>
@@ -398,7 +402,7 @@ export default function AppMesero() {
 
   if (confirmada) {
     return (
-      <main className="flex flex-1 flex-col items-center justify-center gap-3 bg-green-600 p-6 text-center text-white">
+      <main className="flex flex-1 flex-col items-center justify-center gap-3 bg-green-700 p-6 text-center text-white">
         <p className="text-6xl">✓</p>
         <h1 className="text-3xl font-bold">Enviada a cocina</h1>
         <p className="text-xl">
@@ -406,7 +410,7 @@ export default function AppMesero() {
           {confirmada.cuenta ? ` · ${confirmada.cuenta}` : ""} · Comanda #{confirmada.comandaId}
         </p>
         {confirmada.ronda > 1 && <p className="text-lg font-semibold">Ronda {confirmada.ronda}</p>}
-        <p className="opacity-90">Total {pesos(confirmada.totalCentavos)}</p>
+        <p>Total {pesos(confirmada.totalCentavos)}</p>
         <EstadoTicket impresion={impresiones[confirmada.comandaId] ?? confirmada.impresion} impresora={impresora} />
         <button
           onClick={() => setConfirmada(null)}
@@ -507,7 +511,7 @@ export default function AppMesero() {
                     </button>
                     <button
                       onClick={terminarEnvio}
-                      className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white"
+                      className="flex-1 rounded-xl bg-red-700 py-3 font-semibold text-white"
                     >
                       Dejar de intentar
                     </button>
@@ -562,7 +566,7 @@ export default function AppMesero() {
             <span>
               Hola, <strong className="text-stone-800">{empleado.nombre}</strong>
             </span>
-            <button onClick={salir} className="rounded-lg px-2 py-1 underline active:bg-stone-200">
+            <button onClick={salir} className="-mr-2 min-h-11 rounded-lg px-3 underline active:bg-stone-200">
               Salir
             </button>
           </div>
@@ -608,6 +612,12 @@ export default function AppMesero() {
   }
 
   const mesa = mesaPorId.get(pedido.mesaId)!;
+  const enPedido = new Map<number, number>();
+  for (const l of pedido.lineas) enPedido.set(l.productoId, (enPedido.get(l.productoId) ?? 0) + l.cantidad);
+  const enviarDesdeHoja = () => {
+    setVerPedido(false);
+    enviar();
+  };
   return (
     <main className="flex flex-1 flex-col">
       {barraConexion}
@@ -617,7 +627,7 @@ export default function AppMesero() {
             elegirMesa(null);
             if (cuentasDe(mesa.id).length) setVerMesa(mesa.id); // de vuelta a la cuenta de la mesa
           }}
-          className="rounded-lg px-2 py-1 text-stone-600 active:bg-stone-200"
+          className="-ml-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-2xl text-stone-600 active:bg-stone-200"
           aria-label="Cambiar mesa"
         >
           ←
@@ -651,7 +661,7 @@ export default function AppMesero() {
                 role="tab"
                 aria-selected={categoriaId === c.id}
                 onClick={() => setCategoriaId(c.id)}
-                className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${
+                className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold ${
                   categoriaId === c.id ? "bg-stone-900 text-white" : "bg-white text-stone-700 ring-1 ring-stone-200 active:bg-stone-100"
                 }`}
               >
@@ -678,9 +688,17 @@ export default function AppMesero() {
                     </span>
                   )}
                 </span>
-                <span className="shrink-0 text-stone-500">
-                  {p.grupos.some((g) => indice.grupo.get(g)?.opciones.some((o) => o.precioExtraCentavos > 0)) && "desde "}
-                  {pesos(p.precioCentavos)}
+                <span className="flex shrink-0 items-center gap-2 text-stone-500">
+                  <span>
+                    {p.grupos.some((g) => indice.grupo.get(g)?.opciones.some((o) => o.precioExtraCentavos > 0)) && "desde "}
+                    {pesos(p.precioCentavos)}
+                  </span>
+                  {enPedido.has(p.id) && (
+                    <span className="min-w-8 rounded-full bg-orange-700 px-2 py-0.5 text-center text-sm font-bold text-white">
+                      <span className="sr-only">en el pedido: </span>
+                      {enPedido.get(p.id)}
+                    </span>
+                  )}
                 </span>
               </button>
             </li>
@@ -689,12 +707,62 @@ export default function AppMesero() {
         </ul>
       </section>
 
-      <section className="px-4 pb-32">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">Pedido</h2>
+      <div className="pb-28" />
+
+      <footer className="fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t border-stone-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+        <button
+          onClick={() => setVerPedido(true)}
+          disabled={pedido.lineas.length === 0}
+          className="flex shrink-0 flex-col items-center justify-center rounded-2xl px-4 font-semibold text-stone-800 ring-1 ring-stone-300 active:bg-stone-100 disabled:text-stone-400"
+        >
+          <span className="text-xs font-normal text-stone-600">Ver</span>
+          Pedido
+        </button>
+        <button
+          onClick={hayProblemas ? () => setVerPedido(true) : enviar}
+          disabled={pedido.lineas.length === 0}
+          className={`flex flex-1 items-center justify-between gap-2 rounded-2xl px-5 py-4 text-lg font-semibold text-white disabled:bg-stone-300 ${
+            hayProblemas ? "bg-red-700 active:bg-red-800" : "bg-orange-700 active:bg-orange-800"
+          }`}
+        >
+          <span className="text-left leading-tight">
+            {hayNoDisponibles
+              ? "Quita lo que ya no hay"
+              : hayProblemas
+                ? "Corrige lo marcado en rojo"
+                : `Enviar a cocina${piezas ? ` (${piezas})` : ""}`}
+          </span>
+          <span className="shrink-0 text-base font-normal">{pesos(totalEstimado)}</span>
+        </button>
+      </footer>
+
+      {verPedido && (
+        <div className="fixed inset-0 z-30 flex flex-col justify-end bg-black/40" onClick={() => setVerPedido(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pedido"
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[92dvh] flex-col rounded-t-3xl bg-stone-50"
+          >
+            <div className="flex items-center gap-3 border-b border-stone-200 px-5 py-3">
+              <div className="flex-1">
+                <h2 className="text-xl font-bold">Pedido · {mesa.nombre}</h2>
+                <p className="text-sm text-stone-600">{textoDestino(pedido.cuenta, cuentas ? cuentasDe(mesa.id).length : null) || "Revisa cantidades y notas antes de enviar"}</p>
+              </div>
+              <button
+                onClick={() => setVerPedido(false)}
+                className="grid h-11 w-11 place-items-center rounded-lg text-2xl text-stone-500 active:bg-stone-200"
+                aria-label="Cerrar pedido"
+              >
+                ×
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4">
         {pedido.lineas.length === 0 ? (
-          <p className="mt-2 text-stone-400">Toca un platillo para agregarlo.</p>
+          <p className="py-6 text-center text-stone-500">El pedido está vacío. Toca un platillo del menú para agregarlo.</p>
         ) : (
-          <ul className="mt-2 space-y-2">
+          <ul className="space-y-2">
             {pedido.lineas.map((l) => (
               <li
                 key={l.clave}
@@ -711,7 +779,7 @@ export default function AppMesero() {
                   </span>
                   <button
                     onClick={() => cambiarLinea(l.clave, (x) => ({ ...x, cantidad: x.cantidad - 1 }))}
-                    className="h-10 w-10 rounded-lg bg-stone-100 text-xl active:bg-stone-200"
+                    className="h-11 w-11 rounded-lg bg-stone-100 text-xl active:bg-stone-200"
                     aria-label="Quitar uno"
                   >
                     −
@@ -719,7 +787,7 @@ export default function AppMesero() {
                   <span className="w-6 text-center text-lg font-semibold">{l.cantidad}</span>
                   <button
                     onClick={() => cambiarLinea(l.clave, (x) => ({ ...x, cantidad: x.cantidad + 1 }))}
-                    className="h-10 w-10 rounded-lg bg-stone-100 text-xl active:bg-stone-200"
+                    className="h-11 w-11 rounded-lg bg-stone-100 text-xl active:bg-stone-200"
                     aria-label="Agregar uno"
                   >
                     +
@@ -728,8 +796,8 @@ export default function AppMesero() {
                 {productoPorId.get(l.productoId)?.grupos.length ? (
                   <button
                     onClick={() => setHoja({ producto: productoPorId.get(l.productoId)!, clave: l.clave, inicial: l.opciones })}
-                    className="mt-1 flex w-full flex-wrap gap-1 text-left"
-                    aria-label="Cambiar opciones"
+                    className="mt-1 flex min-h-10 w-full flex-wrap items-center gap-1 text-left"
+                    aria-label={`Cambiar opciones: ${etiquetasDe(l.opciones, indice, l.etiquetas).join(", ") || "sin elegir"}`}
                   >
                     {etiquetasDe(l.opciones, indice, l.etiquetas).map((t) => (
                       <span key={t} className="rounded-md bg-orange-100 px-2 py-0.5 text-sm font-semibold text-orange-900">
@@ -742,16 +810,17 @@ export default function AppMesero() {
                   l.etiquetas?.length && yaNoHay(l) ? <p className="text-sm text-stone-500">{l.etiquetas.join(" · ")}</p> : null
                 )}
                 <input
+                  aria-label={`Nota para cocina: ${nombreDe(l.productoId, l.nombre)}`}
                   value={l.notas}
                   onChange={(ev) => {
                     const notas = ev.target.value.slice(0, 200);
                     cambiarLinea(l.clave, (x) => ({ ...x, notas }));
                   }}
                   placeholder="Nota para cocina (sin cebolla, término…)"
-                  className="mt-2 w-full rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-sm placeholder:text-stone-400 focus:border-orange-400 focus:outline-none"
+                  className="mt-2 w-full rounded-lg border border-stone-300 bg-stone-50 px-3 py-2.5 text-base placeholder:text-stone-500 focus:border-orange-500 focus:outline-none"
                 />
                 {l.cantidad > 1 && (
-                  <button onClick={() => separar(l.clave)} className="mt-1 text-xs text-stone-500 underline">
+                  <button onClick={() => separar(l.clave)} className="mt-1 min-h-10 text-sm text-stone-600 underline">
                     Separar uno (para otra nota)
                   </button>
                 )}
@@ -759,24 +828,32 @@ export default function AppMesero() {
             ))}
           </ul>
         )}
-      </section>
-
-      <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
-        <button
-          onClick={enviar}
-          disabled={pedido.lineas.length === 0 || hayProblemas}
-          className="flex w-full items-center justify-between rounded-2xl bg-orange-600 px-5 py-4 text-lg font-semibold text-white active:bg-orange-700 disabled:bg-stone-300"
-        >
-          <span>
-            {hayNoDisponibles
+            </div>
+            <div className="flex gap-2 border-t border-stone-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+              <button
+                onClick={() => setVerPedido(false)}
+                className="shrink-0 rounded-2xl px-4 py-4 font-semibold text-stone-800 ring-1 ring-stone-300 active:bg-stone-100"
+              >
+                Seguir pidiendo
+              </button>
+              <button
+                onClick={enviarDesdeHoja}
+                disabled={pedido.lineas.length === 0 || hayProblemas}
+                className="flex flex-1 items-center justify-between gap-2 rounded-2xl bg-orange-700 px-4 py-4 text-lg font-semibold text-white active:bg-orange-800 disabled:bg-stone-300"
+              >
+                <span className="text-left leading-tight">
+                  {hayNoDisponibles
               ? "Quita lo que ya no hay"
               : hayProblemas
                 ? "Corrige lo marcado en rojo"
                 : `Enviar a cocina${piezas ? ` (${piezas})` : ""}`}
-          </span>
-          <span className="text-base font-normal opacity-90">{pesos(totalEstimado)}</span>
-        </button>
-      </footer>
+                </span>
+                <span className="shrink-0 text-base font-normal">{pesos(totalEstimado)}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {hoja && (
         <HojaOpciones
@@ -832,7 +909,7 @@ function EstadoTicket({ impresion, impresora }: { impresion: Impresion | null; i
     <p
       role="status"
       className={`mt-2 max-w-xs rounded-xl px-4 py-2 text-sm font-semibold ${
-        problema ? "bg-amber-300 text-amber-950" : "bg-white/15"
+        problema ? "bg-amber-300 text-amber-950" : "bg-black/20"
       }`}
     >
       {textos[impresion.estado]}

@@ -179,7 +179,7 @@ export function Cobrar({
           <input inputMode="decimal" value={montoTxt} onChange={(e) => setMontoTxt(e.target.value)} className={claseInput} />
         </Campo>
         <div className="mt-2 flex flex-wrap gap-2">
-          <button type="button" onClick={() => setMontoTxt(aTextoPesos(falta))} className="rounded-full px-3 py-1.5 text-sm font-semibold ring-1 ring-stone-300">
+          <button type="button" onClick={() => setMontoTxt(aTextoPesos(falta))} className="min-h-11 rounded-full px-4 text-sm font-semibold ring-1 ring-stone-300">
             Todo
           </button>
           {[2, 3, 4].map((n) => (
@@ -187,7 +187,7 @@ export function Cobrar({
               key={n}
               type="button"
               onClick={() => setMontoTxt(aTextoPesos(Math.min(falta, Math.ceil(falta / n / 100) * 100)))}
-              className="rounded-full px-3 py-1.5 text-sm font-semibold ring-1 ring-stone-300"
+              className="min-h-11 rounded-full px-4 text-sm font-semibold ring-1 ring-stone-300"
             >
               Entre {n}
             </button>
@@ -242,7 +242,7 @@ export function Cobrar({
             {BILLETES.filter((b) => b > aPagar)
               .slice(0, 3)
               .map((b) => (
-                <button key={b} type="button" onClick={() => setRecibidoTxt(aTextoPesos(b))} className="rounded-full px-3 py-1.5 text-sm font-semibold ring-1 ring-stone-300">
+                <button key={b} type="button" onClick={() => setRecibidoTxt(aTextoPesos(b))} className="min-h-11 rounded-full px-4 text-sm font-semibold ring-1 ring-stone-300">
                   {pesos(b)}
                 </button>
               ))}

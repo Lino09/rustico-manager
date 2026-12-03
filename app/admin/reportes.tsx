@@ -180,7 +180,7 @@ export function Reportes({ avisar, onSinSesion }: { avisar: (t: string, error?: 
         <div className={`space-y-4 ${cargando ? "opacity-60" : ""}`} aria-busy={cargando}>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h2 className="text-xl font-bold first-letter:uppercase">{textoPeriodo(r.desde, r.hasta)}</h2>
-            <button onClick={() => setVuelta((v) => v + 1)} className="text-sm text-stone-600 underline">
+            <button onClick={() => setVuelta((v) => v + 1)} className="min-h-10 rounded-lg px-2 text-sm text-stone-600 underline active:bg-stone-200">
               Actualizar
             </button>
             <p className="w-full text-xs text-stone-500">

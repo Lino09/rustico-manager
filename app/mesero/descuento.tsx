@@ -6,6 +6,7 @@ import { calcularDescuentos, MOTIVOS_DESCUENTO, type Descuento, type FilaDescuen
 import { aCentavos } from "../admin/ui";
 import { nuevoUuid, pesos, type Empleado } from "./almacen";
 import { Autoriza, autorizacionLista, SUPERVISORES, type Autorizacion } from "./autoriza";
+import { useEscape } from "@/lib/use-escape";
 
 /** Manda el descuento (cada pantalla a su API). null si salió bien. */
 export type EnviarDescuento = (cuerpo: Record<string, unknown>) => Promise<{ error: string; autorizacion?: boolean } | null>;
@@ -29,14 +30,14 @@ export function ListaDescuentos({ descuentos, onQuitar }: { descuentos: Descuent
           </span>
           <span className="font-semibold tabular-nums text-amber-900">−{pesos(d.montoCentavos)}</span>
           {onQuitar && confirmando !== d.id && (
-            <button type="button" onClick={() => setConfirmando(d.id)} className="text-sm font-semibold text-red-700" aria-label={`Quitar ${d.descripcion}`}>
+            <button type="button" onClick={() => setConfirmando(d.id)} className="-my-2 min-h-11 rounded-lg px-3 text-sm font-semibold text-red-700 active:bg-red-50" aria-label={`Quitar ${d.descripcion}`}>
               Quitar
             </button>
           )}
           {onQuitar && confirmando === d.id && (
             <span className="flex w-full items-center justify-end gap-2 pt-1">
               <span className="flex-1 text-sm text-stone-700">¿Quitar este descuento?</span>
-              <button type="button" onClick={() => setConfirmando(null)} className="rounded-lg px-3 py-1.5 text-sm font-semibold ring-1 ring-stone-300">
+              <button type="button" onClick={() => setConfirmando(null)} className="min-h-11 rounded-lg px-4 text-sm font-semibold ring-1 ring-stone-300">
                 No
               </button>
               <button
@@ -45,7 +46,7 @@ export function ListaDescuentos({ descuentos, onQuitar }: { descuentos: Descuent
                   setConfirmando(null);
                   onQuitar(d);
                 }}
-                className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white"
+                className="min-h-11 rounded-lg bg-red-700 px-4 text-sm font-semibold text-white"
               >
                 Sí, quitar
               </button>
@@ -71,6 +72,7 @@ export function DialogoDescuento({
   onCerrar: () => void;
   onHecho: (texto: string) => void;
 }) {
+  useEscape(onCerrar);
   // Mismo envioId en cada reintento: el servidor no lo da dos veces.
   const [envioId] = useState(nuevoUuid);
   const yaHayPorcentaje = cu.descuentos.some((d) => d.tipo === "porcentaje");
@@ -150,7 +152,7 @@ export function DialogoDescuento({
     if (e.autorizacion) setAutoriza({ ...autoriza, pin: "" });
   }
 
-  const chip = (activo: boolean) => `rounded-full px-3 py-1.5 text-sm ring-1 ${activo ? "bg-stone-900 text-white ring-stone-900" : "bg-white ring-stone-300"}`;
+  const chip = (activo: boolean) => `min-h-10 rounded-full px-3 text-sm ring-1 ${activo ? "bg-stone-900 text-white ring-stone-900" : "bg-white ring-stone-300"}`;
   const claseCampo = "w-full rounded-xl border border-stone-300 px-3 py-3 text-base focus:border-orange-500 focus:outline-none";
 
   return (

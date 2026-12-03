@@ -165,18 +165,20 @@ export default function AppCaja() {
           <span className={`h-2.5 w-2.5 rounded-full ${conectado ? "bg-green-500" : "animate-pulse bg-red-500"}`} />
           {conectado ? "En vivo" : "Reconectando…"}
         </span>
-        {estado.turno && <span className="text-sm text-stone-500">Turno desde {hora(estado.turno.abiertoEn)}</span>}
-        <span className="ml-auto text-sm text-stone-600">{yo.nombre}</span>
-        <button onClick={() => void salir()} className="rounded-lg px-2 py-1 text-sm text-stone-600 ring-1 ring-stone-300 active:bg-stone-100">
-          Salir
-        </button>
+        {estado.turno && <span className="hidden text-sm text-stone-600 sm:inline">Turno desde {hora(estado.turno.abiertoEn)}</span>}
+        <span className="ml-auto flex items-center gap-3">
+          <span className="text-sm text-stone-600">{yo.nombre}</span>
+          <button onClick={() => void salir()} className="min-h-10 rounded-lg px-3 text-sm text-stone-600 ring-1 ring-stone-300 active:bg-stone-100">
+            Salir
+          </button>
+        </span>
       </header>
 
       {aviso && (
         <p
           role={aviso.error ? "alert" : "status"}
           className={`fixed inset-x-4 bottom-6 z-50 mx-auto max-w-md rounded-xl px-4 py-3 text-center font-semibold shadow-lg ${
-            aviso.error ? "bg-red-600 text-white" : "bg-stone-900 text-white"
+            aviso.error ? "bg-red-700 text-white" : "bg-stone-900 text-white"
           }`}
         >
           {aviso.texto}
@@ -554,7 +556,7 @@ function DetalleCuenta({
                       <button type="button" onClick={() => setAnulando(null)} className={claseBotonSecundario}>
                         No
                       </button>
-                      <button disabled={anulando.motivo.trim().length < 3} className="rounded-xl bg-red-600 px-4 py-3 font-semibold text-white disabled:bg-stone-300">
+                      <button disabled={anulando.motivo.trim().length < 3} className="rounded-xl bg-red-700 px-4 py-3 font-semibold text-white disabled:bg-stone-300">
                         Anular pago
                       </button>
                     </div>

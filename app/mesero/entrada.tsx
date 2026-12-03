@@ -101,7 +101,7 @@ export function Entrada({
         </>
       ) : (
         <div className="mx-auto flex w-full max-w-xs flex-1 flex-col">
-          <button onClick={() => (setElegido(null), setPin(""), setError(null))} className="self-start text-stone-600">
+          <button onClick={() => (setElegido(null), setPin(""), setError(null))} className="-ml-3 min-h-11 self-start rounded-lg px-3 text-stone-600 active:bg-stone-200">
             ← Cambiar
           </button>
           <h1 className="mt-2 text-center text-2xl font-bold">{elegido.nombre}</h1>
@@ -129,7 +129,7 @@ export function Entrada({
             <button
               onClick={() => void entrar(pin)}
               disabled={pin.length < 4 || enviando}
-              className="h-16 rounded-2xl bg-orange-600 text-lg font-semibold text-white active:bg-orange-700 disabled:bg-stone-300"
+              className="h-16 rounded-2xl bg-orange-700 text-lg font-semibold text-white active:bg-orange-800 disabled:bg-stone-300"
             >
               {enviando ? "…" : "Entrar"}
             </button>
