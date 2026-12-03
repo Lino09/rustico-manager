@@ -8,6 +8,7 @@ import { devolverCancelacion } from "./inventario";
 import { despertarColaImpresion } from "./impresion/senal";
 import type { ContenidoCuenta } from "./impresion/plantillas";
 import type { Pago } from "./caja-tipos";
+import { calcularDescuentos, type Descuento, type FilaDescuento, type LineaDescontable } from "./descuentos-calculo";
 
 const ahora = () => new Date().toISOString();
 
@@ -25,15 +26,22 @@ export type Cuenta = {
   cerradaEn: string | null;
   /** Quien la abrió (a quien le toca la propina). */
   mesero: string | null;
-  /** Suma de las rondas, sin lo cancelado. */
+  /** Suma de las rondas, sin lo cancelado ni los descuentos. */
   totalCentavos: number;
+  /** Descuentos y cortesías vigentes, con lo que descuenta cada uno ahora. */
+  descuentos: Descuento[];
+  descuentoCentavos: number;
+  /** Lo que hay que pagar: total − descuentos. */
+  aPagarCentavos: number;
   /** Pagos ya hechos (cuenta pagada en partes), sin los anulados. */
   pagos: Pago[];
   pagadoCentavos: number;
+  /** Lo que falta: a pagar − pagado. */
+  pendienteCentavos: number;
   comandas: Comanda[];
 };
 
-type FilaCuenta = Omit<Cuenta, "comandas" | "totalCentavos" | "pagos" | "pagadoCentavos">;
+type FilaCuenta = Omit<Cuenta, "comandas" | "totalCentavos" | "descuentos" | "descuentoCentavos" | "aPagarCentavos" | "pagos" | "pagadoCentavos" | "pendienteCentavos">;
 
 function cuentasDonde(where: string, ...args: unknown[]): Cuenta[] {
   const filas = db()
@@ -46,28 +54,62 @@ function cuentasDonde(where: string, ...args: unknown[]): Cuenta[] {
   const ids = filas.map((c) => c.id);
   const comandas = comandasDeCuentas(ids);
   const pagos = pagosDeCuentas(ids);
+  const descuentos = filasDescuento(ids);
   return filas.map((c) => {
     const cs = comandas.get(c.id) ?? [];
     const ps = pagos.get(c.id) ?? [];
+    const totalCentavos = cs.reduce((s, x) => s + x.totalCentavos, 0);
+    const lineas = cs.filter((x) => x.estado !== "cancelada").flatMap((x) => x.lineas);
+    const d = calcularDescuentos(totalCentavos, descuentos.get(c.id) ?? [], lineas);
+    const pagadoCentavos = ps.reduce((s, p) => s + p.montoCentavos, 0);
+    const aPagarCentavos = totalCentavos - d.descuentoCentavos;
     return {
       ...c,
       comandas: cs,
-      totalCentavos: cs.reduce((s, x) => s + x.totalCentavos, 0),
+      totalCentavos,
+      descuentos: d.descuentos,
+      descuentoCentavos: d.descuentoCentavos,
+      aPagarCentavos,
       pagos: ps,
-      pagadoCentavos: ps.reduce((s, p) => s + p.montoCentavos, 0),
+      pagadoCentavos,
+      pendienteCentavos: aPagarCentavos - pagadoCentavos,
     };
   });
+}
+
+/** Descuentos vigentes (no quitados) de varias cuentas. */
+function filasDescuento(cuentaIds: number[]): Map<number, FilaDescuento[]> {
+  const mapa = new Map<number, FilaDescuento[]>();
+  if (!cuentaIds.length) return mapa;
+  const filas = db()
+    .prepare(
+      `SELECT d.id, d.cuenta_id AS cuentaId, d.tipo, d.porcentaje, d.monto_centavos AS montoFijoCentavos, d.linea_id AS lineaId,
+              d.cantidad, d.motivo, e.nombre AS empleado, a.nombre AS autorizo, d.creado_en AS creadoEn
+       FROM descuentos d JOIN empleados e ON e.id = d.empleado_id JOIN empleados a ON a.id = d.autorizo_id
+       WHERE d.quitado = 0 AND d.cuenta_id IN (SELECT value FROM json_each(?)) ORDER BY d.id`,
+    )
+    .all(JSON.stringify(cuentaIds)) as FilaDescuento[];
+  for (const f of filas) {
+    if (!mapa.has(f.cuentaId)) mapa.set(f.cuentaId, []);
+    mapa.get(f.cuentaId)!.push(f);
+  }
+  return mapa;
 }
 
 export function listarCuentasAbiertas(): Cuenta[] {
   return cuentasDonde(`cu.estado = 'abierta' ORDER BY m.orden, m.id, cu.id`);
 }
 
-/** Cuentas ya cobradas con algún pago de este turno, la más reciente primero (para corregir o reimprimir). */
-export function listarCuentasCobradas(turnoId: number): Cuenta[] {
+/**
+ * Cuentas que se cerraron entre dos momentos (las cobradas de un turno, también las que no
+ * pagaron nada por ser cortesía completa), la más reciente primero.
+ */
+export function listarCuentasCerradas(desde: string, hasta: string | null = null): Cuenta[] {
   return cuentasDonde(
-    `cu.estado = 'cerrada' AND cu.id IN (SELECT cuenta_id FROM pagos WHERE turno_id = ? AND anulado = 0) ORDER BY cu.cerrada_en DESC, cu.id DESC`,
-    turnoId,
+    `cu.estado = 'cerrada' AND cu.cerrada_en >= ? AND (? IS NULL OR cu.cerrada_en <= ?) ORDER BY cu.cerrada_en DESC, cu.id DESC`,
+    desde,
+    hasta,
+    hasta,
   );
 }
 
@@ -93,14 +135,30 @@ function pagosDeCuentas(cuentaIds: number[]): Map<number, Pago[]> {
   return mapa;
 }
 
-/** Total y pagado de una cuenta, directo de la base (para validar dentro de transacciones). */
-export function saldoDeCuenta(cuentaId: number): { totalCentavos: number; pagadoCentavos: number } {
-  return db()
+export type Saldo = { totalCentavos: number; descuentoCentavos: number; aPagarCentavos: number; pagadoCentavos: number; pendienteCentavos: number };
+
+/** Total, descuentos y pagado de una cuenta, directo de la base (para validar dentro de transacciones). */
+export function saldoDeCuenta(cuentaId: number): Saldo {
+  const conexion = db();
+  const { totalCentavos, pagadoCentavos } = conexion
     .prepare(
       `SELECT (SELECT coalesce(sum(total_centavos), 0) FROM comandas WHERE cuenta_id = ?) AS totalCentavos,
               (SELECT coalesce(sum(monto_centavos), 0) FROM pagos WHERE cuenta_id = ? AND anulado = 0) AS pagadoCentavos`,
     )
     .get(cuentaId, cuentaId) as { totalCentavos: number; pagadoCentavos: number };
+  const filas = filasDescuento([cuentaId]).get(cuentaId) ?? [];
+  let descuentoCentavos = 0;
+  if (filas.length) {
+    const lineas = conexion
+      .prepare(
+        `SELECT l.id, l.nombre_producto AS nombre, l.precio_unitario_centavos AS precioUnitarioCentavos, l.cantidad, l.cancelada
+         FROM comanda_lineas l JOIN comandas c ON c.id = l.comanda_id WHERE c.cuenta_id = ? AND c.estado != 'cancelada'`,
+      )
+      .all(cuentaId) as LineaDescontable[];
+    descuentoCentavos = calcularDescuentos(totalCentavos, filas, lineas).descuentoCentavos;
+  }
+  const aPagarCentavos = totalCentavos - descuentoCentavos;
+  return { totalCentavos, descuentoCentavos, aPagarCentavos, pagadoCentavos, pendienteCentavos: aPagarCentavos - pagadoCentavos };
 }
 
 // ---------- Ticket de la cuenta (lo que se le lleva al cliente) ----------
@@ -133,14 +191,16 @@ export function contenidoCuenta(c: Cuenta): ContenidoCuenta {
     mesero: c.mesero,
     impresaEn: ahora(),
     lineas: [...lineas.values()],
-    totalCentavos: c.totalCentavos,
+    subtotalCentavos: c.totalCentavos,
+    descuentos: c.descuentos.map((d) => ({ texto: d.descripcion, montoCentavos: d.montoCentavos })),
+    totalCentavos: c.aPagarCentavos,
     pagos: c.pagos.map((p) => ({
       metodo: p.metodo,
       montoCentavos: p.montoCentavos,
       propinaCentavos: p.propinaCentavos,
       cambioCentavos: p.recibidoCentavos == null ? 0 : p.recibidoCentavos - p.montoCentavos - p.propinaCentavos,
     })),
-    pendienteCentavos: c.totalCentavos - c.pagadoCentavos,
+    pendienteCentavos: c.pendienteCentavos,
   };
 }
 
@@ -316,7 +376,7 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
 
   if (c.cuentaId != null) {
     const saldo = saldoDeCuenta(c.cuentaId);
-    if (saldo.totalCentavos < saldo.pagadoCentavos) {
+    if (saldo.pendienteCentavos < 0) {
       // La transacción se deshace completa.
       throw new ErrorDeNegocio("Ya se pagó parte de esta cuenta y quedaría pagado de más. Caja tiene que anular un pago primero.", 409);
     }

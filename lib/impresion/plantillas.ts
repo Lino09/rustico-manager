@@ -150,6 +150,10 @@ export type ContenidoCuenta = {
   impresaEn: string;
   /** Ya juntas por platillo y sin lo cancelado. */
   lineas: { cantidad: number; nombre: string; detalle: string | null; importeCentavos: number }[];
+  /** Suma de lo pedido antes de descuentos (sólo si hubo descuentos; tickets viejos no lo traen). */
+  subtotalCentavos?: number;
+  descuentos?: { texto: string; montoCentavos: number }[];
+  /** Lo que hay que pagar (ya con descuentos). */
   totalCentavos: number;
   pagos: { metodo: MetodoPago; montoCentavos: number; propinaCentavos: number; cambioCentavos: number }[];
   pendienteCentavos: number;
@@ -175,7 +179,13 @@ export function plantillaCuenta(c: ContenidoCuenta, posibleDuplicado: boolean): 
     bloques.push({ t: "fila", izq: `${l.cantidad} ${l.nombre}`, der: pesos(l.importeCentavos) });
     if (l.detalle) bloques.push({ t: "texto", texto: `   ${l.detalle}` });
   }
-  bloques.push({ t: "linea" }, { t: "fila", izq: "TOTAL", der: pesos(c.totalCentavos), negrita: true, grande: true });
+  bloques.push({ t: "linea" });
+  const descuentos = (c.descuentos ?? []).filter((d) => d.montoCentavos > 0);
+  if (descuentos.length) {
+    bloques.push({ t: "fila", izq: "Subtotal", der: pesos(c.subtotalCentavos ?? c.totalCentavos) });
+    for (const d of descuentos) bloques.push({ t: "fila", izq: d.texto, der: pesos(-d.montoCentavos) });
+  }
+  bloques.push({ t: "fila", izq: "TOTAL", der: pesos(c.totalCentavos), negrita: true, grande: true });
 
   if (c.pagos.length) {
     bloques.push({ t: "espacio" });
@@ -243,14 +253,37 @@ export function plantillaCorte(c: ContenidoCorte, posibleDuplicado: boolean): Bl
     { t: "fila", izq: "Ventas en efectivo", der: pesos(efectivo?.montoCentavos ?? 0) },
     { t: "fila", izq: "Propinas en efectivo", der: pesos(efectivo?.propinaCentavos ?? 0) },
     { t: "fila", izq: "Propinas pagadas", der: pesos(-c.propinasCentavos) },
-    { t: "fila", izq: "Debe haber", der: pesos(c.efectivoEsperadoCentavos), negrita: true },
   );
+  // Cortes impresos antes de que existieran entradas/salidas y descuentos no traen estos datos.
+  if (c.entradasCentavos) bloques.push({ t: "fila", izq: "Entradas de efectivo", der: pesos(c.entradasCentavos) });
+  if (c.salidasCentavos) bloques.push({ t: "fila", izq: "Salidas de efectivo", der: pesos(-c.salidasCentavos) });
+  bloques.push({ t: "fila", izq: "Debe haber", der: pesos(c.efectivoEsperadoCentavos), negrita: true });
   if (t.efectivoContadoCentavos != null && c.diferenciaCentavos != null) {
     const d = c.diferenciaCentavos;
     bloques.push(
       { t: "fila", izq: "Contado", der: pesos(t.efectivoContadoCentavos), negrita: true },
       { t: "fila", izq: d === 0 ? "Cuadra" : d > 0 ? "SOBRA" : "FALTA", der: pesos(Math.abs(d)), negrita: true, grande: d !== 0 },
     );
+  }
+
+  if (c.movimientos?.length) {
+    bloques.push({ t: "linea" }, { t: "texto", texto: "ENTRADAS Y SALIDAS", negrita: true });
+    for (const m of c.movimientos) {
+      bloques.push({ t: "fila", izq: `${hora(m.creadoEn)} ${m.motivo}`, der: pesos(m.tipo === "salida" ? -m.montoCentavos : m.montoCentavos) });
+      bloques.push({ t: "texto", texto: `   ${m.empleado}` });
+    }
+  }
+
+  if (c.descuentos?.cuentas) {
+    const d = c.descuentos;
+    bloques.push(
+      { t: "linea" },
+      { t: "texto", texto: "DESCUENTOS Y CORTESIAS", negrita: true },
+      { t: "fila", izq: "Descuentos", der: pesos(d.descuentoCentavos) },
+      { t: "fila", izq: "Cortesías", der: pesos(d.cortesiaCentavos) },
+      { t: "fila", izq: `Total (${d.cuentas} cuenta${d.cuentas === 1 ? "" : "s"})`, der: pesos(d.descuentoCentavos + d.cortesiaCentavos), negrita: true },
+    );
+    for (const m of d.porMotivo) bloques.push({ t: "fila", izq: `   ${m.motivo} (${m.veces})`, der: pesos(m.montoCentavos) });
   }
 
   bloques.push(

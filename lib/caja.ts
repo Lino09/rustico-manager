@@ -3,7 +3,9 @@ import { z } from "zod";
 import { db } from "./db";
 import type { Empleado } from "./auth";
 import { ErrorDeNegocio } from "./comandas";
-import { imprimirCuenta, listarCuentasAbiertas, listarCuentasCobradas, NOMBRE_RESTAURANTE, saldoDeCuenta, type Cuenta } from "./cuentas";
+import { imprimirCuenta, listarCuentasAbiertas, listarCuentasCerradas, NOMBRE_RESTAURANTE, saldoDeCuenta, type Cuenta } from "./cuentas";
+import { CamposDescuento, darDescuento, quitarDescuento } from "./descuentos";
+import { anularMovimientoCaja, efectivoEsperado, movimientosDeTurno, registrarMovimientoCaja } from "./efectivo";
 import { publicar } from "./eventos";
 import { despertarColaImpresion } from "./impresion/senal";
 import { respaldar } from "./db/respaldo.mjs";
@@ -42,6 +44,18 @@ export const AccionCajaSchema = z.discriminatedUnion("accion", [
   z.object({ accion: z.literal("cuenta.cerrar"), cuentaId: id }),
   z.object({ accion: z.literal("cuenta.imprimir"), cuentaId: id }),
   z.object({ accion: z.literal("corte.reimprimir"), turnoId: id }),
+  /** Caja y admin dan descuentos sin pedir PIN a nadie (queda su nombre). */
+  z.object({ accion: z.literal("descuento.dar"), ...CamposDescuento }),
+  z.object({ accion: z.literal("descuento.quitar"), descuentoId: id }),
+  /** Sacar dinero del cajón (pago a proveedor, gas…) o meter más (cambio). */
+  z.object({
+    accion: z.literal("efectivo.registrar"),
+    envioId: z.uuid(),
+    tipo: z.enum(["entrada", "salida"]),
+    montoCentavos: centavos.min(1, "El monto debe ser mayor a cero"),
+    motivo: z.string().trim().min(3, "Escribe para qué es").max(200),
+  }),
+  z.object({ accion: z.literal("efectivo.anular"), movimientoId: id }),
 ]);
 export type AccionCaja = z.infer<typeof AccionCajaSchema>;
 /** Lo que manda la pantalla (la propina puede faltar). */
@@ -84,7 +98,6 @@ export function resumenTurno(turnoId: number, conAbiertas = true): ResumenTurno 
     )
     .all(turnoId) as ResumenTurno["porMetodo"];
   const porMetodo = METODOS_PAGO.map((metodo) => filas.find((f) => f.metodo === metodo) ?? { metodo, pagos: 0, montoCentavos: 0, propinaCentavos: 0 });
-  const efectivo = porMetodo.find((m) => m.metodo === "efectivo")!;
 
   const { cuentasCobradas } = conexion
     .prepare(`SELECT count(DISTINCT cuenta_id) AS cuentasCobradas FROM pagos WHERE turno_id = ? AND anulado = 0`)
@@ -103,23 +116,51 @@ export function resumenTurno(turnoId: number, conAbiertas = true): ResumenTurno 
   const abiertasLista = conAbiertas ? listarCuentasAbiertas() : null;
   const ventasCentavos = porMetodo.reduce((s, m) => s + m.montoCentavos, 0);
   const propinasCentavos = porMetodo.reduce((s, m) => s + m.propinaCentavos, 0);
+  const movimientos = movimientosDeTurno(turnoId);
+  const entradasCentavos = movimientos.filter((m) => m.tipo === "entrada").reduce((s, m) => s + m.montoCentavos, 0);
+  const salidasCentavos = movimientos.filter((m) => m.tipo === "salida").reduce((s, m) => s + m.montoCentavos, 0);
   // Las propinas son fondo común y se pagan en efectivo del cajón, también las de tarjeta.
-  const efectivoEsperadoCentavos = turno.fondoCentavos + efectivo.montoCentavos + efectivo.propinaCentavos - propinasCentavos;
+  const efectivoEsperadoCentavos = efectivoEsperado(turnoId);
   return {
     turno,
     porMetodo,
     ventasCentavos,
     propinasCentavos,
     cuentasCobradas,
+    movimientos,
+    entradasCentavos,
+    salidasCentavos,
     efectivoEsperadoCentavos,
     diferenciaCentavos: turno.efectivoContadoCentavos == null ? null : turno.efectivoContadoCentavos - efectivoEsperadoCentavos,
     cancelaciones,
+    descuentos: resumenDescuentos(listarCuentasCerradas(turno.abiertoEn, turno.cerradoEn)),
     anulados,
     abiertas: abiertasLista && {
       cuentas: abiertasLista.length,
-      pendienteCentavos: abiertasLista.reduce((s, c) => s + c.totalCentavos - c.pagadoCentavos, 0),
+      pendienteCentavos: abiertasLista.reduce((s, c) => s + c.pendienteCentavos, 0),
     },
   };
+}
+
+function resumenDescuentos(cerradas: Cuenta[]): ResumenTurno["descuentos"] {
+  const porMotivo = new Map<string, { motivo: string; veces: number; montoCentavos: number }>();
+  let descuentoCentavos = 0;
+  let cortesiaCentavos = 0;
+  let cuentas = 0;
+  for (const cu of cerradas) {
+    const vigentes = cu.descuentos.filter((d) => d.montoCentavos > 0);
+    if (vigentes.length) cuentas++;
+    for (const d of vigentes) {
+      if (d.tipo === "cortesia") cortesiaCentavos += d.montoCentavos;
+      else descuentoCentavos += d.montoCentavos;
+      const clave = d.motivo.toLocaleLowerCase("es-MX");
+      const x = porMotivo.get(clave) ?? { motivo: d.motivo, veces: 0, montoCentavos: 0 };
+      x.veces++;
+      x.montoCentavos += d.montoCentavos;
+      porMotivo.set(clave, x);
+    }
+  }
+  return { cuentas, descuentoCentavos, cortesiaCentavos, porMotivo: [...porMotivo.values()].sort((a, b) => b.montoCentavos - a.montoCentavos) };
 }
 
 // ---------- Estado completo de la pantalla de caja ----------
@@ -128,7 +169,7 @@ export type EstadoCaja = {
   turno: Turno | null;
   resumen: ResumenTurno | null;
   cuentas: Cuenta[];
-  /** Cerradas con pagos de este turno: se pueden revisar, reimprimir o corregir (anular un pago la reabre). */
+  /** Cerradas en este turno: se pueden revisar, reimprimir o corregir (anular un pago la reabre). */
   cobradas: Cuenta[];
   /** El último corte hecho, para consultarlo o reimprimirlo. */
   ultimoCorte: ResumenTurno | null;
@@ -143,7 +184,7 @@ export function estadoCaja(): EstadoCaja {
     turno,
     resumen: turno ? resumenTurno(turno.id) : null,
     cuentas: listarCuentasAbiertas(),
-    cobradas: turno ? listarCuentasCobradas(turno.id) : [],
+    cobradas: turno ? listarCuentasCerradas(turno.abiertoEn) : [],
     ultimoCorte: ultimo ? resumenTurno(ultimo.id, false) : null,
   };
 }
@@ -218,8 +259,7 @@ export function ejecutarAccionCaja(a: AccionCaja, yo: Empleado): Record<string, 
           if (!c) throw new ErrorDeNegocio("Esa cuenta no existe", 404);
           if (c.estado !== "abierta") throw new ErrorDeNegocio("Esa cuenta ya estaba cerrada", 409);
           const s = saldoDeCuenta(a.cuentaId);
-          const falta = s.totalCentavos - s.pagadoCentavos;
-          if (falta > 0) throw new ErrorDeNegocio(`Todavía falta cobrar ${pesos(falta)}`);
+          if (s.pendienteCentavos > 0) throw new ErrorDeNegocio(`Todavía falta cobrar ${pesos(s.pendienteCentavos)}`);
           conexion
             .prepare(`UPDATE cuentas SET estado = ?, cerrada_en = ?, cerrada_por = ? WHERE id = ?`)
             .run(s.totalCentavos === 0 && s.pagadoCentavos === 0 ? "cancelada" : "cerrada", ahora(), yo.id, a.cuentaId);
@@ -231,6 +271,30 @@ export function ejecutarAccionCaja(a: AccionCaja, yo: Empleado): Record<string, 
 
     case "cuenta.imprimir":
       imprimirCuenta(a.cuentaId);
+      return {};
+
+    case "descuento.dar": {
+      darDescuento(a, yo);
+      return {};
+    }
+
+    case "descuento.quitar":
+      quitarDescuento(a.descuentoId, yo);
+      return {};
+
+    case "efectivo.registrar": {
+      conexion
+        .transaction(() =>
+          registrarMovimientoCaja({ envioId: a.envioId, tipo: a.tipo, montoCentavos: a.montoCentavos, motivo: a.motivo, empleadoId: yo.id }),
+        )
+        .immediate();
+      publicar({ tipo: "turno" });
+      return {};
+    }
+
+    case "efectivo.anular":
+      conexion.transaction(() => anularMovimientoCaja(a.movimientoId, yo.id)).immediate();
+      publicar({ tipo: "turno" });
       return {};
   }
 }
@@ -251,7 +315,7 @@ function registrarPago(a: Extract<AccionCaja, { accion: "pago.registrar" }>, yo:
       pagoId: previo.id,
       cuentaId: previo.cuentaId,
       cambioCentavos: previo.recibido == null ? 0 : previo.recibido - previo.monto - previo.propina,
-      pendienteCentavos: s.totalCentavos - s.pagadoCentavos,
+      pendienteCentavos: s.pendienteCentavos,
       cuentaCerrada: previo.estado !== "abierta",
     };
   }
@@ -262,8 +326,7 @@ function registrarPago(a: Extract<AccionCaja, { accion: "pago.registrar" }>, yo:
   if (!cuenta) throw new ErrorDeNegocio("Esa cuenta no existe", 404);
   if (cuenta.estado !== "abierta") throw new ErrorDeNegocio("Esa cuenta ya está cerrada", 409);
 
-  const s = saldoDeCuenta(a.cuentaId);
-  const falta = s.totalCentavos - s.pagadoCentavos;
+  const falta = saldoDeCuenta(a.cuentaId).pendienteCentavos;
   if (falta <= 0) throw new ErrorDeNegocio("No falta nada por cobrar en esta cuenta", 409);
   if (a.montoCentavos > falta) {
     // La cuenta pudo cambiar (cancelación, pago en otra caja) mientras se cobraba.

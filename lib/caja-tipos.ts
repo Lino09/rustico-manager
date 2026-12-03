@@ -21,6 +21,24 @@ export type Pago = {
   creadoEn: string;
 };
 
+/** Efectivo que se sacó o metió al cajón a medio turno. */
+export type MovimientoCaja = {
+  id: number;
+  tipo: "entrada" | "salida";
+  montoCentavos: number;
+  motivo: string;
+  empleado: string;
+  creadoEn: string;
+  /** Viene de una compra de inventario pagada con dinero del cajón. */
+  deCompra: boolean;
+};
+
+/** Motivos que se ofrecen con un toque al sacar o meter dinero. */
+export const MOTIVOS_MOVIMIENTO: Record<MovimientoCaja["tipo"], string[]> = {
+  salida: ["Pago a proveedor", "Gas", "Hielo", "Adelanto de sueldo", "Retiro del dueño"],
+  entrada: ["Más cambio", "Devolución de un adelanto"],
+};
+
 export type Turno = {
   id: number;
   abiertoEn: string;
@@ -40,14 +58,25 @@ export type ResumenTurno = {
   /** Fondo común de todo el turno: se paga del cajón al cerrar, sea cual sea el método. */
   propinasCentavos: number;
   cuentasCobradas: number;
+  /** Entradas y salidas de efectivo del turno (sin las anuladas), en orden. */
+  movimientos: MovimientoCaja[];
+  entradasCentavos: number;
+  salidasCentavos: number;
   /**
    * Lo que debe quedar en el cajón después de pagar las propinas:
-   * fondo + ventas en efectivo + propinas en efectivo − todas las propinas.
+   * fondo + ventas en efectivo + propinas en efectivo − todas las propinas + entradas − salidas.
    */
   efectivoEsperadoCentavos: number;
   /** Contado − esperado (negativo = falta). null mientras no se cuenta. */
   diferenciaCentavos: number | null;
   cancelaciones: { cantidad: number; montoCentavos: number };
+  /** Descuentos y cortesías de las cuentas que se cerraron en el turno. */
+  descuentos: {
+    cuentas: number;
+    descuentoCentavos: number;
+    cortesiaCentavos: number;
+    porMotivo: { motivo: string; veces: number; montoCentavos: number }[];
+  };
   anulados: { cantidad: number; montoCentavos: number };
   /**
    * Cuentas abiertas al momento del resumen. null en un turno ya cerrado consultado

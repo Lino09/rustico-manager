@@ -38,11 +38,17 @@ Después:
 
 En Admin → Inventario:
 
-- **Insumos**: lo que se compra (carne en g, refresco en pieza, aceite en ml). Cada compra suma al stock y actualiza el costo; la merma (lo que se tira) se registra con una nota.
+- **Insumos**: lo que se compra (carne en g, refresco en pieza, aceite en ml). Cada compra suma al stock y actualiza el costo; la merma (lo que se tira) se registra con una nota. Si una compra se pagó con dinero del cajón, se marca así y queda como salida de efectivo del turno de caja.
 - **Recetas**: cuánto de cada insumo lleva un platillo, y también las opciones (p. ej. "con arrachera" agrega 120 g de arrachera). Cada venta descuenta todo de las mismas existencias, así un insumo que comparten varios platillos se va gastando entre todos. Si se cancela antes de que cocina marque listo, se devuelve; después, no (ya se preparó).
 - **Conteo**: se captura lo que hay de verdad; el sistema ajusta el stock y muestra cuánto faltó y cuánto vale.
 
 Platillo sin receta = no descuenta nada (se puede ir armando poco a poco).
+
+## Caja: descuentos y efectivo
+
+- **Descuentos y cortesías**: un porcentaje a la cuenta, un monto fijo o un platillo gratis, siempre con motivo. Caja y admin los dan directo; un mesero, con el PIN de caja o admin. Sólo caja o admin los quitan, y sólo mientras la cuenta siga abierta. Una cortesía sigue descontando inventario. La comida del personal se pide en una mesa (p. ej. una mesa "Personal" dada de alta en Admin → Mesas), se le da 100 % con motivo "Personal" y se cierra sin cobrar.
+- **Sacar o meter dinero** (pestaña Efectivo): pago a proveedor, gas, adelanto, más cambio… con motivo. No deja sacar más de lo que debe haber en el cajón.
+- **Corte**: "Debe haber" ya resta las salidas y suma las entradas; el ticket las lista, junto con los descuentos y cortesías agrupados por motivo.
 
 ## Respaldos
 

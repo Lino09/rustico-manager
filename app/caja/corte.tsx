@@ -50,6 +50,8 @@ export function ResumenVista({ r }: { r: ResumenTurno }) {
         <Fila izq="Ventas en efectivo" der={pesos(efectivo.montoCentavos)} />
         <Fila izq="Propinas en efectivo" der={pesos(efectivo.propinaCentavos)} />
         <Fila izq="Propinas pagadas" der={`−${pesos(r.propinasCentavos)}`} />
+        {r.entradasCentavos > 0 && <Fila izq="Entradas de efectivo" der={pesos(r.entradasCentavos)} />}
+        {r.salidasCentavos > 0 && <Fila izq="Salidas de efectivo" der={`−${pesos(r.salidasCentavos)}`} />}
         <Fila izq="Debe haber" der={pesos(r.efectivoEsperadoCentavos)} fuerte />
         {r.turno.efectivoContadoCentavos != null && d != null && (
           <>
@@ -63,6 +65,25 @@ export function ResumenVista({ r }: { r: ResumenTurno }) {
           </>
         )}
       </Bloque>
+
+      {r.descuentos.cuentas > 0 && (
+        <Bloque titulo="Descuentos y cortesías">
+          <Fila izq="Descuentos" der={pesos(r.descuentos.descuentoCentavos)} />
+          <Fila izq="Cortesías" der={pesos(r.descuentos.cortesiaCentavos)} />
+          <Fila izq={`Total (${r.descuentos.cuentas} cuenta${r.descuentos.cuentas === 1 ? "" : "s"})`} der={pesos(r.descuentos.descuentoCentavos + r.descuentos.cortesiaCentavos)} fuerte />
+          {r.descuentos.porMotivo.map((m) => (
+            <Fila key={m.motivo} izq={`${m.motivo} (${m.veces})`} der={pesos(m.montoCentavos)} clase="text-sm text-stone-600" />
+          ))}
+        </Bloque>
+      )}
+
+      {r.movimientos.length > 0 && (
+        <Bloque titulo="Entradas y salidas">
+          {r.movimientos.map((m) => (
+            <Fila key={m.id} izq={`${m.motivo} · ${m.empleado}`} der={`${m.tipo === "salida" ? "−" : "+"}${pesos(m.montoCentavos)}`} />
+          ))}
+        </Bloque>
+      )}
 
       <Bloque titulo="Otros">
         <Fila izq={`Cancelaciones (${r.cancelaciones.cantidad})`} der={pesos(r.cancelaciones.montoCentavos)} />

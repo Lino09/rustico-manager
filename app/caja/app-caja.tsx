@@ -8,8 +8,10 @@ import { useEventos } from "@/lib/cliente/use-eventos";
 import { Entrada } from "../mesero/entrada";
 import { pesos, type Empleado } from "../mesero/almacen";
 import { aCentavos, Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja } from "../admin/ui";
+import { DialogoDescuento, ListaDescuentos } from "../mesero/descuento";
 import { Cobrar } from "./cobrar";
 import { Corte, ResumenVista } from "./corte";
+import { Efectivo } from "./efectivo";
 
 export const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -42,7 +44,7 @@ export default function AppCaja() {
   const [yo, setYo] = useState<Empleado | null | undefined>(undefined);
   const [noPuede, setNoPuede] = useState(false);
   const [errorCarga, setErrorCarga] = useState(false);
-  const [pestana, setPestana] = useState<"cuentas" | "cobradas" | "corte">("cuentas");
+  const [pestana, setPestana] = useState<"cuentas" | "cobradas" | "efectivo" | "corte">("cuentas");
   const [detalle, setDetalle] = useState<number | null>(null);
   /** Copia de la cuenta al empezar a cobrar: si se paga completa sale de la lista, pero la hoja sigue. */
   const [cobrando, setCobrando] = useState<Cuenta | null>(null);
@@ -189,6 +191,7 @@ export default function AppCaja() {
               [
                 ["cuentas", `Cuentas abiertas (${estado.cuentas.length})`],
                 ["cobradas", `Cobradas (${estado.cobradas.length})`],
+                ["efectivo", "Efectivo"],
                 ["corte", "Corte"],
               ] as const
             ).map(([id, nombre]) => (
@@ -209,7 +212,7 @@ export default function AppCaja() {
             ) : (
               <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {estado.cuentas.map((cu) => {
-                  const falta = cu.totalCentavos - cu.pagadoCentavos;
+                  const falta = cu.pendienteCentavos;
                   return (
                     <li key={cu.id}>
                       <button
@@ -226,9 +229,10 @@ export default function AppCaja() {
                         </span>
                         {cu.pagadoCentavos > 0 && (
                           <span className="mt-1 text-sm font-semibold text-green-700">
-                            Pagado {pesos(cu.pagadoCentavos)} de {pesos(cu.totalCentavos)}
+                            Pagado {pesos(cu.pagadoCentavos)} de {pesos(cu.aPagarCentavos)}
                           </span>
                         )}
+                        {cu.descuentoCentavos > 0 && <span className="mt-1 text-sm font-semibold text-amber-700">Descuento {pesos(cu.descuentoCentavos)}</span>}
                         {falta === 0 && <span className="mt-1 text-sm font-semibold text-amber-700">Nada que cobrar: ciérrala</span>}
                       </button>
                     </li>
@@ -238,6 +242,8 @@ export default function AppCaja() {
             )
           ) : pestana === "cobradas" ? (
             <Cobradas cuentas={estado.cobradas} onAbrir={setDetalle} />
+          ) : pestana === "efectivo" ? (
+            estado.resumen && <Efectivo resumen={estado.resumen} hacer={hacer} avisar={avisar} />
           ) : (
             estado.resumen && <Corte resumen={estado.resumen} hacer={hacer} avisar={avisar} />
           )}
@@ -247,6 +253,7 @@ export default function AppCaja() {
       {cuentaDetalle && !cobrando && (
         <DetalleCuenta
           cuenta={cuentaDetalle}
+          yo={yo}
           hayTurno={!!estado.turno}
           onCerrar={() => setDetalle(null)}
           onCobrar={() => setCobrando(cuentaDetalle)}
@@ -345,7 +352,7 @@ function Cobradas({ cuentas, onAbrir }: { cuentas: Cuenta[]; onAbrir: (id: numbe
     <ul className="mt-4 divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
       {cuentas.map((cu) => {
         const propina = cu.pagos.reduce((s, p) => s + p.propinaCentavos, 0);
-        const metodos = [...new Set(cu.pagos.map((p) => NOMBRE_METODO[p.metodo]))].join(" + ");
+        const metodos = [...new Set(cu.pagos.map((p) => NOMBRE_METODO[p.metodo]))].join(" + ") || "Sin pago (cortesía)";
         return (
           <li key={cu.id}>
             <button onClick={() => onAbrir(cu.id)} aria-label={`Cuenta cobrada ${nombreCuenta(cu)}`} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-stone-50">
@@ -355,6 +362,7 @@ function Cobradas({ cuentas, onAbrir }: { cuentas: Cuenta[]; onAbrir: (id: numbe
                 <span className="block text-sm text-stone-500">
                   {metodos}
                   {propina > 0 && ` · propina ${pesos(propina)}`}
+                  {cu.descuentoCentavos > 0 && ` · descuento ${pesos(cu.descuentoCentavos)}`}
                 </span>
               </span>
               <span className="font-bold tabular-nums">{pesos(cu.pagadoCentavos)}</span>
@@ -370,6 +378,7 @@ function Cobradas({ cuentas, onAbrir }: { cuentas: Cuenta[]; onAbrir: (id: numbe
 
 function DetalleCuenta({
   cuenta: cu,
+  yo,
   hayTurno,
   onCerrar,
   onCobrar,
@@ -377,6 +386,7 @@ function DetalleCuenta({
   hacerYAvisar,
 }: {
   cuenta: Cuenta;
+  yo: Empleado;
   hayTurno: boolean;
   onCerrar: () => void;
   onCobrar: () => void;
@@ -384,9 +394,25 @@ function DetalleCuenta({
   hacerYAvisar: (a: AccionCajaEntrada, exito: string) => Promise<boolean>;
 }) {
   const [anulando, setAnulando] = useState<{ pagoId: number; motivo: string; error?: string } | null>(null);
-  const falta = cu.totalCentavos - cu.pagadoCentavos;
+  const [descontando, setDescontando] = useState(false);
+  const falta = cu.pendienteCentavos;
   const lineas = lineasDeCuenta(cu);
   const cobrada = cu.estado === "cerrada";
+
+  if (descontando) {
+    return (
+      <DialogoDescuento
+        cuenta={cu}
+        yo={yo}
+        enviar={async (cuerpo) => {
+          const r = await hacer(cuerpo as AccionCajaEntrada);
+          return r.ok ? null : { error: r.error };
+        }}
+        onCerrar={() => setDescontando(false)}
+        onHecho={() => setDescontando(false)}
+      />
+    );
+  }
 
   return (
     <Hoja
@@ -439,10 +465,27 @@ function DetalleCuenta({
         ))}
         {lineas.length === 0 && <li className="py-2 text-stone-500">Todo se canceló.</li>}
       </ul>
+      {cu.descuentos.length > 0 && (
+        <>
+          <div className="flex items-baseline justify-between border-t border-stone-200 pt-3">
+            <span>Subtotal</span>
+            <span className="tabular-nums">{pesos(cu.totalCentavos)}</span>
+          </div>
+          <ListaDescuentos
+            descuentos={cu.descuentos}
+            onQuitar={cobrada ? undefined : (d) => void hacerYAvisar({ accion: "descuento.quitar", descuentoId: d.id }, `Se quitó: ${d.descripcion}`)}
+          />
+        </>
+      )}
       <div className="flex items-baseline justify-between border-t border-stone-200 pt-3 text-xl font-bold">
         <span>Total</span>
-        <span className="tabular-nums">{pesos(cu.totalCentavos)}</span>
+        <span className="tabular-nums">{pesos(cu.aPagarCentavos)}</span>
       </div>
+      {!cobrada && falta > 0 && (
+        <button onClick={() => setDescontando(true)} className="w-full rounded-xl py-2 text-sm font-semibold text-stone-700 ring-1 ring-stone-200 active:bg-stone-100">
+          Descuento o cortesía
+        </button>
+      )}
 
       {cu.pagos.length > 0 && (
         <section aria-label="Pagos">

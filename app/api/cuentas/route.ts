@@ -1,8 +1,9 @@
 import { connection } from "next/server";
 import { z } from "zod";
-import { sesionActual } from "@/lib/auth";
+import { ErrorDeAcceso, sesionActual } from "@/lib/auth";
 import { ErrorDeNegocio } from "@/lib/comandas";
 import { imprimirCuenta, listarCuentasAbiertas } from "@/lib/cuentas";
+import { AutorizaSchema, CamposDescuento, darDescuento } from "@/lib/descuentos";
 import { rechazarPeticionAjena } from "@/lib/peticion";
 
 const sinSesion = () => Response.json({ error: "Tu sesión venció; vuelve a entrar con tu PIN", codigo: "sin-sesion" }, { status: 401 });
@@ -15,21 +16,30 @@ export async function GET() {
   return Response.json({ cuentas: listarCuentasAbiertas() });
 }
 
-const ImprimirSchema = z.object({ accion: z.literal("imprimir"), cuentaId: z.number().int().positive() });
+const AccionCuentaSchema = z.discriminatedUnion("accion", [
+  z.object({ accion: z.literal("imprimir"), cuentaId: z.number().int().positive() }),
+  /** Un mesero necesita el PIN de caja o admin (autoriza); ellos lo dan directo. */
+  z.object({ accion: z.literal("descuento.dar"), ...CamposDescuento, autoriza: AutorizaSchema.optional() }),
+]);
 
-/** El mesero pide la cuenta impresa para llevarla a la mesa. */
+/** El mesero pide la cuenta impresa para llevarla a la mesa, o da un descuento con autorización. */
 export async function POST(request: Request) {
   const ajena = rechazarPeticionAjena(request);
   if (ajena) return ajena;
   const yo = await sesionActual();
   if (!yo) return sinSesion();
-  const parsed = ImprimirSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return Response.json({ error: "Datos inválidos" }, { status: 400 });
+  const parsed = AccionCuentaSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return Response.json({ error: parsed.error.issues[0]?.message ?? "Datos inválidos", detalle: z.flattenError(parsed.error) }, { status: 400 });
+  }
   try {
-    imprimirCuenta(parsed.data.cuentaId);
+    if (parsed.data.accion === "imprimir") imprimirCuenta(parsed.data.cuentaId);
+    else darDescuento(parsed.data, yo);
     return Response.json({ ok: true });
   } catch (e) {
     if (e instanceof ErrorDeNegocio) return Response.json({ error: e.message, ...e.detalle }, { status: e.status });
+    // PIN de quien autoriza incorrecto o bloqueado: la sesión de quien pide sigue bien.
+    if (e instanceof ErrorDeAcceso) return Response.json({ error: e.message, autorizacion: true }, { status: e.status === 429 ? 429 : 403 });
     console.error("[cuentas] error", e);
     return Response.json({ error: "Error interno" }, { status: 500 });
   }

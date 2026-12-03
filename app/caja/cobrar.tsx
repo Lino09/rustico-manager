@@ -31,10 +31,10 @@ export function Cobrar({
   onCerrar: () => void;
 }) {
   const cu = actual ?? inicial;
-  const falta = actual ? actual.totalCentavos - actual.pagadoCentavos : 0;
+  const falta = actual ? actual.pendienteCentavos : 0;
 
   const [metodo, setMetodo] = useState<MetodoPago>("efectivo");
-  const [montoTxt, setMontoTxt] = useState(() => aTextoPesos(inicial.totalCentavos - inicial.pagadoCentavos));
+  const [montoTxt, setMontoTxt] = useState(() => aTextoPesos(inicial.pendienteCentavos));
   const [pct, setPct] = useState<number | "otra">(0);
   const [propinaTxt, setPropinaTxt] = useState("");
   const [recibidoTxt, setRecibidoTxt] = useState("");
@@ -151,6 +151,11 @@ export function Cobrar({
         <span>Falta por pagar</span>
         <span className="text-2xl font-bold tabular-nums">{pesos(falta)}</span>
       </p>
+      {cu.descuentoCentavos > 0 && (
+        <p className="-mt-2 text-sm text-amber-800">
+          Ya con {pesos(cu.descuentoCentavos)} de descuento ({cu.descuentos.map((d) => d.descripcion).join(", ")}).
+        </p>
+      )}
 
       <fieldset>
         <legend className="mb-1 text-sm font-semibold text-stone-700">Método</legend>

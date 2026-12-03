@@ -198,6 +198,7 @@ function HojaInsumo({ insumo, hacer, onCerrar }: { insumo: Insumo | null; hacer:
   const [cantidad, setCantidad] = useState("");
   const [costoTotal, setCostoTotal] = useState("");
   const [nota, setNota] = useState("");
+  const [deCaja, setDeCaja] = useState(false);
   const [movimientos, setMovimientos] = useState<Movimiento[] | null>(null);
 
   const cargarMovimientos = useCallback(() => {
@@ -231,7 +232,13 @@ function HojaInsumo({ insumo, hacer, onCerrar }: { insumo: Insumo | null; hacer:
   const cantidadNum = leerNumero(cantidad);
   const costoTotalNum = costoTotal.trim() === "" ? null : leerNumero(costoTotal);
   const movimientoValido =
-    cantidadNum != null && cantidadNum > 0 && (modo === "merma" ? nota.trim().length >= 3 : costoTotal.trim() === "" || (costoTotalNum != null && costoTotalNum >= 0));
+    cantidadNum != null &&
+    cantidadNum > 0 &&
+    (modo === "merma"
+      ? nota.trim().length >= 3
+      : deCaja
+        ? costoTotalNum != null && costoTotalNum > 0
+        : costoTotal.trim() === "" || (costoTotalNum != null && costoTotalNum >= 0));
   const registrar = async () => {
     if (!insumo || !movimientoValido) return;
     const base = cantidadNum! * g.factor;
@@ -243,12 +250,14 @@ function HojaInsumo({ insumo, hacer, onCerrar }: { insumo: Insumo | null; hacer:
             cantidad: base,
             ...(costoTotalNum != null ? { costoTotalCentavos: Math.round(costoTotalNum * 100) } : {}),
             nota: nota.trim() || undefined,
+            ...(deCaja ? { pagadoDeCaja: true } : {}),
           })
         : await hacer({ accion: "merma", insumoId: insumo.id, cantidad: base, nota });
     if (ok) {
       setCantidad("");
       setCostoTotal("");
       setNota("");
+      setDeCaja(false);
       setModo("datos");
     }
   };
@@ -286,6 +295,14 @@ function HojaInsumo({ insumo, hacer, onCerrar }: { insumo: Insumo | null; hacer:
             <Campo etiqueta="Nota (opcional)">
               <input value={nota} maxLength={200} onChange={(e) => setNota(e.target.value)} placeholder="Proveedor, factura…" className={claseInput} />
             </Campo>
+            <label className="flex items-start gap-3 rounded-xl bg-stone-50 p-3 ring-1 ring-stone-200">
+              <input type="checkbox" checked={deCaja} onChange={(e) => setDeCaja(e.target.checked)} className="mt-1 h-5 w-5 shrink-0" />
+              <span>
+                <span className="block font-semibold">Se pagó con dinero del cajón</span>
+                <span className="block text-sm text-stone-600">Queda como salida de efectivo en el turno de caja abierto y el corte la descuenta.</span>
+              </span>
+            </label>
+            {deCaja && (costoTotalNum == null || costoTotalNum <= 0) && <p className="text-sm text-amber-800">Escribe cuánto se pagó.</p>}
           </>
         ) : (
           <Campo etiqueta="¿Qué pasó?">

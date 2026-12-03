@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Comanda, LineaComanda } from "@/lib/comandas";
 import type { Cuenta } from "@/lib/cuentas";
 import { nuevoUuid, pesos, type Empleado, type Mesa } from "./almacen";
+import { Autoriza, autorizacionLista, SUPERVISORES, type Autorizacion } from "./autoriza";
+import { DialogoDescuento, ListaDescuentos } from "./descuento";
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
-const SUPERVISORES: Empleado["rol"][] = ["caja", "admin"];
 
 /** POST a /api/comandas/acciones. Devuelve null si salió bien, o el error. */
 async function accionComanda(cuerpo: Record<string, unknown>): Promise<{ error: string; status: number; autorizacion?: boolean } | null> {
@@ -22,6 +23,23 @@ async function accionComanda(cuerpo: Record<string, unknown>): Promise<{ error: 
     return { error: j.error ?? `Error ${r.status}`, status: r.status, autorizacion: j.autorizacion };
   } catch {
     return { error: "Sin conexión con el servidor; no se hizo", status: 0 };
+  }
+}
+
+/** El mesero da descuentos por /api/cuentas (con el PIN de quien autoriza). */
+async function enviarDescuento(cuerpo: Record<string, unknown>): Promise<{ error: string; autorizacion?: boolean } | null> {
+  try {
+    const r = await fetch("/api/cuentas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cuerpo),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (r.ok) return null;
+    const j = await r.json().catch(() => ({}));
+    return { error: j.error ?? `Error ${r.status}`, autorizacion: j.autorizacion };
+  } catch {
+    return { error: "Sin conexión con el servidor; no se hizo" };
   }
 }
 
@@ -58,6 +76,7 @@ export function VistaMesa({
 }) {
   const [aparte, setAparte] = useState<string | null>(null);
   const [cancelando, setCancelando] = useState<{ comanda: Comanda; linea: LineaComanda | null } | null>(null);
+  const [descontando, setDescontando] = useState<Cuenta | null>(null);
   const [mensaje, setMensaje] = useState<{ texto: string; error: boolean } | null>(null);
   const [ocupado, setOcupado] = useState<number | null>(null);
 
@@ -84,7 +103,7 @@ export function VistaMesa({
       error = "Sin conexión con el servidor; no se imprimió";
     }
     setOcupado(null);
-    setMensaje(error ? { texto: error, error: true } : { texto: `Imprimiendo la cuenta${cu.nombre ? ` de ${cu.nombre}` : ""} (${pesos(cu.totalCentavos - cu.pagadoCentavos)})`, error: false });
+    setMensaje(error ? { texto: error, error: true } : { texto: `Imprimiendo la cuenta${cu.nombre ? ` de ${cu.nombre}` : ""} (${pesos(cu.pendienteCentavos)})`, error: false });
   };
 
   return (
@@ -121,11 +140,16 @@ export function VistaMesa({
           <section key={cu.id} aria-label={`Cuenta ${cu.nombre ?? mesa.nombre}`} className="rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
             <div className="flex items-baseline justify-between gap-2 border-b border-stone-100 px-4 py-3">
               <h2 className="text-lg font-bold">{cu.nombre ? `Cuenta de ${cu.nombre}` : cuentas.length > 1 ? "Cuenta de la mesa" : "Cuenta"}</h2>
-              <span className="text-lg font-bold">{pesos(cu.totalCentavos)}</span>
+              <span className="text-lg font-bold">{pesos(cu.aPagarCentavos)}</span>
             </div>
+            {cu.descuentos.length > 0 && (
+              <div className="border-b border-stone-100 px-4 py-2">
+                <ListaDescuentos descuentos={cu.descuentos} />
+              </div>
+            )}
             {cu.pagadoCentavos > 0 && (
               <p className="border-b border-stone-100 bg-green-50 px-4 py-2 text-sm font-semibold text-green-800">
-                Ya pagaron {pesos(cu.pagadoCentavos)} · falta {pesos(cu.totalCentavos - cu.pagadoCentavos)}
+                Ya pagaron {pesos(cu.pagadoCentavos)} · falta {pesos(cu.pendienteCentavos)}
               </p>
             )}
             <ol className="divide-y divide-stone-100">
@@ -192,6 +216,14 @@ export function VistaMesa({
               >
                 🧾 Imprimir cuenta{cu.nombre ? ` de ${cu.nombre}` : ""}
               </button>
+              {cu.pendienteCentavos > 0 && (
+                <button
+                  onClick={() => setDescontando(cu)}
+                  className="mt-2 w-full rounded-xl px-3 py-2 text-sm font-semibold text-stone-700 ring-1 ring-stone-200 active:bg-stone-100"
+                >
+                  Descuento o cortesía{cu.nombre ? ` a ${cu.nombre}` : ""}
+                </button>
+              )}
             </div>
             <button
               onClick={() => onAgregar(cu)}
@@ -238,6 +270,21 @@ export function VistaMesa({
         )}
       </div>
 
+      {descontando && (
+        <DialogoDescuento
+          // La cuenta como está ahora (pudo cambiar mientras el diálogo estaba abierto).
+          cuenta={cuentas.find((c) => c.id === descontando.id) ?? descontando}
+          yo={yo}
+          enviar={enviarDescuento}
+          onCerrar={() => setDescontando(null)}
+          onHecho={(texto) => {
+            setDescontando(null);
+            setMensaje({ texto, error: false });
+            onCambio();
+          }}
+        />
+      )}
+
       {cancelando && (
         <DialogoCancelar
           comanda={cancelando.comanda}
@@ -277,25 +324,11 @@ export function DialogoCancelar({
   const [cantidad, setCantidad] = useState(1);
   const [motivo, setMotivo] = useState("");
   const necesitaPermiso = !SUPERVISORES.includes(yo.rol);
-  const [supervisores, setSupervisores] = useState<Empleado[] | null>(null);
-  const [supervisor, setSupervisor] = useState<number | null>(null);
-  const [pin, setPin] = useState("");
+  const [autoriza, setAutoriza] = useState<Autorizacion>({ empleadoId: null, pin: "" });
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
-  useEffect(() => {
-    if (!necesitaPermiso) return;
-    fetch("/api/empleados", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((j: { empleados: Empleado[] }) => {
-        const s = j.empleados.filter((e) => SUPERVISORES.includes(e.rol));
-        setSupervisores(s);
-        if (s.length === 1) setSupervisor(s[0].id);
-      })
-      .catch(() => setSupervisores([]));
-  }, [necesitaPermiso]);
-
-  const valido = motivo.trim().length >= 3 && (!necesitaPermiso || (supervisor != null && /^\d{4,6}$/.test(pin)));
+  const valido = motivo.trim().length >= 3 && (!necesitaPermiso || autorizacionLista(autoriza));
   const que = linea ? `${linea.cantidad > 1 ? `${cantidad} de ` : ""}${linea.nombre}` : `toda la ronda ${comanda.ronda}`;
 
   async function confirmar() {
@@ -308,12 +341,12 @@ export function DialogoCancelar({
       comandaId: comanda.id,
       ...(linea ? { lineaId: linea.id, cantidad } : {}),
       motivo: motivo.trim(),
-      ...(necesitaPermiso ? { autoriza: { empleadoId: supervisor, pin } } : {}),
+      ...(necesitaPermiso ? { autoriza } : {}),
     });
     setEnviando(false);
     if (!e) return onHecho(`Cancelado: ${que}. Se avisó a cocina.`);
     setError(e.error);
-    if (e.autorizacion) setPin("");
+    if (e.autorizacion) setAutoriza({ ...autoriza, pin: "" });
   }
 
   return (
@@ -372,41 +405,7 @@ export function DialogoCancelar({
           />
         </div>
 
-        {necesitaPermiso && (
-          <div className="rounded-2xl bg-amber-50 p-3 ring-1 ring-amber-200">
-            <p className="mb-2 text-sm font-semibold text-amber-900">Autoriza caja o un administrador con su PIN:</p>
-            {supervisores === null ? (
-              <p className="text-sm text-stone-500">Cargando…</p>
-            ) : supervisores.length === 0 ? (
-              <p className="text-sm text-red-700">No hay nadie de caja o administrador dado de alta.</p>
-            ) : (
-              <>
-                <div className="mb-2 flex flex-wrap gap-2">
-                  {supervisores.map((s) => (
-                    <button
-                      key={s.id}
-                      onClick={() => setSupervisor(s.id)}
-                      aria-pressed={supervisor === s.id}
-                      className={`rounded-xl px-4 py-2 font-semibold ring-1 ${supervisor === s.id ? "bg-stone-900 text-white ring-stone-900" : "bg-white ring-stone-300"}`}
-                    >
-                      {s.nombre}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="PIN"
-                  aria-label="PIN de quien autoriza"
-                  className="w-full rounded-xl border border-stone-300 bg-white px-3 py-3 text-center text-xl tracking-[0.5em] focus:border-orange-500 focus:outline-none"
-                />
-              </>
-            )}
-          </div>
-        )}
+        {necesitaPermiso && <Autoriza valor={autoriza} onCambio={setAutoriza} texto="Autoriza caja o un administrador con su PIN:" />}
 
         {error && (
           <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-800">

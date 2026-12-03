@@ -571,7 +571,7 @@ export default function AppMesero() {
           <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {catalogo.mesas.map((m) => {
               const abiertas = cuentasDe(m.id);
-              const total = abiertas.reduce((s, c) => s + c.totalCentavos, 0);
+              const total = abiertas.reduce((s, c) => s + c.aPagarCentavos, 0);
               return (
                 <li key={m.id}>
                   <button

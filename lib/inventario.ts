@@ -4,6 +4,8 @@ import { z } from "zod";
 import { db } from "./db";
 import type { Empleado } from "./auth";
 import { ErrorDeNegocio } from "./errores";
+import { publicar } from "./eventos";
+import { registrarMovimientoCaja } from "./efectivo";
 
 // Inventario de insumos. Cada platillo (y cada opción que cambia lo que se cocina) tiene
 // una receta; al enviar una comanda se descuenta lo que gasta, y si se cancela antes de
@@ -95,12 +97,13 @@ type Registro = {
 };
 
 /** Mueve existencias y deja el registro con el saldo. `fijarEn`: el conteo deja el stock exacto. Va dentro de una transacción. */
-function mover(r: Registro, fijarEn?: number) {
+/** Devuelve el id del movimiento. */
+function mover(r: Registro, fijarEn?: number): number {
   const c = db();
   const { stock } = c.prepare(`SELECT stock FROM insumos WHERE id = ?`).get(r.insumoId) as { stock: number };
   const saldo = fijarEn ?? redondear(stock + r.cantidad);
   c.prepare(`UPDATE insumos SET stock = ? WHERE id = ?`).run(saldo, r.insumoId);
-  c.prepare(
+  const { lastInsertRowid } = c.prepare(
     `INSERT INTO movimientos_inventario
        (insumo_id, tipo, cantidad, saldo, comanda_id, linea_id, cancelacion_id, costo_centavos, lote, nota, empleado_id, contado)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -118,6 +121,7 @@ function mover(r: Registro, fijarEn?: number) {
     r.empleadoId ?? null,
     r.contado ?? null,
   );
+  return Number(lastInsertRowid);
 }
 
 /** Receta por dueño (producto u opción), sólo insumos activos. */
@@ -319,7 +323,15 @@ export const AccionInventarioSchema = z.discriminatedUnion("accion", [
       .max(40),
   }),
   /** Entrada de mercancía. Con costo, actualiza el costo unitario (último precio de compra). */
-  z.object({ accion: z.literal("compra"), insumoId: id, cantidad: cantidadPositiva, costoTotalCentavos: z.number().int().min(0).max(100_000_000).optional(), nota }),
+  z.object({
+    accion: z.literal("compra"),
+    insumoId: id,
+    cantidad: cantidadPositiva,
+    costoTotalCentavos: z.number().int().min(0).max(100_000_000).optional(),
+    nota,
+    /** Se pagó con dinero del cajón: queda como salida de efectivo del turno abierto. */
+    pagadoDeCaja: z.boolean().optional(),
+  }),
   /** Lo que se tira, se quema, se cae… */
   z.object({ accion: z.literal("merma"), insumoId: id, cantidad: cantidadPositiva, nota: z.string().trim().min(3, "Escribe qué pasó").max(200) }),
   /** Conteo físico: el stock queda en lo contado y se registra la diferencia. */
@@ -349,15 +361,18 @@ function exigirInsumo(insumoId: number): { unidad: Unidad; activo: number } {
 
 export function ejecutarAccionInventario(a: AccionInventario, yo: Empleado) {
   const c = db();
+  let tocoCaja: boolean | void;
   try {
-    c.transaction(() => aplicar(a, yo)).immediate();
+    tocoCaja = c.transaction(() => aplicar(a, yo)).immediate();
   } catch (e) {
     if ((e as { code?: string }).code === "SQLITE_CONSTRAINT_UNIQUE") throw new ErrorDeNegocio("Ya hay un insumo con ese nombre", 409);
     throw e;
   }
+  if (tocoCaja) publicar({ tipo: "turno" }); // la pantalla de caja recalcula lo que debe haber
 }
 
-function aplicar(a: AccionInventario, yo: Empleado) {
+/** Devuelve true si registró una salida de efectivo en caja. */
+function aplicar(a: AccionInventario, yo: Empleado): boolean | void {
   const c = db();
   switch (a.accion) {
     case "insumo.guardar":
@@ -404,13 +419,34 @@ function aplicar(a: AccionInventario, yo: Empleado) {
       return;
     }
 
-    case "compra":
+    case "compra": {
       exigirInsumo(a.insumoId);
-      mover({ insumoId: a.insumoId, tipo: "compra", cantidad: a.cantidad, costoCentavos: a.costoTotalCentavos ?? null, nota: a.nota || null, empleadoId: yo.id });
+      const movimientoId = mover({
+        insumoId: a.insumoId,
+        tipo: "compra",
+        cantidad: a.cantidad,
+        costoCentavos: a.costoTotalCentavos ?? null,
+        nota: a.nota || null,
+        empleadoId: yo.id,
+      });
       if (a.costoTotalCentavos != null) {
         c.prepare(`UPDATE insumos SET costo_unitario_centavos = ? WHERE id = ?`).run(a.costoTotalCentavos / a.cantidad, a.insumoId);
       }
+      if (a.pagadoDeCaja) {
+        if (!a.costoTotalCentavos) throw new ErrorDeNegocio("Para pagarla del cajón escribe cuánto costó");
+        const { nombre } = c.prepare(`SELECT nombre FROM insumos WHERE id = ?`).get(a.insumoId) as { nombre: string };
+        registrarMovimientoCaja({
+          envioId: crypto.randomUUID(),
+          tipo: "salida",
+          montoCentavos: a.costoTotalCentavos,
+          motivo: `Compra: ${nombre}${a.nota ? ` (${a.nota})` : ""}`.slice(0, 200),
+          empleadoId: yo.id,
+          movimientoInventarioId: movimientoId,
+        });
+        return true;
+      }
       return;
+    }
 
     case "merma":
       exigirInsumo(a.insumoId);
