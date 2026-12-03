@@ -259,9 +259,14 @@ export function ejecutarAccionComanda(a: AccionComanda, yo: Empleado): Comanda {
 
   if (a.accion === "lista") {
     exigirComanda(a.comandaId);
-    conexion
-      .prepare(`UPDATE comandas SET lista_en = ? WHERE id = ?`)
-      .run(a.lista ? ahora() : null, a.comandaId);
+    const en = a.lista ? ahora() : null;
+    conexion.prepare(`UPDATE comandas SET lista_en = ? WHERE id = ?`).run(en, a.comandaId);
+    // Lo que se pasó a otra cuenta salió de esta misma preparación: queda igual.
+    const pasadas = conexion.prepare(`SELECT id FROM comandas WHERE origen_comanda_id = ?`).all(a.comandaId) as { id: number }[];
+    for (const p of pasadas) {
+      conexion.prepare(`UPDATE comandas SET lista_en = ? WHERE id = ?`).run(en, p.id);
+      publicar({ tipo: "comanda.actualizada", comanda: exigirComanda(p.id), silenciosa: true });
+    }
   }
 
   if (a.accion === "reimprimir") {
@@ -285,7 +290,8 @@ export function ejecutarAccionComanda(a: AccionComanda, yo: Empleado): Comanda {
   }
 
   const comanda = exigirComanda(a.comandaId);
-  publicar({ tipo: "comanda.actualizada", comanda });
+  // Sólo "lista" es noticia para el mesero; cancelar o reimprimir una ya lista no.
+  publicar({ tipo: "comanda.actualizada", comanda, silenciosa: a.accion !== "lista" });
   if (a.accion !== "lista") despertarColaImpresion();
   return comanda;
 }
@@ -303,7 +309,7 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
   }
 
   // Qué se cancela: una línea (todas o algunas piezas) o todo lo que queda.
-  let afectadas: { lineaId: number; nombre: string; opciones: string[]; cantidad: number; precio: number; deTotal: number }[];
+  let afectadas: { lineaId: number; nombre: string; opciones: string[]; cantidad: number; precio: number }[];
   if (a.lineaId != null) {
     const l = c.lineas.find((x) => x.id === a.lineaId);
     if (!l) throw new ErrorDeNegocio("Ese platillo no es de esta comanda", 404);
@@ -318,7 +324,6 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
         opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`),
         cantidad,
         precio: l.precioUnitarioCentavos,
-        deTotal: l.cantidad,
       },
     ];
   } else {
@@ -330,7 +335,6 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
         opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`),
         cantidad: l.cantidad - l.cancelada,
         precio: l.precioUnitarioCentavos,
-        deTotal: l.cantidad,
       }));
   }
 
@@ -357,7 +361,7 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
     devolverCancelacion(
       Number(cancelacionId),
       c.id,
-      afectadas.map((x) => ({ lineaId: x.lineaId, piezas: x.cantidad, deTotal: x.deTotal })),
+      afectadas.map((x) => ({ lineaId: x.lineaId, piezas: x.cantidad })),
       yo.id,
     );
   }

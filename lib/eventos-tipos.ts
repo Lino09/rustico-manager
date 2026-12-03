@@ -10,8 +10,11 @@ export type EstadoImpresora = { ok: boolean; error: string | null };
 export type Cambio =
   | { tipo: "impresora"; impresora: EstadoImpresora }
   | { tipo: "comanda.creada"; comanda: Comanda }
-  /** Cambió una comanda ya enviada: lista en cocina, cancelación, reimpresión. */
-  | { tipo: "comanda.actualizada"; comanda: Comanda }
+  /**
+   * Cambió una comanda ya enviada: lista en cocina, cancelación, reimpresión, se pasó a otra
+   * cuenta. `silenciosa`: no es que cocina la haya terminado (no avisar "lista para servir").
+   */
+  | { tipo: "comanda.actualizada"; comanda: Comanda; silenciosa?: boolean }
   | { tipo: "impresion"; trabajoId: number; comandaId: number | null; impresion: Impresion }
   /** El admin cambió el menú o las mesas: los teléfonos recargan su catálogo. */
   | { tipo: "catalogo" }

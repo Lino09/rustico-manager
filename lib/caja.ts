@@ -5,6 +5,7 @@ import type { Empleado } from "./auth";
 import { ErrorDeNegocio } from "./comandas";
 import { imprimirCuenta, listarCuentasAbiertas, listarCuentasCerradas, NOMBRE_RESTAURANTE, saldoDeCuenta, type Cuenta } from "./cuentas";
 import { CamposDescuento, darDescuento, quitarDescuento } from "./descuentos";
+import { AccionesTraspaso, ejecutarTraspaso } from "./traspasos";
 import { anularMovimientoCaja, efectivoEsperado, movimientosDeTurno, registrarMovimientoCaja } from "./efectivo";
 import { publicar } from "./eventos";
 import { despertarColaImpresion } from "./impresion/senal";
@@ -56,6 +57,8 @@ export const AccionCajaSchema = z.discriminatedUnion("accion", [
     motivo: z.string().trim().min(3, "Escribe para qué es").max(200),
   }),
   z.object({ accion: z.literal("efectivo.anular"), movimientoId: id }),
+  /** Pasar platillos, cambiar de mesa, juntar cuentas (lo mismo que puede el mesero). */
+  ...AccionesTraspaso,
 ]);
 export type AccionCaja = z.infer<typeof AccionCajaSchema>;
 /** Lo que manda la pantalla (la propina puede faltar). */
@@ -296,6 +299,11 @@ export function ejecutarAccionCaja(a: AccionCaja, yo: Empleado): Record<string, 
       conexion.transaction(() => anularMovimientoCaja(a.movimientoId, yo.id)).immediate();
       publicar({ tipo: "turno" });
       return {};
+
+    case "traspaso.platillos":
+    case "traspaso.mesa":
+    case "traspaso.juntar":
+      return ejecutarTraspaso(a, yo);
   }
 }
 

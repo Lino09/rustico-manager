@@ -9,6 +9,7 @@ import { Entrada } from "../mesero/entrada";
 import { pesos, type Empleado } from "../mesero/almacen";
 import { aCentavos, Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja } from "../admin/ui";
 import { DialogoDescuento, ListaDescuentos } from "../mesero/descuento";
+import { BotonesTraspaso, DialogoJuntar, DialogoMesa, DialogoPasar, type EnviarTraspaso } from "../mesero/traspaso";
 import { Cobrar } from "./cobrar";
 import { Corte, ResumenVista } from "./corte";
 import { Efectivo } from "./efectivo";
@@ -253,6 +254,8 @@ export default function AppCaja() {
       {cuentaDetalle && !cobrando && (
         <DetalleCuenta
           cuenta={cuentaDetalle}
+          todas={estado.cuentas}
+          avisar={avisar}
           yo={yo}
           hayTurno={!!estado.turno}
           onCerrar={() => setDetalle(null)}
@@ -378,6 +381,8 @@ function Cobradas({ cuentas, onAbrir }: { cuentas: Cuenta[]; onAbrir: (id: numbe
 
 function DetalleCuenta({
   cuenta: cu,
+  todas,
+  avisar,
   yo,
   hayTurno,
   onCerrar,
@@ -386,6 +391,9 @@ function DetalleCuenta({
   hacerYAvisar,
 }: {
   cuenta: Cuenta;
+  /** Cuentas abiertas: a dónde pasar platillos o cuál juntar. */
+  todas: Cuenta[];
+  avisar: (texto: string, error?: boolean) => void;
   yo: Empleado;
   hayTurno: boolean;
   onCerrar: () => void;
@@ -395,9 +403,25 @@ function DetalleCuenta({
 }) {
   const [anulando, setAnulando] = useState<{ pagoId: number; motivo: string; error?: string } | null>(null);
   const [descontando, setDescontando] = useState(false);
+  const [moviendo, setMoviendo] = useState<"pasar" | "mesa" | "juntar" | null>(null);
+  const enviarTraspaso: EnviarTraspaso = async (cuerpo) => {
+    const r = await hacer(cuerpo as AccionCajaEntrada);
+    return r.ok ? null : { error: r.error };
+  };
   const falta = cu.pendienteCentavos;
   const lineas = lineasDeCuenta(cu);
   const cobrada = cu.estado === "cerrada";
+
+  if (moviendo) {
+    const props = { cuenta: cu, todas, enviar: enviarTraspaso, onCerrar: () => setMoviendo(null), onHecho: (texto: string) => {
+        setMoviendo(null);
+        avisar(texto);
+      },
+    };
+    if (moviendo === "pasar") return <DialogoPasar {...props} />;
+    if (moviendo === "mesa") return <DialogoMesa {...props} />;
+    return <DialogoJuntar {...props} />;
+  }
 
   if (descontando) {
     return (
@@ -486,6 +510,7 @@ function DetalleCuenta({
           Descuento o cortesía
         </button>
       )}
+      {!cobrada && <BotonesTraspaso onPasar={() => setMoviendo("pasar")} onMesa={() => setMoviendo("mesa")} onJuntar={() => setMoviendo("juntar")} />}
 
       {cu.pagos.length > 0 && (
         <section aria-label="Pagos">

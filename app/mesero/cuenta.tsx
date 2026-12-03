@@ -6,6 +6,7 @@ import type { Cuenta } from "@/lib/cuentas";
 import { nuevoUuid, pesos, type Empleado, type Mesa } from "./almacen";
 import { Autoriza, autorizacionLista, SUPERVISORES, type Autorizacion } from "./autoriza";
 import { DialogoDescuento, ListaDescuentos } from "./descuento";
+import { BotonesTraspaso, DialogoJuntar, DialogoMesa, DialogoPasar } from "./traspaso";
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -26,8 +27,8 @@ async function accionComanda(cuerpo: Record<string, unknown>): Promise<{ error: 
   }
 }
 
-/** El mesero da descuentos por /api/cuentas (con el PIN de quien autoriza). */
-async function enviarDescuento(cuerpo: Record<string, unknown>): Promise<{ error: string; autorizacion?: boolean } | null> {
+/** Acciones sobre una cuenta por /api/cuentas: descuentos (con el PIN de quien autoriza), pasar platillos… */
+async function enviarACuentas(cuerpo: Record<string, unknown>): Promise<{ error: string; autorizacion?: boolean } | null> {
   try {
     const r = await fetch("/api/cuentas", {
       method: "POST",
@@ -53,6 +54,8 @@ function EstadoRonda({ c }: { c: Comanda }) {
 export function VistaMesa({
   mesa,
   cuentas,
+  todas,
+  mesas,
   yo,
   onAgregar,
   onCuentaAparte,
@@ -63,6 +66,9 @@ export function VistaMesa({
 }: {
   mesa: Mesa;
   cuentas: Cuenta[];
+  /** Todas las cuentas abiertas del restaurante (para pasar platillos o juntar). */
+  todas: Cuenta[];
+  mesas: Mesa[];
   yo: Empleado;
   /** null = mesa libre: cuenta nueva. */
   onAgregar: (cuenta: Cuenta | null) => void;
@@ -77,6 +83,13 @@ export function VistaMesa({
   const [aparte, setAparte] = useState<string | null>(null);
   const [cancelando, setCancelando] = useState<{ comanda: Comanda; linea: LineaComanda | null } | null>(null);
   const [descontando, setDescontando] = useState<Cuenta | null>(null);
+  const [moviendo, setMoviendo] = useState<{ que: "pasar" | "mesa" | "juntar"; cuentaId: number } | null>(null);
+  const cuentaMovida = moviendo ? todas.find((c) => c.id === moviendo.cuentaId) : undefined;
+  const alMover = (texto: string) => {
+    setMoviendo(null);
+    setMensaje({ texto, error: false });
+    onCambio();
+  };
   const [mensaje, setMensaje] = useState<{ texto: string; error: boolean } | null>(null);
   const [ocupado, setOcupado] = useState<number | null>(null);
 
@@ -161,6 +174,7 @@ export function VistaMesa({
                       {hora(c.creadaEn)} · {c.mesero ?? "—"} · #{c.id}
                     </span>
                     <EstadoRonda c={c} />
+                    {c.origenComandaId != null && <span className="text-xs text-stone-500">pasada de la comanda #{c.origenComandaId}</span>}
                   </div>
                   <ul className="mt-2 space-y-1">
                     {c.lineas.map((l) => {
@@ -224,6 +238,11 @@ export function VistaMesa({
                   Descuento o cortesía{cu.nombre ? ` a ${cu.nombre}` : ""}
                 </button>
               )}
+              <BotonesTraspaso
+                onPasar={() => setMoviendo({ que: "pasar", cuentaId: cu.id })}
+                onMesa={() => setMoviendo({ que: "mesa", cuentaId: cu.id })}
+                onJuntar={() => setMoviendo({ que: "juntar", cuentaId: cu.id })}
+              />
             </div>
             <button
               onClick={() => onAgregar(cu)}
@@ -270,12 +289,22 @@ export function VistaMesa({
         )}
       </div>
 
+      {moviendo && cuentaMovida && moviendo.que === "pasar" && (
+        <DialogoPasar cuenta={cuentaMovida} todas={todas} enviar={enviarACuentas} onCerrar={() => setMoviendo(null)} onHecho={alMover} />
+      )}
+      {moviendo && cuentaMovida && moviendo.que === "mesa" && (
+        <DialogoMesa cuenta={cuentaMovida} todas={todas} mesas={mesas} enviar={enviarACuentas} onCerrar={() => setMoviendo(null)} onHecho={alMover} />
+      )}
+      {moviendo && cuentaMovida && moviendo.que === "juntar" && (
+        <DialogoJuntar cuenta={cuentaMovida} todas={todas} enviar={enviarACuentas} onCerrar={() => setMoviendo(null)} onHecho={alMover} />
+      )}
+
       {descontando && (
         <DialogoDescuento
           // La cuenta como está ahora (pudo cambiar mientras el diálogo estaba abierto).
           cuenta={cuentas.find((c) => c.id === descontando.id) ?? descontando}
           yo={yo}
-          enviar={enviarDescuento}
+          enviar={enviarACuentas}
           onCerrar={() => setDescontando(null)}
           onHecho={(texto) => {
             setDescontando(null);

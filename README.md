@@ -50,6 +50,16 @@ Platillo sin receta = no descuenta nada (se puede ir armando poco a poco).
 - **Sacar o meter dinero** (pestaña Efectivo): pago a proveedor, gas, adelanto, más cambio… con motivo. No deja sacar más de lo que debe haber en el cajón.
 - **Corte**: "Debe haber" ya resta las salidas y suma las entradas; el ticket las lista, junto con los descuentos y cortesías agrupados por motivo.
 
+## Mover cuentas
+
+Desde la mesa (mesero) o el detalle de la cuenta (caja), cualquiera menos cocina:
+
+- **Pasar platillos** a otra cuenta abierta o a una cuenta aparte nueva, también piezas sueltas (1 de 3 cervezas). Lo pasado queda como "ronda pasada" que apunta a la comanda de cocina original; al marcar ésa lista, la pasada también. No se pasa un platillo con cortesía, ni si deja la cuenta pagada de más.
+- **Cambiar de mesa**: la cuenta completa. Si la mesa nueva ya tiene cuenta, llega aparte con el nombre de su mesa anterior, o se junta.
+- **Juntar cuentas**: rondas, pagos y descuentos pasan a una; la otra queda vacía y su mesa libre.
+
+Si cocina tenía algo pendiente que ahora va a otra mesa, se imprime un aviso "CAMBIO DE MESA". Todo queda en la tabla `traspasos`.
+
 ## Respaldos
 
 Se hacen solos:

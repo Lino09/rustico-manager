@@ -30,6 +30,12 @@ try {
   // no hay servicio (o no hay systemd): es una máquina de desarrollo
 }
 
+// Si ya hay algo en el puerto, el servidor de la prueba no arranca pero el chequeo de abajo le
+// contestaría al otro (con otra base): las pruebas correrían contra datos que no son suyos.
+if (await fetch(`http://127.0.0.1:${PUERTO}/api/salud`).then(() => true, () => false)) {
+  salir(`Ya hay un servidor en el puerto ${PUERTO}; apágalo primero (fuser -k ${PUERTO}/tcp).`);
+}
+
 const raiz = process.cwd();
 const next = path.join(raiz, "node_modules", ".bin", "next");
 if (!sinBuild) execFileSync(next, ["build"], { stdio: "inherit" });
@@ -57,11 +63,13 @@ try {
 
   const log = fs.openSync(path.join(tmp, "servidor.log"), "w");
   servidor = spawn(next, ["start", "-p", String(PUERTO)], { env, cwd: raiz, stdio: ["ignore", log, log] });
+  let termino = false;
+  servidor.on("exit", () => (termino = true));
   const url = `http://127.0.0.1:${PUERTO}`;
   let listo = false;
-  for (let i = 0; i < 60 && !listo; i++) {
+  for (let i = 0; i < 60 && !listo && !termino; i++) {
     await new Promise((r) => setTimeout(r, 500));
-    listo = await fetch(`${url}/api/salud`).then((r) => r.ok, () => false);
+    listo = !termino && (await fetch(`${url}/api/salud`).then((r) => r.ok, () => false));
   }
   if (!listo) throw new Error(`el servidor no arrancó; ver ${path.join(tmp, "servidor.log")}`);
 

@@ -139,6 +139,47 @@ export function plantillaCancelacion(c: ContenidoCancelacion, posibleDuplicado: 
   return bloques;
 }
 
+// ---------- Una cuenta cambió de mesa: lo pendiente se entrega en otro lado ----------
+
+/** Va en la cola como tipo 'cambio' (igual que las cancelaciones), marcado con `aviso`. */
+export type ContenidoTraspaso = {
+  aviso: "traspaso";
+  /** "Mesa 3", "Mesa 3 · Juan" */
+  de: string;
+  a: string;
+  creadaEn: string;
+  pidio: string;
+  /** Lo que cocina todavía no termina, por comanda de cocina (el número del ticket). */
+  comandas: { comandaId: number; lineas: { cantidad: number; nombre: string; opciones: string[] }[] }[];
+};
+
+function esContenidoTraspaso(x: unknown): x is ContenidoTraspaso {
+  const c = x as ContenidoTraspaso;
+  return typeof c === "object" && c !== null && c.aviso === "traspaso" && typeof c.a === "string" && Array.isArray(c.comandas);
+}
+
+export function plantillaTraspaso(c: ContenidoTraspaso, posibleDuplicado: boolean): Bloque[] {
+  const bloques: Bloque[] = [];
+  if (posibleDuplicado) bloques.push({ t: "aviso", texto: "POSIBLE DUPLICADO" }, { t: "espacio" });
+  bloques.push(
+    { t: "aviso", texto: "CAMBIO DE MESA" },
+    { t: "espacio" },
+    { t: "texto", texto: "Ahora va a:", centrado: true },
+    { t: "titulo", texto: c.a.toUpperCase() },
+    { t: "texto", texto: `Antes: ${c.de}  ·  ${hora(c.creadaEn)}`, centrado: true },
+    { t: "linea" },
+  );
+  for (const cm of c.comandas) {
+    bloques.push({ t: "texto", texto: `De la comanda #${cm.comandaId}:`, negrita: true });
+    for (const l of cm.lineas) {
+      bloques.push({ t: "texto", texto: `${l.cantidad} x ${l.nombre}`, grande: true, negrita: true });
+      for (const o of l.opciones) bloques.push({ t: "texto", texto: `   + ${o.toUpperCase()}`, negrita: true });
+    }
+  }
+  bloques.push({ t: "linea" }, { t: "texto", texto: `Lo cambió: ${c.pidio}` }, { t: "linea" });
+  return bloques;
+}
+
 // ---------- Cuenta para el cliente ----------
 
 export type ContenidoCuenta = {
@@ -317,6 +358,7 @@ export function renderizar(tipo: string, contenidoJson: string, posibleDuplicado
       if (!esContenidoComanda(contenido)) throw new ErrorPermanente("contenido de comanda inválido");
       return plantillaComanda(contenido, posibleDuplicado);
     case "cambio":
+      if (esContenidoTraspaso(contenido)) return plantillaTraspaso(contenido, posibleDuplicado);
       if (!esContenidoCancelacion(contenido)) throw new ErrorPermanente("contenido de cancelación inválido");
       return plantillaCancelacion(contenido, posibleDuplicado);
     case "cuenta":

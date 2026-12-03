@@ -95,6 +95,8 @@ export type Comanda = {
   ronda: number;
   /** Cuándo cocina la marcó lista; null = pendiente en cocina. */
   listaEn: string | null;
+  /** Ronda pasada desde otra cuenta: la comanda de cocina de donde vienen sus platillos. */
+  origenComandaId: number | null;
   lineas: LineaComanda[];
   /** Estado del último ticket de cocina de esta comanda. */
   impresion: Impresion | null;
@@ -231,7 +233,7 @@ const SELECT_COMANDA = `
   SELECT c.id, c.envio_id AS envioId, c.mesa_id AS mesaId, m.nombre AS mesa, c.estado,
          c.total_centavos AS totalCentavos, c.creada_en AS creadaEn,
          c.mesero_id AS meseroId, e.nombre AS mesero,
-         c.cuenta_id AS cuentaId, cu.nombre AS cuenta, c.lista_en AS listaEn,
+         c.cuenta_id AS cuentaId, cu.nombre AS cuenta, c.lista_en AS listaEn, c.origen_comanda_id AS origenComandaId,
          CASE WHEN c.cuenta_id IS NULL THEN 1 ELSE
            (SELECT count(*) FROM comandas r WHERE r.cuenta_id = c.cuenta_id AND r.id <= c.id) END AS ronda,
          t.estado AS impresionEstado, t.ultimo_error AS impresionError

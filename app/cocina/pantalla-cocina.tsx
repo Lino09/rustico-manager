@@ -200,6 +200,8 @@ export default function PantallaCocina() {
             const minutos = Math.max(0, Math.floor((ahora - Date.parse(c.creadaEn)) / 60_000));
             const cancelada = c.estado === "cancelada";
             const conCambios = !cancelada && c.lineas.some((l) => l.cancelada > 0);
+            // Partes de esta comanda que se pasaron a otra cuenta: el papel dice más de lo que se ve aquí.
+            const partes = comandas.filter((x) => x.origenComandaId === c.id);
             return (
               <li
                 key={c.id}
@@ -208,6 +210,14 @@ export default function PantallaCocina() {
               >
                 {cancelada && <p className="mb-2 rounded bg-red-600 px-2 py-1 text-center text-lg font-extrabold text-white">CANCELADA · NO PREPARAR</p>}
                 {conCambios && <p className="mb-2 rounded bg-amber-400 px-2 py-1 text-center font-bold text-amber-950">Cambió: se canceló algo</p>}
+                {partes.length > 0 && (
+                  <p className="mb-2 rounded bg-sky-100 px-2 py-1 text-center font-semibold text-sky-900">
+                    Una parte va en otra cuenta: {partes.map((x) => `#${x.id} (${x.cuenta ? `${x.mesa} · ${x.cuenta}` : x.mesa})`).join(", ")}
+                  </p>
+                )}
+                {c.origenComandaId != null && (
+                  <p className="mb-2 rounded bg-sky-100 px-2 py-1 text-center font-semibold text-sky-900">Parte de la comanda #{c.origenComandaId}: va a esta cuenta</p>
+                )}
                 <div className="flex items-baseline justify-between gap-2">
                   <h2 className="text-2xl font-extrabold">
                     {c.mesa}

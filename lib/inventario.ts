@@ -174,16 +174,23 @@ export function descontarVenta(
 export function devolverCancelacion(
   cancelacionId: number,
   comandaId: number,
-  partes: { lineaId: number; piezas: number; deTotal: number }[],
+  partes: { lineaId: number; piezas: number }[],
   empleadoId: number,
 ) {
-  const gastado = db().prepare(
+  // Una línea que se partió al pasar piezas a otra cuenta es una "familia": la venta quedó
+  // registrada en la original y se reparte por pieza entre todas.
+  const c = db();
+  const familia = `SELECT id FROM comanda_lineas
+                   WHERE coalesce(origen_linea_id, id) = (SELECT coalesce(origen_linea_id, id) FROM comanda_lineas WHERE id = ?)`;
+  const gastado = c.prepare(
     `SELECT insumo_id AS insumoId, -sum(cantidad) AS cantidad FROM movimientos_inventario
-     WHERE linea_id = ? AND tipo = 'venta' GROUP BY insumo_id`,
+     WHERE linea_id IN (${familia}) AND tipo = 'venta' GROUP BY insumo_id`,
   );
+  const piezasFamilia = c.prepare(`SELECT sum(cantidad) AS n FROM comanda_lineas WHERE id IN (${familia})`);
   for (const p of partes) {
+    const { n: deTotal } = piezasFamilia.get(p.lineaId) as { n: number };
     for (const g of gastado.all(p.lineaId) as { insumoId: number; cantidad: number }[]) {
-      const cantidad = (g.cantidad * p.piezas) / p.deTotal;
+      const cantidad = (g.cantidad * p.piezas) / deTotal;
       if (cantidad > 0) mover({ insumoId: g.insumoId, tipo: "devolucion", cantidad, comandaId, lineaId: p.lineaId, cancelacionId, empleadoId });
     }
   }

@@ -225,7 +225,7 @@ export default function AppMesero() {
       const id = ev.comandaId;
       setImpresiones((m) => ({ ...m, [id]: ev.impresion }));
     }
-    if (ev.tipo === "comanda.actualizada" && empleado && ev.comanda.meseroId === empleado.id) {
+    if (ev.tipo === "comanda.actualizada" && !ev.silenciosa && empleado && ev.comanda.meseroId === empleado.id) {
       const c = ev.comanda;
       if (c.listaEn && c.estado !== "cancelada") {
         const texto = `${c.mesa}${c.cuenta ? ` · ${c.cuenta}` : ""} · ronda ${c.ronda} lista para servir`;
@@ -531,6 +531,8 @@ export default function AppMesero() {
       <VistaMesa
         mesa={mesaPorId.get(id)!}
         cuentas={cuentasDe(id)}
+        todas={cuentas ?? []}
+        mesas={catalogo?.mesas ?? []}
         cargando={cuentas === null}
         yo={empleado}
         barra={barraConexion}
