@@ -28,11 +28,14 @@ export function Hoja({
   onCerrar,
   children,
   pie,
+  ancha = false,
 }: {
   titulo: string;
   onCerrar: () => void;
   children: ReactNode;
   pie?: ReactNode;
+  /** Para contenido en dos columnas (p. ej. un corte de caja). */
+  ancha?: boolean;
 }) {
   return (
     <div className="fixed inset-0 z-40 flex flex-col justify-end bg-black/40 sm:items-center sm:justify-center sm:p-6" onClick={onCerrar}>
@@ -41,7 +44,7 @@ export function Hoja({
         aria-modal="true"
         aria-label={titulo}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92dvh] w-full flex-col rounded-t-3xl bg-white sm:max-w-lg sm:rounded-3xl"
+        className={`flex max-h-[92dvh] w-full flex-col rounded-t-3xl bg-white sm:rounded-3xl ${ancha ? "sm:max-w-3xl" : "sm:max-w-lg"}`}
       >
         <div className="flex items-center gap-3 border-b border-stone-100 px-5 py-4">
           <h2 className="flex-1 text-xl font-bold">{titulo}</h2>

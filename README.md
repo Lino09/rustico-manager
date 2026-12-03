@@ -7,7 +7,7 @@ Sistema de comandas para el restaurante: los meseros toman pedidos en el celular
 | Mesero | `/mesero` | meseros, caja, admin |
 | Cocina | `/cocina` | pantalla fija en cocina (para tocar botones: cocina, caja o admin) |
 | Caja | `/caja` | caja, admin |
-| Admin | `/admin` | admin: menú, agotados, mesas, empleados, inventario |
+| Admin | `/admin` | admin: reportes, menú, agotados, mesas, empleados, inventario |
 
 ## Lo que se necesita
 
@@ -59,6 +59,18 @@ Desde la mesa (mesero) o el detalle de la cuenta (caja), cualquiera menos cocina
 - **Juntar cuentas**: rondas, pagos y descuentos pasan a una; la otra queda vacía y su mesa libre.
 
 Si cocina tenía algo pendiente que ahora va a otra mesa, se imprime un aviso "CAMBIO DE MESA". Todo queda en la tabla `traspasos`.
+
+## Reportes
+
+Admin abre en **Reportes**: ventas de hoy, ayer, los últimos 7 días, el mes o las fechas que se elijan.
+
+- Ventas (lo cobrado, sin propinas), cuentas, ticket promedio, propinas y cómo pagaron.
+- Descuentos, cortesías, cancelaciones y pagos anulados.
+- Ventas por día, a qué hora se pide, platillos más pedidos, lo que pidió cada mesero y los insumos que están en su mínimo.
+- **Cortes de caja**: cada turno con lo que vendió y si cuadró; al tocarlo se ve el corte completo y se puede reimprimir.
+- **Descargar para Excel** (CSV): pagos, cuentas, platillos vendidos, descuentos, cancelaciones, entradas y salidas de efectivo, y cortes.
+
+El día del restaurante empieza a las 5:00 (`RESTAURANTE_INICIO_DIA` en `.env.production`): lo que se cobra a la 1 de la mañana cuenta para el día anterior.
 
 ## Respaldos
 
@@ -126,7 +138,7 @@ Funciona sin HTTPS. Con HTTPS la app se instala en el teléfono como aplicación
 
 ## Configuración
 
-Todo en `.env.production` (ver [.env.example](.env.example)): puerto, impresora (`PRINTER_URL`, `PRINTER_WIDTH`, `PRINTER_CHARSET`), nombre del restaurante para los tickets, zona horaria, ruta de la base y carpetas de respaldo.
+Todo en `.env.production` (ver [.env.example](.env.example)): puerto, impresora (`PRINTER_URL`, `PRINTER_WIDTH`, `PRINTER_CHARSET`), nombre del restaurante para los tickets, zona horaria, hora en que empieza el día para los reportes, ruta de la base y carpetas de respaldo.
 
 ## Desarrollo
 

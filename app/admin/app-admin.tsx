@@ -8,9 +8,11 @@ import { Empleados } from "./empleados";
 import { Inventario } from "./inventario";
 import { Opciones } from "./opciones";
 import { Platillos } from "./platillos";
+import { Reportes } from "./reportes";
 import { claseBotonPrincipal, ListaOrdenable, type Hacer } from "./ui";
 
 const PESTANAS = [
+  { id: "reportes", nombre: "Reportes" },
   { id: "platillos", nombre: "Platillos" },
   { id: "categorias", nombre: "Categorías" },
   { id: "opciones", nombre: "Opciones" },
@@ -26,7 +28,7 @@ export default function AppAdmin() {
   const [yo, setYo] = useState<Empleado | null | undefined>(undefined);
   const [noEsAdmin, setNoEsAdmin] = useState(false);
   const [errorCarga, setErrorCarga] = useState(false);
-  const [pestana, setPestana] = useState<Pestana>("platillos");
+  const [pestana, setPestana] = useState<Pestana>("reportes");
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
   const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -155,6 +157,7 @@ export default function AppAdmin() {
       </header>
 
       <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-4 pb-12">
+        {pestana === "reportes" && <Reportes avisar={avisar} onSinSesion={sinSesion} />}
         {pestana === "platillos" && <Platillos estado={estado} hacer={hacer} />}
         {pestana === "categorias" && (
           <>

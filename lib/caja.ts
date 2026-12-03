@@ -145,7 +145,7 @@ export function resumenTurno(turnoId: number, conAbiertas = true): ResumenTurno 
   };
 }
 
-function resumenDescuentos(cerradas: Cuenta[]): ResumenTurno["descuentos"] {
+export function resumenDescuentos(cerradas: Cuenta[]): ResumenTurno["descuentos"] {
   const porMotivo = new Map<string, { motivo: string; veces: number; montoCentavos: number }>();
   let descuentoCentavos = 0;
   let cortesiaCentavos = 0;
