@@ -72,6 +72,10 @@ Admin abre en **Reportes**: ventas de hoy, ayer, los últimos 7 días, el mes o 
 
 El día del restaurante empieza a las 5:00 (`RESTAURANTE_INICIO_DIA` en `.env.production`): lo que se cobra a la 1 de la mañana cuenta para el día anterior.
 
+## Si cocina no usa la pantalla
+
+Nada espera a que cocina marque "Listo": se puede trabajar sólo con los tickets impresos. Una ronda sin marcar se da por servida sola cuando su cuenta ya se cobró y pasaron `COCINA_MINUTOS_SERVIDA` minutos (40 por defecto), o al día siguiente. Los avisos de CAMBIO DE MESA sólo llevan rondas de ese lapso. Al cancelar algo sin marcar, se pregunta si ya se había preparado, para saber si los insumos regresan al inventario. Sin `PRINTER_URL`, caja, admin y el mesero avisan que no hay impresora.
+
 ## Respaldos
 
 Se hacen solos:

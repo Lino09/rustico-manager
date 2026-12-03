@@ -5,6 +5,8 @@ import type { AccionCajaEntrada, EstadoCaja } from "@/lib/caja";
 import type { Cuenta } from "@/lib/cuentas";
 import { NOMBRE_METODO } from "@/lib/caja-tipos";
 import { useEventos } from "@/lib/cliente/use-eventos";
+import type { EstadoImpresora } from "@/lib/eventos-tipos";
+import { AvisoImpresora } from "../aviso-impresora";
 import { Entrada } from "../mesero/entrada";
 import { pesos, type Empleado } from "../mesero/almacen";
 import { aCentavos, Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja } from "../admin/ui";
@@ -50,6 +52,7 @@ export default function AppCaja() {
   /** Copia de la cuenta al empezar a cobrar: si se paga completa sale de la lista, pero la hoja sigue. */
   const [cobrando, setCobrando] = useState<Cuenta | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
+  const [impresora, setImpresora] = useState<EstadoImpresora | null>(null);
   const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const avisar = useCallback((texto: string, error = false) => {
@@ -81,6 +84,7 @@ export default function AppCaja() {
   const timerRecarga = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timerRecarga.current), []);
   const conectado = useEventos((e) => {
+    if (e.tipo === "hola" || e.tipo === "impresora") setImpresora(e.impresora);
     if (["hola", "turno", "cuenta.actualizada", "comanda.creada", "comanda.actualizada"].includes(e.tipo)) {
       clearTimeout(timerRecarga.current);
       timerRecarga.current = setTimeout(cargar, 250);
@@ -173,6 +177,12 @@ export default function AppCaja() {
           </button>
         </span>
       </header>
+
+      {impresora && (!impresora.configurada || !impresora.ok) && (
+        <div className="mt-3">
+          <AvisoImpresora impresora={impresora} />
+        </div>
+      )}
 
       {aviso && (
         <p

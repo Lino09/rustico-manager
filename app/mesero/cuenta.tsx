@@ -47,8 +47,9 @@ async function enviarACuentas(cuerpo: Record<string, unknown>): Promise<{ error:
 
 function EstadoRonda({ c }: { c: Comanda }) {
   if (c.estado === "cancelada") return <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-800">Cancelada</span>;
-  if (c.listaEn) return <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">Lista ✓ {hora(c.listaEn)}</span>;
-  return <span className="rounded-full bg-stone-200 px-2 py-0.5 text-xs font-bold text-stone-700">En cocina</span>;
+  // "Lista" sólo si cocina la marcó; si no (o se dio por servida sola), sólo se sabe cuándo se mandó.
+  if (c.listaEn && !c.listaAuto) return <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">Lista ✓ {hora(c.listaEn)}</span>;
+  return <span className="rounded-full bg-stone-200 px-2 py-0.5 text-xs font-bold text-stone-700">Enviada {hora(c.creadaEn)}</span>;
 }
 
 /** Mesa con cuenta(s) abierta(s): lo que llevan, agregar ronda, cuenta aparte, reimprimir, cancelar. */
@@ -371,8 +372,12 @@ export function DialogoCancelar({
   const [autoriza, setAutoriza] = useState<Autorizacion>({ empleadoId: null, pin: "" });
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  // Si cocina no la marcó lista, no sabemos si ya se hizo: decide si los insumos regresan al inventario.
+  const preguntarPreparada = !(comanda.listaEn && !comanda.listaAuto);
+  const [preparada, setPreparada] = useState<boolean | null>(null);
 
-  const valido = motivo.trim().length >= 3 && (!necesitaPermiso || autorizacionLista(autoriza));
+  const valido =
+    motivo.trim().length >= 3 && (!preguntarPreparada || preparada !== null) && (!necesitaPermiso || autorizacionLista(autoriza));
   const que = linea ? `${linea.cantidad > 1 ? `${cantidad} de ` : ""}${linea.nombre}` : `toda la ronda ${comanda.ronda}`;
 
   async function confirmar() {
@@ -385,6 +390,7 @@ export function DialogoCancelar({
       comandaId: comanda.id,
       ...(linea ? { lineaId: linea.id, cantidad } : {}),
       motivo: motivo.trim(),
+      ...(preguntarPreparada && preparada !== null ? { preparada } : {}),
       ...(necesitaPermiso ? { autoriza } : {}),
     });
     setEnviando(false);
@@ -448,6 +454,31 @@ export function DialogoCancelar({
             className="w-full rounded-xl border border-stone-300 px-3 py-3 text-base focus:border-orange-500 focus:outline-none"
           />
         </div>
+
+        {preguntarPreparada && (
+          <fieldset>
+            <legend className="mb-1 font-semibold">¿Cocina ya lo había preparado?</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { valor: false, texto: "Todavía no", ayuda: "Regresa al inventario" },
+                { valor: true, texto: "Sí, ya estaba hecho", ayuda: "Se cuenta como merma" },
+              ].map((o) => (
+                <button
+                  key={o.texto}
+                  type="button"
+                  onClick={() => setPreparada(o.valor)}
+                  aria-pressed={preparada === o.valor}
+                  className={`min-h-14 rounded-xl px-3 py-2 text-left ring-1 ${
+                    preparada === o.valor ? "bg-stone-900 text-white ring-stone-900" : "ring-stone-300 active:bg-stone-100"
+                  }`}
+                >
+                  <span className="block font-semibold">{o.texto}</span>
+                  <span className={`block text-xs ${preparada === o.valor ? "text-stone-300" : "text-stone-500"}`}>{o.ayuda}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
 
         {necesitaPermiso && <Autoriza valor={autoriza} onCambio={setAutoriza} texto="Autoriza caja o un administrador con su PIN:" />}
 

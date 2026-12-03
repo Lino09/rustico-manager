@@ -224,7 +224,7 @@ export default function AppMesero() {
     if (ev.tipo === "hola" || ev.tipo === "impresora") setImpresora(ev.impresora);
     // El admin cambió el menú o las mesas (o se reconectó y pudo perderse el aviso).
     if (ev.tipo === "catalogo" || ev.tipo === "hola") cargarCatalogo();
-    if (ev.tipo === "hola" || ev.tipo === "comanda.creada" || ev.tipo === "comanda.actualizada" || ev.tipo === "cuenta.actualizada") cargarCuentas();
+    if (["hola", "comanda.creada", "comanda.actualizada", "cuenta.actualizada", "cocina.servidas"].includes(ev.tipo)) cargarCuentas();
     if (ev.tipo === "impresion" && ev.comandaId != null) {
       const id = ev.comandaId;
       setImpresiones((m) => ({ ...m, [id]: ev.impresion }));
@@ -897,6 +897,14 @@ function EstadoTicket({ impresion, impresora }: { impresion: Impresion | null; i
   // impresora está caída tampoco va a salir: se avisa igual.
   if (impresion.estado === "en-cola" && impresora && !impresora.ok) {
     impresion = { estado: "reintentando", error: impresora.error };
+  }
+  // Sin impresora el "ticket" sólo sale en la consola del servidor: cocina lo ve en su pantalla o no se entera.
+  if (impresora && !impresora.configurada) {
+    return (
+      <p role="status" className="mt-2 max-w-xs rounded-xl bg-amber-300 px-4 py-2 text-sm font-semibold text-amber-950">
+        No hay impresora: el pedido sólo aparece en la pantalla de cocina. Avísales.
+      </p>
+    );
   }
   const textos: Record<Impresion["estado"], string> = {
     "en-cola": "Imprimiendo en cocina…",

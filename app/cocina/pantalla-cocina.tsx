@@ -37,6 +37,10 @@ function aplicar(cs: Comanda[], e: EventoCambio): Comanda[] {
     // Lista: sale de la pantalla. Si no (cancelación, "deshacer"), entra o se reemplaza en su lugar.
     return e.comanda.listaEn ? sin : enOrden([...sin, e.comanda]);
   }
+  if (e.tipo === "cocina.servidas") {
+    const ids = new Set(e.comandaIds);
+    return cs.filter((c) => !ids.has(c.id));
+  }
   if (e.tipo === "impresion" && e.comandaId != null)
     return cs.map((c) => (c.id === e.comandaId ? { ...c, impresion: e.impresion } : c));
   return cs;

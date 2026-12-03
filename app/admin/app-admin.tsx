@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Accion, EstadoAdmin } from "@/lib/admin";
+import { useEventos } from "@/lib/cliente/use-eventos";
+import type { EstadoImpresora } from "@/lib/eventos-tipos";
+import { AvisoImpresora } from "../aviso-impresora";
 import type { Empleado } from "../mesero/almacen";
 import { Entrada } from "../mesero/entrada";
 import { Empleados } from "./empleados";
@@ -31,6 +34,10 @@ export default function AppAdmin() {
   const [pestana, setPestana] = useState<Pestana>("reportes");
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
   const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [impresora, setImpresora] = useState<EstadoImpresora | null>(null);
+  useEventos((e) => {
+    if (e.tipo === "hola" || e.tipo === "impresora") setImpresora(e.impresora);
+  });
 
   const avisar = (texto: string, error = false) => {
     clearTimeout(timerAviso.current);
@@ -157,6 +164,11 @@ export default function AppAdmin() {
       </header>
 
       <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-4 pb-12">
+        {impresora && (!impresora.configurada || !impresora.ok) && (
+          <div className="mb-4">
+            <AvisoImpresora impresora={impresora} detalle />
+          </div>
+        )}
         {pestana === "reportes" && <Reportes avisar={avisar} onSinSesion={sinSesion} />}
         {pestana === "platillos" && <Platillos estado={estado} hacer={hacer} />}
         {pestana === "categorias" && (

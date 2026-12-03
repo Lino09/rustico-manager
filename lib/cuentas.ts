@@ -232,6 +232,12 @@ export const AccionComandaSchema = z.discriminatedUnion("accion", [
     lineaId: id.optional(),
     cantidad: z.number().int().min(1).max(50).optional(),
     motivo: z.string().trim().min(3, "Escribe el motivo").max(200),
+    /**
+     * ¿Cocina ya lo había preparado? Se pregunta si cocina no la marcó lista: sí = se gastaron
+     * los insumos (merma); no = regresan al inventario. Sin respuesta: como si no, salvo que
+     * ya se haya dado por servida.
+     */
+    preparada: z.boolean().optional(),
     /** Si quien cancela es mesero: un supervisor (caja/admin) pone su PIN. */
     autoriza: z.object({ empleadoId: id, pin: z.string().max(12) }).optional(),
   }),
@@ -260,11 +266,11 @@ export function ejecutarAccionComanda(a: AccionComanda, yo: Empleado): Comanda {
   if (a.accion === "lista") {
     exigirComanda(a.comandaId);
     const en = a.lista ? ahora() : null;
-    conexion.prepare(`UPDATE comandas SET lista_en = ? WHERE id = ?`).run(en, a.comandaId);
+    conexion.prepare(`UPDATE comandas SET lista_en = ?, lista_auto = 0 WHERE id = ?`).run(en, a.comandaId);
     // Lo que se pasó a otra cuenta salió de esta misma preparación: queda igual.
     const pasadas = conexion.prepare(`SELECT id FROM comandas WHERE origen_comanda_id = ?`).all(a.comandaId) as { id: number }[];
     for (const p of pasadas) {
-      conexion.prepare(`UPDATE comandas SET lista_en = ? WHERE id = ?`).run(en, p.id);
+      conexion.prepare(`UPDATE comandas SET lista_en = ?, lista_auto = 0 WHERE id = ?`).run(en, p.id);
       publicar({ tipo: "comanda.actualizada", comanda: exigirComanda(p.id), silenciosa: true });
     }
   }
@@ -303,6 +309,9 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
 
   const c = exigirComanda(a.comandaId);
   if (c.estado === "cancelada") throw new ErrorDeNegocio("Esa comanda ya estaba cancelada");
+  // Si cocina la marcó lista, ya se hizo. Si no, lo dice quien cancela; sin respuesta,
+  // vale lo que diga el sistema (dada por servida = hecha).
+  const preparada = (c.listaEn !== null && !c.listaAuto) || (a.preparada ?? c.listaEn !== null);
   const estadoCuenta = c.cuentaId == null ? null : (conexion.prepare(`SELECT estado FROM cuentas WHERE id = ?`).get(c.cuentaId) as { estado: string }).estado;
   if (estadoCuenta && estadoCuenta !== "abierta") {
     throw new ErrorDeNegocio("Esa cuenta ya se cobró. Para cancelar, caja tiene que anular el pago primero.", 409);
@@ -342,8 +351,8 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
   for (const x of afectadas) sumar.run(x.cantidad, x.lineaId);
   const { lastInsertRowid: cancelacionId } = conexion
     .prepare(
-      `INSERT INTO cancelaciones (envio_id, comanda_id, linea_id, cantidad, motivo, empleado_id, autorizo_id, monto_centavos)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO cancelaciones (envio_id, comanda_id, linea_id, cantidad, motivo, empleado_id, autorizo_id, monto_centavos, preparada)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       a.envioId,
@@ -354,10 +363,11 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
       yo.id,
       autorizo.id,
       afectadas.reduce((s, x) => s + x.cantidad * x.precio, 0),
+      preparada ? 1 : 0,
     );
-  // Si cocina no la había terminado, los insumos vuelven al inventario. Si ya estaba
-  // lista, se gastaron: no se devuelven (cuenta como merma en el siguiente conteo).
-  if (!c.listaEn) {
+  // Si no se había preparado, los insumos vuelven al inventario. Si ya estaba hecho,
+  // se gastaron: no se devuelven (cuenta como merma en el siguiente conteo).
+  if (!preparada) {
     devolverCancelacion(
       Number(cancelacionId),
       c.id,

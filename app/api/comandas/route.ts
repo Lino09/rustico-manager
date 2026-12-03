@@ -7,13 +7,16 @@ import {
   listarComandasPendientes,
   NuevaComandaSchema,
 } from "@/lib/comandas";
+import { darPorServidas } from "@/lib/cocina";
 import { seqActual } from "@/lib/eventos";
 import { rechazarPeticionAjena } from "@/lib/peticion";
 
 export async function GET() {
   await connection();
   // Lista y seq en el mismo tick (sin await en medio): la lista incluye
-  // exactamente los cambios hasta ese seq.
+  // exactamente los cambios hasta ese seq. Antes se limpian las rondas que ya se dan
+  // por servidas, para que cocina no vea las viejas mientras llega el siguiente barrido.
+  darPorServidas();
   const comandas = listarComandasPendientes();
   return Response.json({ comandas, seq: seqActual() });
 }

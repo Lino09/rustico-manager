@@ -24,7 +24,7 @@ class ColaImpresion {
   private ocupado = false;
   private otraVuelta = false;
   private timer: NodeJS.Timeout | null = null;
-  private impresora: EstadoImpresora = { ok: true, error: null };
+  private impresora: EstadoImpresora = { ok: true, error: null, configurada: hayImpresora };
 
   estadoImpresora(): EstadoImpresora {
     return this.impresora;
@@ -32,7 +32,7 @@ class ColaImpresion {
 
   private marcarImpresora(ok: boolean, error: string | null) {
     if (this.impresora.ok === ok && this.impresora.error === error) return;
-    this.impresora = { ok, error };
+    this.impresora = { ok, error, configurada: hayImpresora };
     if (ok) console.log("[impresión] la impresora volvió");
     publicar({ tipo: "impresora", impresora: this.impresora });
   }

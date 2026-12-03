@@ -93,8 +93,10 @@ export type Comanda = {
   cuenta: string | null;
   /** 1 = primera ronda de la cuenta, 2 = segunda… */
   ronda: number;
-  /** Cuándo cocina la marcó lista; null = pendiente en cocina. */
+  /** Cuándo cocina la marcó lista (o el sistema la dio por servida); null = pendiente en cocina. */
   listaEn: string | null;
+  /** true = nadie de cocina la marcó: se dio por servida sola (ver lib/cocina.ts). */
+  listaAuto: boolean;
   /** Ronda pasada desde otra cuenta: la comanda de cocina de donde vienen sus platillos. */
   origenComandaId: number | null;
   lineas: LineaComanda[];
@@ -233,7 +235,7 @@ const SELECT_COMANDA = `
   SELECT c.id, c.envio_id AS envioId, c.mesa_id AS mesaId, m.nombre AS mesa, c.estado,
          c.total_centavos AS totalCentavos, c.creada_en AS creadaEn,
          c.mesero_id AS meseroId, e.nombre AS mesero,
-         c.cuenta_id AS cuentaId, cu.nombre AS cuenta, c.lista_en AS listaEn, c.origen_comanda_id AS origenComandaId,
+         c.cuenta_id AS cuentaId, cu.nombre AS cuenta, c.lista_en AS listaEn, c.lista_auto AS listaAuto, c.origen_comanda_id AS origenComandaId,
          CASE WHEN c.cuenta_id IS NULL THEN 1 ELSE
            (SELECT count(*) FROM comandas r WHERE r.cuenta_id = c.cuenta_id AND r.id <= c.id) END AS ronda,
          t.estado AS impresionEstado, t.ultimo_error AS impresionError
@@ -246,7 +248,8 @@ const SELECT_COMANDA = `
     WHERE comanda_id = c.id AND tipo = 'comanda' ORDER BY id DESC LIMIT 1
   )`;
 
-type FilaComanda = Omit<Comanda, "lineas" | "impresion"> & {
+type FilaComanda = Omit<Comanda, "lineas" | "impresion" | "listaAuto"> & {
+  listaAuto: number;
   impresionEstado: string | null;
   impresionError: string | null;
 };
@@ -259,9 +262,10 @@ export function estadoImpresion(estado: string, error: string | null): Impresion
   return error ? { estado: "reintentando", error } : { estado: "en-cola", error: null };
 }
 
-function armar({ impresionEstado, impresionError, ...c }: FilaComanda, lineas: LineaComanda[]): Comanda {
+function armar({ impresionEstado, impresionError, listaAuto, ...c }: FilaComanda, lineas: LineaComanda[]): Comanda {
   return {
     ...c,
+    listaAuto: listaAuto === 1,
     lineas,
     impresion: impresionEstado ? estadoImpresion(impresionEstado, impresionError) : null,
   };

@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { db } from "./db";
 import type { Empleado } from "./auth";
+import { yaSeSirvio } from "./cocina";
 import { comandaPorId } from "./comandas";
 import { ErrorDeNegocio } from "./errores";
 import { saldoDeCuenta } from "./cuentas";
@@ -101,7 +102,9 @@ function recalcularTotal(comandaId: number) {
 function pendientesDeCocina(comandaIds: number[]): ContenidoTraspaso["comandas"] {
   return comandaIds
     .map((cid) => comandaPorId(cid)!)
-    .filter((c) => c && !c.listaEn && c.estado !== "cancelada")
+    // Lo mandado hace rato ya se sirvió aunque cocina no lo haya marcado: avisarlo otra vez
+    // haría que lo volvieran a preparar.
+    .filter((c) => c && !c.listaEn && c.estado !== "cancelada" && !yaSeSirvio(c.creadaEn))
     .map((c) => ({
       comandaId: c.origenComandaId ?? c.id,
       lineas: c.lineas
@@ -143,6 +146,7 @@ type FilaLinea = {
   origenLineaId: number | null;
   estado: string;
   listaEn: string | null;
+  listaAuto: number;
   meseroId: number | null;
   origenComandaId: number | null;
   creadaEn: string;
@@ -168,7 +172,7 @@ function pasarPlatillos(a: Extract<AccionTraspaso, { accion: "traspaso.platillos
   const lineas = conexion
     .prepare(
       `SELECT l.id, l.comanda_id AS comandaId, l.nombre_producto AS nombre, l.cantidad, l.cancelada, l.origen_linea_id AS origenLineaId,
-              c.estado, c.lista_en AS listaEn, c.mesero_id AS meseroId, c.origen_comanda_id AS origenComandaId, c.creada_en AS creadaEn
+              c.estado, c.lista_en AS listaEn, c.lista_auto AS listaAuto, c.mesero_id AS meseroId, c.origen_comanda_id AS origenComandaId, c.creada_en AS creadaEn
        FROM comanda_lineas l JOIN comandas c ON c.id = l.comanda_id WHERE c.cuenta_id = ? ORDER BY l.id`,
     )
     .all(origen.id) as FilaLinea[];
@@ -215,11 +219,11 @@ function pasarPlatillos(a: Extract<AccionTraspaso, { accion: "traspaso.platillos
     // Una parte: va a una "ronda pasada" en la otra cuenta, que apunta a la comanda de cocina.
     const { lastInsertRowid } = conexion
       .prepare(
-        `INSERT INTO comandas (envio_id, mesa_id, total_centavos, mesero_id, cuenta_id, lista_en, origen_comanda_id, creada_en)
-         VALUES (?, ?, 0, ?, ?, ?, ?, ?)`,
+        `INSERT INTO comandas (envio_id, mesa_id, total_centavos, mesero_id, cuenta_id, lista_en, lista_auto, origen_comanda_id, creada_en)
+         VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)`,
       )
       // Con la hora de la original: en cocina lleva el mismo tiempo esperando.
-      .run(`traspaso:${a.envioId}:${comandaId}`, destino.mesaId, c.meseroId, destino.id, c.listaEn, c.origenComandaId ?? comandaId, c.creadaEn);
+      .run(`traspaso:${a.envioId}:${comandaId}`, destino.mesaId, c.meseroId, destino.id, c.listaEn, c.listaAuto, c.origenComandaId ?? comandaId, c.creadaEn);
     const nueva = Number(lastInsertRowid);
     for (const l of elegidas) {
       const k = piezas.get(l.id)!;

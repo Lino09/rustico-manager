@@ -4,7 +4,12 @@ import type { Comanda } from "./comandas";
 export type EstadoImpresion = "en-cola" | "impreso" | "reintentando" | "fallido";
 export type Impresion = { estado: EstadoImpresion; error: string | null };
 /** Salud de la impresora, global: si falla, todos los teléfonos lo saben. */
-export type EstadoImpresora = { ok: boolean; error: string | null };
+export type EstadoImpresora = {
+  ok: boolean;
+  error: string | null;
+  /** false = no hay PRINTER_URL: los tickets no salen en papel, sólo en la pantalla de cocina. */
+  configurada: boolean;
+};
 
 /** Un cambio de estado. El servidor le pone un número (`seq`) al publicarlo. */
 export type Cambio =
@@ -20,6 +25,8 @@ export type Cambio =
   | { tipo: "catalogo" }
   /** Se cobró, se anuló un pago o se cerró una cuenta: recargar cuentas. */
   | { tipo: "cuenta.actualizada"; cuentaId: number }
+  /** Rondas que cocina no marcó y el sistema dio por servidas: salen de la pantalla de cocina. */
+  | { tipo: "cocina.servidas"; comandaIds: number[] }
   /** Se abrió o cerró el turno de caja. */
   | { tipo: "turno" };
 
