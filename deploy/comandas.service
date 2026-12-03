@@ -1,0 +1,28 @@
+# Servidor de Comandas. Lo instala deploy/instalar.sh (reemplaza __DIR__, __USUARIO__ y __NODE__).
+#   sudo systemctl status comandas       ¿está corriendo?
+#   sudo systemctl restart comandas      reiniciar
+#   journalctl -u comandas -f            ver el registro en vivo
+[Unit]
+Description=Comandas: pedidos, cocina, caja e impresión
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USUARIO__
+WorkingDirectory=__DIR__
+Environment=NODE_ENV=production
+Environment=PORT=3000
+# 0.0.0.0 = los teléfonos entran directo (http://IP:3000). Con Caddy delante: 127.0.0.1.
+Environment=HOST=0.0.0.0
+# Lo de .env.production manda sobre lo de arriba.
+EnvironmentFile=-__DIR__/.env.production
+ExecStart=__NODE__ __DIR__/node_modules/next/dist/bin/next start -p ${PORT} -H ${HOST}
+# Si se cae, vuelve a arrancar solo. La cola de impresión retoma lo pendiente.
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

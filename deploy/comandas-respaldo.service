@@ -1,0 +1,13 @@
+# Respaldo de la base (lo dispara comandas-respaldo.timer cada hora; sólo si hubo cambios).
+#   sudo systemctl start comandas-respaldo    respaldar ahora
+#   journalctl -u comandas-respaldo           ver los últimos respaldos
+[Unit]
+Description=Respaldo de la base de Comandas
+
+[Service]
+Type=oneshot
+User=__USUARIO__
+WorkingDirectory=__DIR__
+EnvironmentFile=-__DIR__/.env.production
+ExecStart=__NODE__ __DIR__/scripts/respaldo.mjs si-cambio
+Nice=10

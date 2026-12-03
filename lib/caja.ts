@@ -6,6 +6,7 @@ import { ErrorDeNegocio } from "./comandas";
 import { imprimirCuenta, listarCuentasAbiertas, NOMBRE_RESTAURANTE, saldoDeCuenta, type Cuenta } from "./cuentas";
 import { publicar } from "./eventos";
 import { despertarColaImpresion } from "./impresion/senal";
+import { respaldar } from "./db/respaldo.mjs";
 import type { ContenidoCorte } from "./impresion/plantillas";
 import { METODOS_PAGO, type ResumenTurno, type Turno } from "./caja-tipos";
 
@@ -174,6 +175,14 @@ export function ejecutarAccionCaja(a: AccionCaja, yo: Empleado): Record<string, 
         .immediate();
       despertarColaImpresion();
       publicar({ tipo: "turno" });
+      // El día quedó cerrado: buen momento para un respaldo (en segundo plano; no frena el corte).
+      respaldar({ conexion, motivo: "corte" })
+        .then((r) => {
+          if (!r.hecho) return;
+          console.log(`[respaldo] después del corte: ${r.ruta}`);
+          if (r.errorCopia) console.warn(`[respaldo] no se pudo dejar la copia: ${r.errorCopia}`);
+        })
+        .catch((e) => console.error("[respaldo] falló el respaldo del corte", e));
       return { corte: resumenTurno(turnoId) };
     }
 

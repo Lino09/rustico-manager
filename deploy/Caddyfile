@@ -1,0 +1,31 @@
+# HTTPS en la red del local, con Caddy delante de Comandas.
+#
+# Sin dominio: Caddy crea su propia autoridad de certificados ("local_certs") y cada
+# teléfono la instala una vez (abriendo http://IP/certificado). Ver README → HTTPS.
+#
+# 1. Cambia 192.168.1.50 por la IP FIJA del servidor (las 3 veces).
+# 2. En .env.production pon HOST=127.0.0.1 para que sólo se entre por Caddy.
+# 3. sudo cp deploy/Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+{
+	local_certs
+}
+
+https://192.168.1.50 {
+	encode zstd gzip
+	# SSE (tiempo real) pasa sin búfer: Caddy lo detecta solo.
+	reverse_proxy 127.0.0.1:3000
+}
+
+http://192.168.1.50 {
+	# Para instalar el certificado en cada teléfono.
+	handle /certificado {
+		root * /var/lib/caddy/.local/share/caddy/pki/authorities/local
+		rewrite * /root.crt
+		header Content-Type application/x-x509-ca-cert
+		header Content-Disposition "attachment; filename=rustico-certificado.crt"
+		file_server
+	}
+	handle {
+		redir https://{host}{uri} permanent
+	}
+}

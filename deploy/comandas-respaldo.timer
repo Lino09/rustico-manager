@@ -1,0 +1,12 @@
+# Cada hora. Persistent: si la máquina estuvo apagada, respalda al prender.
+#   systemctl list-timers comandas-respaldo    ¿cuándo toca el siguiente?
+[Unit]
+Description=Respaldo de Comandas cada hora
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

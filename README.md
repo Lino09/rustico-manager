@@ -1,36 +1,117 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Comandas · Rústico Grill House
 
-## Getting Started
+Sistema de comandas para el restaurante: los meseros toman pedidos en el celular, cocina los ve en pantalla y salen impresos, caja cobra y hace el corte. Corre en una computadora del local; los teléfonos entran por la WiFi. No depende de internet.
 
-First, run the development server:
+| Pantalla | Dirección | Quién |
+| --- | --- | --- |
+| Mesero | `/mesero` | meseros, caja, admin |
+| Cocina | `/cocina` | pantalla fija en cocina (para tocar botones: cocina, caja o admin) |
+| Caja | `/caja` | caja, admin |
+| Admin | `/admin` | admin: menú, agotados, mesas, empleados |
+
+## Lo que se necesita
+
+- Una computadora con **Linux** (Ubuntu, Debian o Mint) que se quede prendida durante el servicio, conectada al mismo router que la WiFi de los teléfonos.
+- **IP fija** para esa computadora: en el router, "reservar IP" (DHCP reservation) para ella. Si la IP cambia, los teléfonos no la encuentran.
+- **Node.js 20 o más nuevo** (`node -v`).
+- La impresora térmica de 80 mm conectada por red (puerto 9100), también con IP fija.
+
+## Instalar (una vez)
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone <repositorio> rustico
+cd rustico
+bash deploy/instalar.sh
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+El script instala dependencias, compila, crea `.env.production` (a partir de `.env.example`) y deja Comandas como servicio: arranca solo al prender la máquina y se reinicia si se cae. Al final muestra la dirección para los teléfonos, por ejemplo `http://192.168.1.50:3000`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Después:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Edita `.env.production`: sobre todo `PRINTER_URL` con la IP de la impresora. Luego `sudo systemctl restart comandas`.
+2. Crea el primer administrador: `npm run empleados -- agregar admin 1234 TuNombre`.
+3. Carga el menú (sólo la primera vez; después se edita en Admin): `npm run menu -- cargar scripts/menu-rustico.json`.
+4. Entra a `/admin` y da de alta a los demás empleados (meseros, cocina, caja) con su PIN.
+5. En cada teléfono abre la dirección y "Agregar a pantalla de inicio".
 
-## Learn More
+## Respaldos
 
-To learn more about Next.js, take a look at the following resources:
+Se hacen solos:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- **Cada hora**, si hubo cambios (timer `comandas-respaldo`).
+- **En cada corte de caja**.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Quedan en `data/respaldos/`: todos los de las últimas 48 horas y, de ahí para atrás, uno por día durante 90 días. Cada respaldo se verifica antes de guardarse.
 
-## Deploy on Vercel
+**Copia fuera de la máquina (recomendado):** si el disco se muere, los respaldos del mismo disco se mueren con él. Pon en `.env.production` una carpeta en otro disco, por ejemplo una memoria USB que se quede conectada o una carpeta sincronizada con la nube:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```
+RESPALDO_COPIA=/media/usuario/RESPALDOS
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Si la memoria no está conectada, el respaldo normal se hace igual y el aviso queda en `journalctl -u comandas-respaldo`.
+
+```bash
+npm run respaldo                 # respaldar ahora
+npm run respaldo -- lista        # ver los que hay
+```
+
+### Restaurar un respaldo
+
+```bash
+sudo systemctl stop comandas
+npm run respaldo -- lista
+npm run respaldo -- restaurar comandas-2026-12-02_230500-corte.db
+sudo systemctl start comandas
+```
+
+Antes de restaurar se guarda la base actual como respaldo `-previo`, por si acaso. Si el servidor sigue corriendo, el comando se niega.
+
+## Actualizar a una versión nueva
+
+```bash
+bash deploy/actualizar.sh
+```
+
+Respalda, baja los cambios, compila y reinicia. Mejor hacerlo con el local cerrado; las cuentas abiertas y los tickets pendientes se conservan.
+
+## HTTPS (opcional)
+
+Funciona sin HTTPS. Con HTTPS la app se instala en el teléfono como aplicación de pantalla completa y el PIN no viaja en claro por la WiFi. Se pone [Caddy](https://caddyserver.com) delante:
+
+1. `sudo apt install caddy`
+2. En `deploy/Caddyfile` cambia `192.168.1.50` por la IP del servidor; luego `sudo cp deploy/Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy`.
+3. En `.env.production` pon `HOST=127.0.0.1` y `sudo systemctl restart comandas` (así sólo se entra por Caddy).
+4. En cada teléfono, una vez: abre `http://IP/certificado` y descarga el certificado.
+   - **Android:** Ajustes → Seguridad → Cifrado y credenciales → Instalar certificado → Certificado de CA.
+   - **iPhone:** Ajustes → Perfil descargado → Instalar; luego Ajustes → General → Información → Ajustes de confianza de certificados → activarlo.
+5. Desde entonces se entra por `https://IP` (sin `:3000`).
+
+## Cuando algo falla
+
+| Pasa esto | Haz esto |
+| --- | --- |
+| No imprime | Los tickets esperan en cola y salen solos cuando la impresora vuelve. Revisa que esté prendida, con papel y en red. Las pantallas muestran un aviso mientras tanto. |
+| Los teléfonos no conectan | ¿Misma WiFi? ¿Cambió la IP del servidor? `sudo systemctl status comandas` |
+| Ver qué pasó | `journalctl -u comandas -n 100` (o `-f` para verlo en vivo) |
+| Reiniciar | `sudo systemctl restart comandas` |
+| Alguien olvidó su PIN | Admin → Empleados → cambiar PIN |
+| PIN bloqueado (5 intentos fallidos) | Se desbloquea solo a los 5 minutos |
+
+## Configuración
+
+Todo en `.env.production` (ver [.env.example](.env.example)): puerto, impresora (`PRINTER_URL`, `PRINTER_WIDTH`, `PRINTER_CHARSET`), nombre del restaurante para los tickets, zona horaria, ruta de la base y carpetas de respaldo.
+
+## Desarrollo
+
+```bash
+npm install
+npm run dev            # http://localhost:3000; sin PRINTER_URL los tickets salen en la consola
+npm run lint
+npm run build
+```
+
+- Next.js 16 (App Router), React 19, Tailwind 4, SQLite con better-sqlite3 (`data/comandas.db`, no se sube a git).
+- Migraciones en `lib/db/migraciones.mjs`: nunca edites una ya aplicada; agrega una nueva al final.
+- Tiempo real por Server-Sent Events (`/api/eventos`); cola de impresión persistente en la base (`lib/impresion/`).
+- Precios y totales siempre se calculan en el servidor; los teléfonos nunca hablan con la impresora.
