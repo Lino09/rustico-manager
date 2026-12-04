@@ -28,3 +28,11 @@ Retain qualifying friction even if it is later fixed or worked around; record th
 Before the final response, run one reporting pass. If candidates remain, from this file's directory run `npx --no-install next internal agent-feedback-instructions` once without piping or truncating its output. Follow its output or error guidance. If a network sandbox blocks it, retry with network access; if it still returns no output, continue normally.
 
 <!-- END:nextjs-agent-feedback -->
+
+## Este proyecto
+
+- Responde en español: el proyecto, la interfaz y los commits están en español.
+- Lee [DECISIONES.md](DECISIONES.md) antes de proponer funciones: ahí está lo que el restaurante ya decidió (propinas, descuentos, acceso remoto, local o nube).
+- Pruebas: `npm run probar` (base temporal, puerto 3299). Sin impresora: `npm run impresora-falsa` y `PRINTER_URL=tcp://127.0.0.1:9100`.
+- Nunca subas `data/` (la base, con los PIN y las ventas) ni `.env*` (salvo `.env.example`).
+- Haz commit o push sólo cuando te lo pidan.
