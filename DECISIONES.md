@@ -31,11 +31,20 @@ Se descartó entrar al admin desde casa: el sistema se queda dentro del local, s
 - No proponer VPN, túneles ni acceso remoto mientras siga en pie esta decisión.
 - Mandarlo por correo quedó como idea para después: necesitaría encolarse y reintentar como la impresión, porque el local puede no tener internet.
 
+## PIN equivocado: se bloquea la cuenta hasta que un admin la desbloquee
+
+La WiFi del local se comparte con los clientes, así que cualquiera en ella llega a la pantalla de PIN. Se decidió (diciembre de 2026):
+
+- PIN de 6 dígitos para todo PIN nuevo o cambiado (los de 4 que ya existan siguen entrando).
+- Al 5.º PIN equivocado seguido se bloquea **la cuenta**, no las sesiones: quien ya estaba dentro sigue trabajando. No se desbloquea con el tiempo; lo hace un admin (Admin → Empleados) o, si se bloquean todos los admins, el comando `npm run empleados -- desbloquear <id>` en la laptop.
+- Admin muestra un aviso en cuanto alguien queda bloqueado.
+- Se recomendó una red de invitados aislada para los clientes en el router. Mientras no exista, el bloqueo es la defensa; alguien podría bloquear cuentas a propósito, y por eso las sesiones abiertas no se tocan.
+
 ## Pendiente: ¿en el local o en la nube?
 
 Se les presentaron las dos opciones (diciembre de 2026). Depende de qué tan seguido se va el internet en el local:
 
-- **En el local** (lo que hay hoy): una laptop con Ubuntu en la red del restaurante. Sin mensualidad y sin depender de internet. Falta un no-break y una memoria USB fija para los respaldos (`RESPALDO_COPIA`).
+- **En el local** (lo que hay hoy): una laptop con Ubuntu en la red del restaurante. Sin mensualidad y sin depender de internet. Falta un no-break y una memoria USB fija para los respaldos (`RESPALDO_COPIA`). Las actualizaciones se instalan por versiones y regresan solas si la nueva no arranca; `npm run revisar` dice si la máquina está lista para abrir.
 - **En la nube**: un servidor de 2 GB en la Ciudad de México, con dominio y HTTPS real, y un internet de respaldo 4G (unos $450–600 al mes). La impresora necesitaría un puente en el local (túnel WireGuard desde la laptop) o una impresora con nube (Epson TM-m30III con Server Direct Print, Star TSP143IV con CloudPRNT). Antes de abrirlo a internet: límite de intentos de PIN por conexión y aparatos autorizados. Esto revertiría la decisión de arriba.
 
 La impresora todavía no se compra: la recomendada para el local es la 3nStar RPT008 Ethernet (alternativa: Epson TM-T20III Ethernet). Si van por la nube, conviene una de las que imprimen desde internet.

@@ -45,6 +45,7 @@ Después:
 4. Entra a `/admin` y da de alta a los demás empleados (meseros, cocina, caja) con su PIN.
 5. Revisa que todo esté listo: `npm run revisar` (ver abajo).
 6. En cada teléfono o pantalla abre la sección que le toca (por ejemplo `http://192.168.1.50:3000/mesero`) y "Agregar a pantalla de inicio" (o "Instalar app"). Cada sección se instala como app aparte, con su propio ícono y color: Mesero naranja, Cocina rojo, Caja verde, Admin negro. Los originales de los íconos están en `diseno/iconos/`; los tamaños que se sirven, en `public/iconos/`.
+7. Antes de usarlo con clientes, haz un servicio de prueba siguiendo [PRIMER-SERVICIO.md](PRIMER-SERVICIO.md).
 
 ## Inventario de insumos
 
