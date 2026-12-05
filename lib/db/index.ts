@@ -15,7 +15,10 @@ function abrir(): DB {
   fs.mkdirSync(path.dirname(RUTA_DB), { recursive: true });
   const db = new Database(RUTA_DB);
   db.pragma("journal_mode = WAL");
-  db.pragma("synchronous = NORMAL"); // con WAL sigue siendo seguro ante caídas del proceso
+  // FULL: lo que ya se confirmó (un cobro, un corte) sobrevive aunque se vaya la luz o se
+  // congele la máquina. NORMAL sólo aguanta que se caiga el proceso; con el volumen de un
+  // restaurante la diferencia de velocidad no se nota.
+  db.pragma("synchronous = FULL");
   db.pragma("foreign_keys = ON");
   db.pragma("busy_timeout = 5000");
   migrar(db);

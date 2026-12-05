@@ -1,7 +1,8 @@
-// Entrar con PIN, bloqueo por intentos, sesiones, permisos por puesto y defensa contra otras páginas.
+// Entrar con PIN, bloqueo por intentos (hasta que un admin desbloquee), sesiones, permisos por puesto y defensa contra otras páginas.
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
-import { accionAdmin, clienteCon, entrar, iniciarSesion, URL_BASE } from "./ayuda.mjs";
+import { execFileSync } from "node:child_process";
+import { abrirBase, accionAdmin, clienteCon, entrar, escucharEventos, iniciarSesion, URL_BASE } from "./ayuda.mjs";
 
 let admin;
 before(async () => {
@@ -22,11 +23,11 @@ test("la lista de la pantalla de entrada sólo trae nombre y puesto, nunca el PI
 });
 
 test("la cookie de sesión no la lee JavaScript ni viaja desde otros sitios", async () => {
-  const id = await alta("Cookie Prueba", "mesero", "2468");
+  const id = await alta("Cookie Prueba", "mesero", "246824");
   const r = await fetch(`${URL_BASE}/api/sesion`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ empleadoId: id, pin: "2468" }),
+    body: JSON.stringify({ empleadoId: id, pin: "246824" }),
   });
   assert.equal(r.status, 200);
   const cookie = r.headers.getSetCookie().find((c) => c.startsWith("comandas_sesion="));
@@ -34,37 +35,75 @@ test("la cookie de sesión no la lee JavaScript ni viaja desde otros sitios", as
   assert.match(cookie, /SameSite=Strict/i);
 });
 
-test("PIN equivocado: avisa cuántos intentos quedan y al quinto bloquea, aunque luego pongan el bueno", async () => {
-  const id = await alta("Bloqueo Prueba", "mesero", "1357");
-  let r = await iniciarSesion(id, "0000");
+test("PIN equivocado: avisa cuántos intentos quedan y al quinto bloquea la cuenta, aunque luego pongan el bueno", async () => {
+  const id = await alta("Bloqueo Prueba", "mesero", "135713");
+  const otraVez = await iniciarSesion(id, "135713"); // una sesión abierta antes del bloqueo
+  const oyente = await escucharEventos();
+  let r = await iniciarSesion(id, "000000");
   assert.equal(r.status, 401);
   assert.match(r.j.error, /4 intento/);
-  for (let i = 0; i < 3; i++) assert.equal((await iniciarSesion(id, "0000")).status, 401);
-  r = await iniciarSesion(id, "0000");
+  for (let i = 0; i < 3; i++) assert.equal((await iniciarSesion(id, "000000")).status, 401);
+  r = await iniciarSesion(id, "000000");
   assert.equal(r.status, 429, "quinto intento: bloqueado");
-  r = await iniciarSesion(id, "1357");
+  await oyente.esperar((e) => e.tipo === "empleados", "el aviso para la pantalla de admin");
+  oyente.cerrar();
+  r = await iniciarSesion(id, "135713");
   assert.equal(r.status, 429, "bloqueado aunque el PIN sea correcto");
-  assert.match(r.j.error, /Espera \d+ min/);
+  assert.match(r.j.error, /administrador que la desbloquee/);
   assert.equal((await empleadoAdmin(id)).bloqueado, true, "admin lo ve bloqueado");
 
+  // No se desbloquea con el tiempo: queda así hasta que alguien lo quite.
+  const base = await abrirBase();
+  assert.match(base.prepare("SELECT bloqueado_hasta FROM empleados WHERE id = ?").get(id).bloqueado_hasta, /^9999-/);
+  base.close();
+
+  // Quien ya estaba dentro sigue trabajando: se bloquea entrar, no la sesión.
+  assert.equal((await otraVez.cliente.get("/api/comandas")).status, 200);
+
   // Admin le pone un PIN nuevo: se desbloquea, el viejo deja de servir.
-  await accionAdmin(admin, { accion: "empleado.guardar", id, nombre: "Bloqueo Prueba", rol: "mesero", pin: "8642" });
+  await accionAdmin(admin, { accion: "empleado.guardar", id, nombre: "Bloqueo Prueba", rol: "mesero", pin: "864286" });
   assert.equal((await empleadoAdmin(id)).bloqueado, false);
-  assert.equal((await iniciarSesion(id, "1357")).status, 401);
-  assert.equal((await iniciarSesion(id, "8642")).status, 200);
+  assert.equal((await iniciarSesion(id, "135713")).status, 401);
+  assert.equal((await iniciarSesion(id, "864286")).status, 200);
+});
+
+test("desbloquear: sólo un administrador, y el PIN de siempre vuelve a servir", async () => {
+  const id = await alta("Desbloqueo Prueba", "caja", "246813");
+  for (let i = 0; i < 5; i++) await iniciarSesion(id, "000000");
+  assert.equal((await iniciarSesion(id, "246813")).status, 429);
+
+  const caja = await entrar("Caja Prueba");
+  assert.equal((await caja.post("/api/admin", { accion: "empleado.desbloquear", id })).status, 403, "caja no puede");
+  assert.equal((await clienteCon().post("/api/admin", { accion: "empleado.desbloquear", id })).status, 401, "sin sesión tampoco");
+  assert.equal((await empleadoAdmin(id)).bloqueado, true);
+
+  await accionAdmin(admin, { accion: "empleado.desbloquear", id });
+  assert.equal((await empleadoAdmin(id)).bloqueado, false);
+  assert.equal((await iniciarSesion(id, "246813")).status, 200);
+  assert.match((await iniciarSesion(id, "000000")).j.error, /4 intento/, "la cuenta de intentos empieza de cero");
+});
+
+test("rescate en la laptop: el comando desbloquea sin entrar a la app (por si se bloquean todos los administradores)", async () => {
+  const id = await alta("Rescate Prueba", "mesero", "975319");
+  for (let i = 0; i < 5; i++) await iniciarSesion(id, "000000");
+  assert.equal((await iniciarSesion(id, "975319")).status, 429);
+  const salida = execFileSync(process.execPath, ["scripts/empleados.mjs", "desbloquear", String(id)], { encoding: "utf8", env: process.env });
+  assert.match(salida, /desbloqueado/);
+  assert.equal((await iniciarSesion(id, "975319")).status, 200);
+  assert.throws(() => execFileSync(process.execPath, ["scripts/empleados.mjs", "desbloquear", "999999"], { stdio: "pipe", env: process.env }), "un número que no existe falla");
 });
 
 test("un acierto reinicia la cuenta de intentos fallidos", async () => {
-  const id = await alta("Reinicio Prueba", "mesero", "1122");
-  for (let i = 0; i < 4; i++) await iniciarSesion(id, "9999");
-  assert.equal((await iniciarSesion(id, "1122")).status, 200);
-  const r = await iniciarSesion(id, "9999");
+  const id = await alta("Reinicio Prueba", "mesero", "112211");
+  for (let i = 0; i < 4; i++) await iniciarSesion(id, "999999");
+  assert.equal((await iniciarSesion(id, "112211")).status, 200);
+  const r = await iniciarSesion(id, "999999");
   assert.match(r.j.error, /4 intento/, "empieza de nuevo en 5");
 });
 
 test("salir cierra la sesión: la cookie vieja ya no sirve", async () => {
-  const id = await alta("Salir Prueba", "caja", "3344");
-  const { cliente } = await iniciarSesion(id, "3344");
+  const id = await alta("Salir Prueba", "caja", "334433");
+  const { cliente } = await iniciarSesion(id, "334433");
   assert.equal((await cliente.get("/api/sesion")).j.empleado.id, id);
   assert.equal((await cliente.get("/api/caja")).status, 200);
   assert.equal((await cliente.del("/api/sesion")).status, 200);
@@ -73,32 +112,32 @@ test("salir cierra la sesión: la cookie vieja ya no sirve", async () => {
 });
 
 test("cambiarle el PIN o el puesto a alguien le cierra las sesiones que tenga abiertas", async () => {
-  const id = await alta("Cambio Prueba", "caja", "5566");
-  const a = (await iniciarSesion(id, "5566")).cliente;
-  await accionAdmin(admin, { accion: "empleado.guardar", id, nombre: "Cambio Prueba", rol: "caja", pin: "6655" });
+  const id = await alta("Cambio Prueba", "caja", "556655");
+  const a = (await iniciarSesion(id, "556655")).cliente;
+  await accionAdmin(admin, { accion: "empleado.guardar", id, nombre: "Cambio Prueba", rol: "caja", pin: "665566" });
   assert.equal((await a.get("/api/sesion")).status, 401, "PIN nuevo");
 
-  const b = (await iniciarSesion(id, "6655")).cliente;
+  const b = (await iniciarSesion(id, "665566")).cliente;
   await accionAdmin(admin, { accion: "empleado.guardar", id, nombre: "Cambio Prueba", rol: "mesero" });
   assert.equal((await b.get("/api/sesion")).status, 401, "puesto nuevo");
 
-  const c = (await iniciarSesion(id, "6655")).cliente;
+  const c = (await iniciarSesion(id, "665566")).cliente;
   await accionAdmin(admin, { accion: "empleado.guardar", id, nombre: "Cambio Prueba Renombrado", rol: "mesero" });
   assert.equal((await c.get("/api/sesion")).status, 200, "sólo cambiar el nombre no la cierra");
 });
 
 test("dar de baja: no puede entrar, su sesión deja de valer y desaparece de la lista", async () => {
-  const id = await alta("Baja Prueba", "mesero", "7788");
-  const { cliente } = await iniciarSesion(id, "7788");
+  const id = await alta("Baja Prueba", "mesero", "778877");
+  const { cliente } = await iniciarSesion(id, "778877");
   await accionAdmin(admin, { accion: "empleado.activo", id, activo: false });
   assert.equal((await cliente.get("/api/sesion")).status, 401);
-  assert.equal((await iniciarSesion(id, "7788")).status, 401);
+  assert.equal((await iniciarSesion(id, "778877")).status, 401);
   const { empleados } = await (await fetch(`${URL_BASE}/api/empleados`)).json();
   assert.ok(!empleados.some((e) => e.id === id));
 
   // Otro empleado activo ya puede usar ese nombre; dos activos con el mismo, no.
-  await alta("Baja Prueba", "mesero", "7789");
-  const r = await admin.post("/api/admin", { accion: "empleado.guardar", nombre: "Baja Prueba", rol: "caja", pin: "7790" });
+  await alta("Baja Prueba", "mesero", "778977");
+  const r = await admin.post("/api/admin", { accion: "empleado.guardar", nombre: "Baja Prueba", rol: "caja", pin: "779077" });
   assert.equal(r.status, 409);
   assert.match(r.j.error, /Ya hay un empleado activo con ese nombre/);
 });
@@ -114,20 +153,22 @@ test("siempre queda al menos un administrador, y nadie se da de baja a sí mismo
   assert.equal((await admin.get("/api/sesion")).j.empleado.rol, "admin", "sigue igual");
 });
 
-test("alta de empleado: hace falta un PIN de 4 a 6 dígitos", async () => {
+test("alta de empleado: hace falta un PIN de 6 dígitos", async () => {
   let r = await admin.post("/api/admin", { accion: "empleado.guardar", nombre: "Sin PIN Prueba", rol: "mesero" });
   assert.equal(r.status, 422);
   assert.match(r.j.error, /Falta el PIN/);
   r = await admin.post("/api/admin", { accion: "empleado.guardar", nombre: "PIN Corto Prueba", rol: "mesero", pin: "12" });
   assert.equal(r.status, 400);
-  assert.match(r.j.error, /4 a 6 dígitos/);
+  assert.match(r.j.error, /6 dígitos/);
+  r = await admin.post("/api/admin", { accion: "empleado.guardar", nombre: "PIN Viejo Prueba", rol: "mesero", pin: "1234" });
+  assert.equal(r.status, 400, "los de 4 ya no se aceptan para PIN nuevos");
 });
 
 test("cada puesto sólo entra a lo suyo", async () => {
   const mesero = await entrar("Mesero Prueba");
   const caja = await entrar("Caja Prueba");
-  const cocinaId = await alta("Cocina Prueba", "cocina", "4321");
-  const cocina = (await iniciarSesion(cocinaId, "4321")).cliente;
+  const cocinaId = await alta("Cocina Prueba", "cocina", "432143");
+  const cocina = (await iniciarSesion(cocinaId, "432143")).cliente;
   const anonimo = clienteCon();
 
   // Sin sesión: nada que escriba ni lo privado.
@@ -160,7 +201,7 @@ test("cada puesto sólo entra a lo suyo", async () => {
 });
 
 test("peticiones de otra página: se rechazan si no son JSON o vienen de otro origen", async () => {
-  const cuerpo = JSON.stringify({ empleadoId: admin.empleado.id, pin: "9999" });
+  const cuerpo = JSON.stringify({ empleadoId: admin.empleado.id, pin: "999999" });
   let r = await fetch(`${URL_BASE}/api/sesion`, { method: "POST", headers: { "content-type": "text/plain" }, body: cuerpo });
   assert.equal(r.status, 415, "un formulario de otro sitio no puede mandar JSON");
   r = await fetch(`${URL_BASE}/api/sesion`, {

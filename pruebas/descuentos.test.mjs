@@ -105,14 +105,14 @@ test("el mesero necesita el PIN de caja o admin", async () => {
   assert.equal(r.status, 403);
   assert.equal(r.j.pideAutorizacion, true);
 
-  r = await dar(mesero, "/api/cuentas", { ...cuerpo, autoriza: { empleadoId: caja.empleado.id, pin: "0000" } });
+  r = await dar(mesero, "/api/cuentas", { ...cuerpo, autoriza: { empleadoId: caja.empleado.id, pin: "000000" } });
   assert.equal(r.status, 403);
   assert.equal(r.j.autorizacion, true, "PIN equivocado");
 
-  r = await dar(mesero, "/api/cuentas", { ...cuerpo, autoriza: { empleadoId: mesero.empleado.id, pin: "1234" } });
+  r = await dar(mesero, "/api/cuentas", { ...cuerpo, autoriza: { empleadoId: mesero.empleado.id, pin: "123412" } });
   assert.equal(r.status, 403, "otro mesero no puede autorizar");
 
-  r = await dar(mesero, "/api/cuentas", { ...cuerpo, autoriza: { empleadoId: caja.empleado.id, pin: "5678" } });
+  r = await dar(mesero, "/api/cuentas", { ...cuerpo, autoriza: { empleadoId: caja.empleado.id, pin: "567856" } });
   assert.equal(r.status, 200, JSON.stringify(r.j));
   const cu = await cuenta(c.cuentaId);
   assert.equal(cu.descuentoCentavos, 1000);

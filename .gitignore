@@ -41,3 +41,8 @@ yarn-error.log*
 next-env.d.ts
 /data/
 !.env.example
+
+# Versiones compiladas en el servidor (deploy/versiones.sh)
+/versiones/
+/actual
+/actual.nuevo

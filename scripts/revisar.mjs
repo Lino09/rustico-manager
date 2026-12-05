@@ -1,0 +1,187 @@
+#!/usr/bin/env node
+// Revisa que el servidor del restaurante esté listo para el servicio.
+//
+//   npm run revisar
+//
+// Se corre en la máquina del local (la que tiene el servicio comandas). Lee .env.production
+// igual que el servicio. No cambia nada: sólo dice qué está bien (✔), qué conviene revisar (⚠)
+// y qué hay que arreglar antes de abrir (✖).
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import { carpetasRespaldo, listarRespaldos, rutaDb } from "../lib/db/respaldo.mjs";
+
+const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+
+// .env.production manda, como en el servicio (lo ya definido en el entorno, también).
+const archivoEnv = path.join(raiz, ".env.production");
+if (fs.existsSync(archivoEnv)) {
+  for (const linea of fs.readFileSync(archivoEnv, "utf8").split("\n")) {
+    const m = /^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/.exec(linea);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
+  }
+}
+
+let malos = 0;
+let dudosos = 0;
+const bien = (t) => console.log(`  ✔ ${t}`);
+const ojo = (t, como) => {
+  dudosos++;
+  console.log(`  ⚠ ${t}${como ? `\n      → ${como}` : ""}`);
+};
+const mal = (t, como) => {
+  malos++;
+  console.log(`  ✖ ${t}${como ? `\n      → ${como}` : ""}`);
+};
+const sh = (cmd, ...args) => {
+  try {
+    return execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch (e) {
+    return (e.stdout ?? "").toString().trim() || null;
+  }
+};
+const hayLinux = process.platform === "linux" && sh("systemctl", "--version") !== null;
+
+// ---------- El servicio ----------
+console.log("\nServicio");
+const puerto = process.env.PORT || "3000";
+const salud = await fetch(`http://127.0.0.1:${puerto}/api/salud`, { signal: AbortSignal.timeout(3000) })
+  .then((r) => r.json())
+  .catch(() => null);
+if (salud?.ok) bien(`Comandas responde en el puerto ${puerto}`);
+else mal(`Comandas no responde en el puerto ${puerto}`, "sudo systemctl status comandas   y   journalctl -u comandas -n 50");
+if (hayLinux) {
+  if (sh("systemctl", "is-enabled", "comandas") === "enabled") bien("Arranca solo al prender la máquina");
+  else mal("No arranca solo al prender la máquina", "bash deploy/instalar.sh");
+  if (sh("systemctl", "is-active", "comandas-respaldo.timer") === "active") bien("Los respaldos de cada hora están programados");
+  else mal("Los respaldos de cada hora no están programados", "sudo systemctl enable --now comandas-respaldo.timer");
+}
+
+// ---------- Que no se duerma ----------
+if (hayLinux) {
+  console.log("\nQue la máquina no se duerma");
+  const enmascarados = ["sleep.target", "suspend.target", "hibernate.target"].filter((t) => sh("systemctl", "is-enabled", t) === "masked");
+  if (enmascarados.length === 3) bien("La suspensión está bloqueada");
+  else mal("La máquina se puede suspender sola", "bash deploy/instalar.sh (bloquea la suspensión)");
+  if (fs.existsSync("/etc/systemd/logind.conf.d/comandas.conf")) bien("Cerrar la tapa no la duerme (desde el último arranque)");
+  else mal("Cerrar la tapa puede dormirla", "bash deploy/instalar.sh y reiniciar la máquina una vez");
+
+  const fuentes = fs.existsSync("/sys/class/power_supply") ? fs.readdirSync("/sys/class/power_supply") : [];
+  const leer = (f, k) => {
+    try {
+      return fs.readFileSync(`/sys/class/power_supply/${f}/${k}`, "utf8").trim();
+    } catch {
+      return null;
+    }
+  };
+  const corriente = fuentes.filter((f) => leer(f, "type") === "Mains");
+  const baterias = fuentes.filter((f) => leer(f, "type") === "Battery");
+  if (corriente.length && corriente.some((f) => leer(f, "online") === "1")) bien("Conectada a la corriente");
+  else if (corriente.length) mal("Está usando la batería: no está conectada a la corriente", "conecta el cargador; la batería es para los apagones");
+  for (const b of baterias) {
+    const carga = Number(leer(b, "capacity"));
+    const lleno = Number(leer(b, "energy_full") ?? leer(b, "charge_full"));
+    const deFabrica = Number(leer(b, "energy_full_design") ?? leer(b, "charge_full_design"));
+    const salud = lleno && deFabrica ? Math.round((lleno / deFabrica) * 100) : null;
+    const texto = `Batería al ${carga}%${salud ? ` (aguanta ${salud}% de lo que aguantaba nueva)` : ""}`;
+    if (salud !== null && salud < 50) ojo(texto, "con un apagón largo puede no alcanzar: conviene un no-break");
+    else bien(texto);
+  }
+}
+
+// ---------- Impresora ----------
+console.log("\nImpresora");
+const urlImpresora = process.env.PRINTER_URL?.trim();
+if (!urlImpresora) {
+  mal("No hay impresora configurada: las comandas sólo salen en la pantalla de cocina", "pon PRINTER_URL en .env.production y reinicia: sudo systemctl restart comandas");
+} else {
+  const papel = await new Promise((resolve) => {
+    let u;
+    try {
+      u = new URL(urlImpresora);
+    } catch {
+      return resolve({ error: `PRINTER_URL mal escrita (${urlImpresora})` });
+    }
+    const s = net.connect({ host: u.hostname, port: Number(u.port) || 9100 });
+    let conectado = false;
+    s.setTimeout(3000);
+    s.on("connect", () => {
+      conectado = true;
+      s.write(Buffer.from([0x10, 0x04, 0x04]));
+    });
+    s.on("data", (d) => {
+      s.destroy();
+      resolve({ estado: d[0] & 0x60 ? "sin" : d[0] & 0x0c ? "poco" : "ok" });
+    });
+    s.on("timeout", () => {
+      s.destroy();
+      resolve(conectado ? { estado: "?" } : { error: "no contesta" });
+    });
+    s.on("error", (e) => {
+      s.destroy();
+      resolve({ error: e.code ?? e.message });
+    });
+  });
+  if (papel.error) mal(`La impresora (${urlImpresora}) no responde: ${papel.error}`, "¿está prendida, con su cable de red y con la IP fija que dice PRINTER_URL?");
+  else if (papel.estado === "sin") mal("La impresora no tiene papel");
+  else if (papel.estado === "poco") ojo("A la impresora le queda poco papel", "ten un rollo a la mano");
+  else if (papel.estado === "?") ojo("La impresora responde pero no dice si tiene papel");
+  else bien(`La impresora responde y tiene papel (${urlImpresora})`);
+  if (salud?.impresora && !salud.impresora.ok) ojo(`La app reporta un problema de impresión: ${salud.impresora.error}`);
+}
+
+// ---------- Respaldos ----------
+console.log("\nRespaldos");
+const { principal, copia } = carpetasRespaldo();
+const ultimo = (carpeta) => listarRespaldos(carpeta).sort((a, b) => b.mtime - a.mtime)[0];
+const hace = (ms) => {
+  const min = Math.round((Date.now() - ms) / 60_000);
+  return min < 90 ? `hace ${min} min` : min < 48 * 60 ? `hace ${Math.round(min / 60)} h` : `hace ${Math.round(min / 1440)} días`;
+};
+const enPrincipal = fs.existsSync(principal) ? ultimo(principal) : null;
+if (!enPrincipal) ojo("Todavía no hay respaldos", "se hacen solos cada hora si hubo cambios, o ahora con: npm run respaldo");
+else if (Date.now() - enPrincipal.mtime > 26 * 3_600_000) ojo(`El último respaldo es de ${hace(enPrincipal.mtime)}`, "si hubo ventas desde entonces, revisa: journalctl -u comandas-respaldo -n 20");
+else bien(`Último respaldo ${hace(enPrincipal.mtime)} (${enPrincipal.nombre})`);
+
+if (!copia) {
+  mal("Los respaldos sólo están en el disco de esta máquina", "conecta una memoria USB fija y pon su carpeta en RESPALDO_COPIA (.env.production)");
+} else if (!fs.existsSync(copia)) {
+  mal(`La copia fuera de la máquina no está: ${copia}`, "¿está conectada la memoria USB?");
+} else {
+  try {
+    fs.accessSync(copia, fs.constants.W_OK);
+    const enCopia = ultimo(copia);
+    if (enCopia) bien(`Copia en ${copia}, la última ${hace(enCopia.mtime)}`);
+    else ojo(`La carpeta de la copia existe pero está vacía: ${copia}`, "se llena con el siguiente respaldo (o ahora: npm run respaldo)");
+  } catch {
+    mal(`No se puede escribir en la copia: ${copia}`, "revisa los permisos de la memoria USB");
+  }
+}
+
+// ---------- Disco y reloj ----------
+console.log("\nDisco y reloj");
+try {
+  const st = fs.statfsSync(path.dirname(rutaDb()));
+  const libresGb = (st.bavail * st.bsize) / 1e9;
+  if (libresGb < 2) mal(`Quedan ${libresGb.toFixed(1)} GB libres en el disco`, "libera espacio: sin espacio no se guardan ventas ni respaldos");
+  else if (libresGb < 10) ojo(`Quedan ${libresGb.toFixed(1)} GB libres en el disco`);
+  else bien(`${libresGb.toFixed(0)} GB libres en el disco`);
+} catch {
+  ojo("No pude revisar el espacio en disco");
+}
+if (hayLinux) {
+  const sincronizado = sh("timedatectl", "show", "-p", "NTPSynchronized", "--value");
+  const hora = new Date().toLocaleString("es-MX", { timeZone: process.env.RESTAURANTE_TZ || "America/Mexico_City" });
+  if (sincronizado === "yes") bien(`La hora está sincronizada (${hora})`);
+  else ojo(`La hora no se ha sincronizado con internet: ${hora}`, "si está mal, los reportes caen en el día equivocado; corrígela en la configuración de Ubuntu");
+}
+
+console.log(
+  malos
+    ? `\n✖ Hay ${malos} cosa(s) que arreglar antes de abrir${dudosos ? ` y ${dudosos} por revisar` : ""}.\n`
+    : dudosos
+      ? `\n⚠ Todo funciona; ${dudosos} cosa(s) por revisar.\n`
+      : "\n✔ Todo listo para el servicio.\n",
+);
+process.exit(malos ? 1 : 0);

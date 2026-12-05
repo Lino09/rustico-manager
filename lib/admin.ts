@@ -134,9 +134,10 @@ export const AccionSchema = z.discriminatedUnion("accion", [
     id: id.optional(),
     nombre,
     rol: z.enum(["mesero", "cocina", "caja", "admin"]),
-    pin: z.string().regex(PIN_VALIDO, "El PIN debe tener de 4 a 6 dígitos").optional(),
+    pin: z.string().regex(PIN_VALIDO, "El PIN debe tener 6 dígitos").optional(),
   }),
   z.object({ accion: z.literal("empleado.activo"), id, activo: z.boolean() }),
+  z.object({ accion: z.literal("empleado.desbloquear"), id }),
 ]);
 export type Accion = z.infer<typeof AccionSchema>;
 
@@ -335,6 +336,11 @@ function aplicar(a: Accion, yo: Empleado) {
         c.prepare(`DELETE FROM sesiones WHERE empleado_id = ?`).run(a.id);
       }
       c.prepare(`UPDATE empleados SET activo = ?, fallos = 0, bloqueado_hasta = NULL WHERE id = ?`).run(a.activo ? 1 : 0, a.id);
+      return;
+    }
+    case "empleado.desbloquear": {
+      existe("empleados", a.id);
+      c.prepare(`UPDATE empleados SET fallos = 0, bloqueado_hasta = NULL WHERE id = ?`).run(a.id);
       return;
     }
   }

@@ -153,12 +153,16 @@ function partir(linea) {
   for (let i = 0; i < linea.length; i++) {
     const ch = linea[i];
     if (comillas) {
-      if (ch === '"' && linea[i + 1] === '"') (actual += '"'), i++;
-      else if (ch === '"') comillas = false;
+      if (ch === '"' && linea[i + 1] === '"') {
+        actual += '"';
+        i++;
+      } else if (ch === '"') comillas = false;
       else actual += ch;
     } else if (ch === '"') comillas = true;
-    else if (ch === ",") celdas.push(actual), (actual = "");
-    else actual += ch;
+    else if (ch === ",") {
+      celdas.push(actual);
+      actual = "";
+    } else actual += ch;
   }
   celdas.push(actual);
   return celdas;
@@ -168,7 +172,7 @@ async function sesionAdmin() {
   if (galleta) return galleta;
   const { empleados } = await (await fetch(`${URL_BASE}/api/empleados`)).json();
   const e = empleados.find((x) => x.nombre === "Admin Prueba");
-  const r = await fetch(`${URL_BASE}/api/sesion`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empleadoId: e.id, pin: "9999" }) });
+  const r = await fetch(`${URL_BASE}/api/sesion`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ empleadoId: e.id, pin: "999999" }) });
   galleta = { cookie: r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ") };
   return galleta;
 }

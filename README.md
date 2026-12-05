@@ -15,6 +15,7 @@ Sistema de comandas para el restaurante: los meseros toman pedidos en el celular
 - **IP fija** para esa computadora: en el router, "reservar IP" (DHCP reservation) para ella. Si la IP cambia, los teléfonos no la encuentran.
 - **Node.js 20 o más nuevo** (`node -v`).
 - La impresora térmica de 80 mm conectada por red (puerto 9100), también con IP fija.
+- **WiFi aparte para clientes** (red de invitados con aislamiento, casi todos los routers la traen): los teléfonos del personal en una red y los clientes en otra, sin acceso a la computadora de Comandas. Si la WiFi se comparte con clientes, cualquiera en ella llega a la pantalla de PIN.
 
 ## Instalar (una vez)
 
@@ -24,15 +25,26 @@ cd rustico
 bash deploy/instalar.sh
 ```
 
-El script instala dependencias, compila, crea `.env.production` (a partir de `.env.example`) y deja Comandas como servicio: arranca solo al prender la máquina y se reinicia si se cae. Al final muestra la dirección para los teléfonos, por ejemplo `http://192.168.1.50:3000`.
+El script instala dependencias, compila, crea `.env.production` (a partir de `.env.example`) y deja Comandas como servicio: arranca solo al prender la máquina y se reinicia si se cae. También bloquea la suspensión y hace que cerrar la tapa no duerma la laptop (eso último vale desde el siguiente reinicio de la máquina). Al final muestra la dirección para los teléfonos, por ejemplo `http://192.168.1.50:3000`.
+
+Cómo queda la carpeta:
+
+```
+rustico/
+  data/                 la base y los respaldos: ninguna versión los toca
+  .env.production       la configuración
+  versiones/<commit>/   cada versión compilada (se guardan las últimas 3)
+  actual -> versiones/… de aquí corre el servicio
+```
 
 Después:
 
 1. Edita `.env.production`: sobre todo `PRINTER_URL` con la IP de la impresora. Luego `sudo systemctl restart comandas`.
-2. Crea el primer administrador: `npm run empleados -- agregar admin 1234 TuNombre`.
+2. Crea el primer administrador: `npm run empleados -- agregar admin 123456 TuNombre` (el PIN es de 6 números).
 3. Carga el menú (sólo la primera vez; después se edita en Admin): `npm run menu -- cargar scripts/menu-rustico.json`.
 4. Entra a `/admin` y da de alta a los demás empleados (meseros, cocina, caja) con su PIN.
-5. En cada teléfono o pantalla abre la sección que le toca (por ejemplo `http://192.168.1.50:3000/mesero`) y "Agregar a pantalla de inicio" (o "Instalar app"). Cada sección se instala como app aparte, con su propio ícono y color: Mesero naranja, Cocina rojo, Caja verde, Admin negro. Los originales de los íconos están en `diseno/iconos/`; los tamaños que se sirven, en `public/iconos/`.
+5. Revisa que todo esté listo: `npm run revisar` (ver abajo).
+6. En cada teléfono o pantalla abre la sección que le toca (por ejemplo `http://192.168.1.50:3000/mesero`) y "Agregar a pantalla de inicio" (o "Instalar app"). Cada sección se instala como app aparte, con su propio ícono y color: Mesero naranja, Cocina rojo, Caja verde, Admin negro. Los originales de los íconos están en `diseno/iconos/`; los tamaños que se sirven, en `public/iconos/`.
 
 ## Inventario de insumos
 
@@ -109,13 +121,24 @@ sudo systemctl start comandas
 
 Antes de restaurar se guarda la base actual como respaldo `-previo`, por si acaso. Si el servidor sigue corriendo, el comando se niega.
 
+## Antes de abrir: `npm run revisar`
+
+```bash
+npm run revisar
+```
+
+No cambia nada; sólo revisa y dice qué está bien (✔), qué conviene ver (⚠) y qué hay que arreglar antes de abrir (✖): que el servicio responda y arranque solo, que la máquina no se pueda dormir, que esté conectada a la corriente (y cómo está la batería), que la impresora conteste y tenga papel, que haya respaldos recientes y copia fuera de la máquina, espacio en disco y la hora.
+
 ## Actualizar a una versión nueva
 
 ```bash
-bash deploy/actualizar.sh
+bash deploy/actualizar.sh             # baja la versión nueva y cambia a ella
+bash deploy/actualizar.sh regresar    # vuelve a la versión anterior
 ```
 
-Respalda, baja los cambios, compila y reinicia. Mejor hacerlo con el local cerrado; las cuentas abiertas y los tickets pendientes se conservan.
+La versión nueva se compila en su propia carpeta mientras la actual sigue atendiendo; si no compila, no pasa nada. Luego hace un respaldo, cambia y reinicia: unos segundos de "Sin conexión" en los teléfonos, que reenvían solos. Si la nueva no responde, regresa sola a la anterior. Aun así, mejor hacerlo con el local cerrado. Las cuentas abiertas y los tickets pendientes se conservan.
+
+Regla para quien programa: los cambios a la base sólo **agregan** (tablas, columnas), nunca borran ni renombran. Así una versión anterior sigue funcionando con la base de una más nueva y `regresar` siempre es seguro.
 
 ## HTTPS (opcional)
 
@@ -138,7 +161,9 @@ Funciona sin HTTPS. Con HTTPS la app se instala en el teléfono como aplicación
 | Ver qué pasó | `journalctl -u comandas -n 100` (o `-f` para verlo en vivo) |
 | Reiniciar | `sudo systemctl restart comandas` |
 | Alguien olvidó su PIN | Admin → Empleados → cambiar PIN |
-| PIN bloqueado (5 intentos fallidos) | Se desbloquea solo a los 5 minutos |
+| Cuenta bloqueada (5 PIN equivocados seguidos) | No se desbloquea sola. Admin muestra un aviso; en Admin → Empleados → "Desbloquear" (o ponerle PIN nuevo si no fue esa persona quien se equivocó). Quien ya estaba dentro sigue trabajando: se bloquea entrar, no las sesiones abiertas. |
+| Se bloquearon todos los administradores | En la computadora de Comandas: `npm run empleados -- listar` y `npm run empleados -- desbloquear <número>` |
+| La actualización salió mal | `bash deploy/actualizar.sh regresar` |
 
 ## Configuración
 
@@ -156,6 +181,8 @@ npm run impresora-falsa  # impresora de mentira en el puerto 9100; los tickets s
 ```
 
 - Sin la impresora a la mano: `npm run impresora-falsa` y arranca la app con `PRINTER_URL=tcp://127.0.0.1:9100`. Muestra cada ticket como saldría en el papel (letra grande, notas en negativo, ñ y acentos con la misma tabla `PRINTER_CHARSET`) y desde su página se puede apagar o dejarla sin papel para ver los avisos y la cola de reintentos.
+
+- Las pruebas también cubren lo que pasa en un servicio de verdad: el servidor que se cae de golpe a media impresión, la impresora apagada o sin papel (`pruebas/reinicio.test.mjs`) y una actualización que no compila o no arranca (`pruebas/actualizar.test.mjs`, con un repositorio de git de mentira).
 
 - Las pruebas (`pruebas/*.test.mjs`, con `node --test`) no tocan `data/comandas.db`: `scripts/probar.mjs` crea una base nueva con empleados de prueba y el menú, levanta el servidor en el puerto 3299 y la borra al terminar. No se corren en el servidor del restaurante.
 

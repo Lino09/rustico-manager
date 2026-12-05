@@ -10,7 +10,7 @@ export function Entrada({
   aviso,
   onEntrar,
   roles = ROLES_QUE_TOMAN_PEDIDOS,
-  sinNadie = "No hay meseros dados de alta. En la computadora del local: npm run empleados -- agregar mesero 1234 Nombre",
+  sinNadie = "No hay meseros dados de alta. En la computadora del local: npm run empleados -- agregar mesero 123456 Nombre",
 }: {
   aviso?: string;
   onEntrar: (e: Empleado) => void;

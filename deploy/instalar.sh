@@ -18,23 +18,41 @@ if [ -z "$NODE" ]; then echo "Falta Node.js 20 o más nuevo (https://nodejs.org)
 MAYOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
 if [ "$MAYOR" -lt 20 ]; then echo "Node.js $MAYOR es muy viejo; hace falta 20 o más nuevo." >&2; exit 1; fi
 USUARIO="$(id -un)"
+# shellcheck source=versiones.sh
+source "$DIR/deploy/versiones.sh"
 
-echo "==> Instalando dependencias"
-npm ci
-echo "==> Compilando"
-npm run build
+echo "==> Instalando dependencias de los comandos (npm run empleados, respaldo, revisar…)"
+npm ci --no-audit --no-fund
+VERSION="$(git rev-parse --short HEAD)"
+echo "==> Compilando la versión $VERSION en versiones/$VERSION"
+preparar_version "$VERSION"
 
 if [ ! -f .env.production ]; then
   cp .env.example .env.production
   echo "==> Creé .env.production a partir de .env.example: revisa PRINTER_URL y lo demás."
 fi
 mkdir -p data
+# El servicio corre de `actual`; las actualizaciones compilan aparte y sólo cambian este enlace.
+ln -sfn "versiones/$VERSION" "$DIR/actual.nuevo"
+mv -Tf "$DIR/actual.nuevo" "$DIR/actual"
 
 echo "==> Instalando servicios de systemd"
 for u in comandas.service comandas-respaldo.service comandas-respaldo.timer; do
   sed -e "s|__DIR__|$DIR|g" -e "s|__USUARIO__|$USUARIO|g" -e "s|__NODE__|$NODE|g" "deploy/$u" | sudo tee "/etc/systemd/system/$u" >/dev/null
 done
 sudo systemctl daemon-reload
+
+echo "==> Que la máquina no se duerma: es el servidor del restaurante"
+# Sin esto, Ubuntu suspende la laptop al cerrar la tapa o tras un rato sin usarla, y el
+# sistema se cae en pleno servicio. Bloquear los modos de suspensión vale desde ya; lo de la
+# tapa, desde el siguiente arranque (reiniciar systemd-logind cerraría la sesión gráfica).
+sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null 2>&1
+sudo mkdir -p /etc/systemd/logind.conf.d
+printf '%s\n' '# Lo pone Comandas (deploy/instalar.sh): la máquina es el servidor del restaurante.' \
+  '[Login]' 'HandleLidSwitch=ignore' 'HandleLidSwitchExternalPower=ignore' 'HandleLidSwitchDocked=ignore' \
+  'HandleSuspendKey=ignore' 'HandleHibernateKey=ignore' 'IdleAction=ignore' |
+  sudo tee /etc/systemd/logind.conf.d/comandas.conf >/dev/null
+
 sudo systemctl enable comandas.service comandas-respaldo.timer
 sudo systemctl restart comandas.service
 sudo systemctl start comandas-respaldo.timer
@@ -49,7 +67,8 @@ for _ in $(seq 1 30); do
     echo "Desde los teléfonos (misma red WiFi):"
     for ip in $(hostname -I); do case "$ip" in *:*) ;; *) echo "   http://$ip:$PUERTO" ;; esac; done
     echo
-    echo "Si aún no hay empleados:  npm run empleados -- agregar admin 1234 TuNombre"
+    echo "Si aún no hay empleados:  npm run empleados -- agregar admin 123456 TuNombre"
+    echo "Para revisar que todo esté bien (impresora, respaldos, suspensión…):  npm run revisar"
     exit 0
   fi
   sleep 1

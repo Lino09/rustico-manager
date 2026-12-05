@@ -343,7 +343,7 @@ export default function PantallaCocina() {
                   ? `${yo.nombre} es mesero y no puede marcar comandas. Entra con el PIN de cocina, caja o un administrador.`
                   : "Entra para marcar comandas como listas o reimprimir. En esta pantalla la sesión dura 30 días."
               }
-              sinNadie="No hay usuario de cocina. En la computadora del local: npm run empleados -- agregar cocina 1234 Cocina"
+              sinNadie="No hay usuario de cocina. En la computadora del local: npm run empleados -- agregar cocina 123456 Cocina"
               onEntrar={(e) => {
                 setYo(e);
                 setPidiendoEntrada(false);

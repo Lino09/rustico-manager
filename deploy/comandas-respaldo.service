@@ -8,6 +8,8 @@ Description=Respaldo de la base de Comandas
 Type=oneshot
 User=__USUARIO__
 WorkingDirectory=__DIR__
+Environment=DB_PATH=__DIR__/data/comandas.db
+Environment=RESPALDO_DIR=__DIR__/data/respaldos
 EnvironmentFile=-__DIR__/.env.production
 ExecStart=__NODE__ __DIR__/scripts/respaldo.mjs si-cambio
 Nice=10

@@ -28,7 +28,9 @@ export type Cambio =
   /** Rondas que cocina no marcó y el sistema dio por servidas: salen de la pantalla de cocina. */
   | { tipo: "cocina.servidas"; comandaIds: number[] }
   /** Se abrió o cerró el turno de caja. */
-  | { tipo: "turno" };
+  | { tipo: "turno" }
+  /** Cambió algo de los empleados que Admin muestra (p. ej. alguien quedó bloqueado). */
+  | { tipo: "empleados" };
 
 /**
  * `seq` crece con cada cambio. Las respuestas de estado completo (p. ej.

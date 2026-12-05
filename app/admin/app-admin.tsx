@@ -12,7 +12,7 @@ import { Inventario } from "./inventario";
 import { Opciones } from "./opciones";
 import { Platillos } from "./platillos";
 import { Reportes } from "./reportes";
-import { claseBotonPrincipal, ListaOrdenable, type Hacer } from "./ui";
+import { claseBotonPrincipal, claseBotonSecundario, ListaOrdenable, type Hacer } from "./ui";
 
 const PESTANAS = [
   { id: "reportes", nombre: "Reportes" },
@@ -35,8 +35,11 @@ export default function AppAdmin() {
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
   const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [impresora, setImpresora] = useState<EstadoImpresora | null>(null);
+  // `cargar` se declara abajo; el evento llega mucho después del primer render.
+  const recargar = useRef<() => void>(() => {});
   useEventos((e) => {
     if (e.tipo === "hola" || e.tipo === "impresora") setImpresora(e.impresora);
+    if (e.tipo === "empleados") recargar.current();
   });
 
   const avisar = (texto: string, error = false) => {
@@ -64,6 +67,7 @@ export default function AppAdmin() {
   }, []);
 
   useEffect(() => {
+    recargar.current = cargar;
     cargar();
   }, [cargar]);
 
@@ -123,13 +127,15 @@ export default function AppAdmin() {
     return (
       <Entrada
         roles={["admin"]}
-        sinNadie="No hay administradores. En la computadora del local: npm run empleados -- agregar admin 1234 Nombre"
+        sinNadie="No hay administradores. En la computadora del local: npm run empleados -- agregar admin 123456 Nombre"
         onEntrar={() => cargar()}
       />
     );
   }
 
   if (!estado || !yo) return <p className="p-6 text-stone-500">Cargando…</p>;
+
+  const bloqueados = estado.empleados.filter((e) => e.activo && e.bloqueado);
 
   const contar = (categoriaId: number) => {
     const n = estado.productos.filter((p) => p.activo && p.categoriaId === categoriaId).length;
@@ -167,6 +173,21 @@ export default function AppAdmin() {
         {impresora && (!impresora.configurada || !impresora.ok) && (
           <div className="mb-4">
             <AvisoImpresora impresora={impresora} detalle />
+          </div>
+        )}
+        {bloqueados.length > 0 && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-amber-100 px-4 py-3 text-amber-950 ring-1 ring-amber-300">
+            <p className="min-w-0 flex-1">
+              <strong>
+                {bloqueados.map((e) => e.nombre).join(", ")} {bloqueados.length === 1 ? "está bloqueado" : "están bloqueados"}
+              </strong>{" "}
+              por equivocarse de PIN 5 veces seguidas. Si no fue {bloqueados.length === 1 ? "esa persona" : "una de ellas"}, alguien está intentando entrar.
+            </p>
+            {pestana !== "empleados" && (
+              <button onClick={() => setPestana("empleados")} className={claseBotonSecundario}>
+                Ver en Empleados
+              </button>
+            )}
           </div>
         )}
         {pestana === "reportes" && <Reportes avisar={avisar} onSinSesion={sinSesion} />}

@@ -11,7 +11,8 @@
     "menu": "node scripts/menu.mjs",
     "respaldo": "node scripts/respaldo.mjs",
     "probar": "node scripts/probar.mjs",
-    "impresora-falsa": "node scripts/impresora-falsa.mjs"
+    "impresora-falsa": "node scripts/impresora-falsa.mjs",
+    "revisar": "node scripts/revisar.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

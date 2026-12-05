@@ -9,6 +9,9 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    // Versiones compiladas en el servidor (deploy/versiones.sh): copias completas del proyecto.
+    "versiones/**",
+    "actual/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

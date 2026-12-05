@@ -1,33 +1,69 @@
 #!/usr/bin/env bash
-# Instala una versión nueva: respalda, baja los cambios, compila y reinicia.
-#   bash deploy/actualizar.sh
-# Si algo sale mal, el servidor sigue con la versión anterior hasta el reinicio.
+# Instala una versión nueva sin arriesgar la que está corriendo.
+#   bash deploy/actualizar.sh             baja la versión nueva, la compila aparte y cambia a ella
+#   bash deploy/actualizar.sh regresar    vuelve a la versión anterior
+#
+# Mientras se compila, el servicio sigue normal. El cambio tarda unos segundos (los teléfonos
+# ven "Sin conexión" y reenvían solos). Si la nueva no responde, regresa sola a la anterior.
+# La base (data/) no se toca; los cambios a la base sólo agregan cosas, así que una versión
+# anterior sigue funcionando con ella. Antes de cambiar se hace un respaldo, por si acaso.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$DIR"
+# shellcheck source=versiones.sh
+source "$DIR/deploy/versiones.sh"
+RESPALDAR="${COMANDAS_RESPALDAR:-sudo systemctl start comandas-respaldo.service}"
+
 if [ "$(id -u)" -eq 0 ]; then echo "Córrelo como tu usuario normal, sin sudo." >&2; exit 1; fi
+if [ ! -L "$DIR/actual" ]; then
+  echo "Esta instalación no usa carpetas de versiones todavía. Corre primero:  bash deploy/instalar.sh" >&2
+  exit 1
+fi
 
-echo "Se va a compilar y reiniciar el servidor: por un par de minutos los teléfonos pueden ver"
-echo "\"Sin conexión\" (lo que envíen se guarda y sale solo al volver). Mejor con el local cerrado."
-read -r -p "¿Seguir? [s/N] " respuesta
-case "$respuesta" in s | S | si | sí | SI | Sí) ;; *) echo "Cancelado."; exit 0 ;; esac
+if [ "${1:-}" = "regresar" ]; then
+  anterior="$(cat "$VERSIONES/.anterior" 2>/dev/null || true)"
+  if [ -z "$anterior" ] || [ ! -f "$VERSIONES/$anterior/.lista" ]; then
+    echo "No hay una versión anterior guardada a la cual regresar." >&2
+    exit 1
+  fi
+  echo "==> Regresando de $(version_actual) a $anterior"
+  cambiar_a "$anterior"
+  echo "Listo: corriendo $anterior."
+  exit 0
+fi
 
-echo "==> Respaldo antes de actualizar"
-# Con el servicio: usa la misma configuración (.env.production) que el timer.
-sudo systemctl start comandas-respaldo.service
-journalctl -u comandas-respaldo -n 3 --no-pager -o cat || true
+if [ -z "${COMANDAS_SIN_PREGUNTAR:-}" ]; then
+  echo "Se va a bajar y compilar la versión nueva (el servicio sigue normal mientras tanto)."
+  echo "Al final se reinicia: unos segundos de \"Sin conexión\" en los teléfonos."
+  read -r -p "¿Seguir? [s/N] " respuesta
+  case "$respuesta" in s | S | si | sí | SI | Sí) ;; *) echo "Cancelado."; exit 0 ;; esac
+fi
+
 echo "==> Bajando cambios"
-git pull --ff-only
-echo "==> Dependencias y compilación"
-npm ci
-npm run build
-echo "==> Reiniciando (las cuentas y la cola de impresión se conservan)"
-sudo systemctl restart comandas
-PUERTO="$(grep -E '^PORT=' .env.production 2>/dev/null | tail -1 | cut -d= -f2 || true)"
-PUERTO="${PUERTO:-3000}"
-for _ in $(seq 1 30); do
-  if curl -fsS "http://127.0.0.1:$PUERTO/api/salud" >/dev/null 2>&1; then echo "Listo: versión $(git log -1 --format='%h %s')"; exit 0; fi
-  sleep 1
-done
-echo "No respondió en 30 s. Revisa:  journalctl -u comandas -n 50" >&2
-exit 1
+git fetch --quiet
+nueva="$(git rev-parse --short @{u})"
+actual="$(version_actual)"
+if [ "$nueva" = "$actual" ]; then
+  echo "Ya está corriendo la versión más nueva ($actual)."
+  exit 0
+fi
+echo "    De $actual a $nueva: $(git log -1 --format=%s "$nueva")"
+
+echo "==> Compilando $nueva aparte (el servicio sigue atendiendo)"
+preparar_version "$nueva"
+
+echo "==> Respaldo antes de cambiar"
+$RESPALDAR || echo "    (no se pudo respaldar; revisa journalctl -u comandas-respaldo)" >&2
+
+echo "==> Cambiando a $nueva"
+cambiar_a "$nueva"
+
+echo "==> Poniendo al día los comandos (npm run empleados, respaldo, revisar…)"
+# El servicio ya corre de versiones/; esto sólo afecta a los comandos de la carpeta del proyecto.
+if git merge --ff-only --quiet "$nueva" && "$NPM" ci --no-audit --no-fund >/dev/null; then
+  echo "    Listos."
+else
+  echo "    No se pudieron poner al día (el servicio está bien). Revisa con:  git status" >&2
+fi
+limpiar_versiones
+echo "Listo: corriendo $nueva ($(git log -1 --format=%s "$nueva")). Para volver atrás:  bash deploy/actualizar.sh regresar"

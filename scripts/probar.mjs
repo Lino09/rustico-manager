@@ -56,9 +56,9 @@ let servidor;
 let codigo = 1;
 try {
   // Empleados de prueba (pruebas/ayuda.mjs los conoce por nombre) y el menú real.
-  correr("scripts/empleados.mjs", "agregar", "admin", "9999", "Admin", "Prueba");
-  correr("scripts/empleados.mjs", "agregar", "caja", "5678", "Caja", "Prueba");
-  correr("scripts/empleados.mjs", "agregar", "mesero", "1234", "Mesero", "Prueba");
+  correr("scripts/empleados.mjs", "agregar", "admin", "999999", "Admin", "Prueba");
+  correr("scripts/empleados.mjs", "agregar", "caja", "567856", "Caja", "Prueba");
+  correr("scripts/empleados.mjs", "agregar", "mesero", "123412", "Mesero", "Prueba");
   correr("scripts/menu.mjs", "cargar", "scripts/menu-rustico.json");
 
   const log = fs.openSync(path.join(tmp, "servidor.log"), "w");

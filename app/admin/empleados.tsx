@@ -66,7 +66,7 @@ function FormEmpleado({
   const [nombre, setNombre] = useState(empleado?.nombre ?? "");
   const [rol, setRol] = useState<Rol>(empleado?.rol ?? "mesero");
   const [pin, setPin] = useState("");
-  const pinValido = /^\d{4,6}$/.test(pin);
+  const pinValido = /^\d{6}$/.test(pin);
   const valido = nombre.trim() !== "" && (empleado ? pin === "" || pinValido : pinValido);
 
   async function guardar() {
@@ -108,6 +108,22 @@ function FormEmpleado({
         </>
       }
     >
+      {empleado?.bloqueado && (
+        <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950 ring-1 ring-amber-200">
+          <p>
+            <strong>Bloqueado:</strong> se equivocaron de PIN 5 veces seguidas con su nombre. Si fue {empleado.nombre}, desbloquéalo. Si no, alguien
+            está intentando entrar: mejor ponle un PIN nuevo abajo (eso también lo desbloquea).
+          </p>
+          <button
+            onClick={async () => {
+              if (await hacer({ accion: "empleado.desbloquear", id: empleado.id })) onCerrar();
+            }}
+            className={`${claseBotonSecundario} mt-2`}
+          >
+            Desbloquear
+          </button>
+        </div>
+      )}
       <Campo etiqueta="Nombre" ayuda="Como aparece en la pantalla de entrada y en las comandas.">
         <input value={nombre} onChange={(e) => setNombre(e.target.value)} className={claseInput} autoFocus={!empleado} />
       </Campo>
@@ -130,18 +146,17 @@ function FormEmpleado({
       </fieldset>
       <Campo
         etiqueta={empleado ? "PIN nuevo" : "PIN"}
-        ayuda={empleado ? "Déjalo vacío para no cambiarlo. Si lo cambias, se le cierra la sesión en su teléfono." : "4 a 6 números. Díselo en persona."}
+        ayuda={empleado ? "Déjalo vacío para no cambiarlo. Si lo cambias, se le cierra la sesión en su teléfono." : "6 números. Díselo en persona."}
       >
         <input
           value={pin}
           onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
           inputMode="numeric"
           autoComplete="off"
-          placeholder={empleado ? "Sin cambio" : "1234"}
+          placeholder={empleado ? "Sin cambio" : "123456"}
           className={`${claseInput} tracking-widest ${pin && !pinValido ? "border-red-500" : ""}`}
         />
       </Campo>
-      {empleado?.bloqueado && <p className="text-sm text-amber-800">Está bloqueado por intentos fallidos. Ponerle un PIN nuevo lo desbloquea.</p>}
     </Hoja>
   );
 }

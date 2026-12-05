@@ -262,16 +262,16 @@ test("cancelar siendo mesero: hace falta el PIN de caja o admin", async () => {
   assert.equal(r.status, 403);
   assert.equal(r.j.pideAutorizacion, true);
 
-  r = await cancelar(mesero, c.id, { ...linea, autoriza: { empleadoId: caja.empleado.id, pin: "0000" } });
+  r = await cancelar(mesero, c.id, { ...linea, autoriza: { empleadoId: caja.empleado.id, pin: "000000" } });
   assert.equal(r.status, 403);
   assert.equal(r.j.autorizacion, true, "PIN equivocado del supervisor (la sesión del mesero sigue bien)");
   assert.equal((await mesero.get("/api/sesion")).status, 200);
 
-  r = await cancelar(mesero, c.id, { ...linea, autoriza: { empleadoId: mesero.empleado.id, pin: "1234" } });
+  r = await cancelar(mesero, c.id, { ...linea, autoriza: { empleadoId: mesero.empleado.id, pin: "123412" } });
   assert.equal(r.status, 403);
   assert.match(r.j.error, /no puede autorizar/, "un mesero no autoriza");
 
-  r = await cancelar(mesero, c.id, { ...linea, autoriza: { empleadoId: caja.empleado.id, pin: "5678" } });
+  r = await cancelar(mesero, c.id, { ...linea, autoriza: { empleadoId: caja.empleado.id, pin: "567856" } });
   assert.equal(r.status, 200, JSON.stringify(r.j));
   const fila = base.prepare(`SELECT empleado_id, autorizo_id FROM cancelaciones WHERE comanda_id = ?`).get(c.id);
   assert.deepEqual([fila.empleado_id, fila.autorizo_id], [mesero.empleado.id, caja.empleado.id], "queda quién pidió y quién autorizó");
