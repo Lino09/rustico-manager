@@ -16,7 +16,8 @@ Si algo de aquí falla, no se abre con Comandas ese día: se anota qué pasó y 
 ## 2. Teléfonos y pantallas
 
 - [ ] Cada teléfono de mesero tiene instalada la app Mesero (ícono naranja) y entra con su PIN.
-- [ ] La pantalla de cocina tiene Cocina (rojo); caja tiene Caja (verde).
+- [ ] La pantalla de cocina tiene Cocina (rojo) y ya entró con el PIN de cocina (dura 30 días); caja tiene Caja (verde).
+- [ ] Desde un teléfono **sin** entrar con PIN no se ven las comandas.
 - [ ] Los teléfonos del personal están en la WiFi del personal. Si existe red de invitados, un teléfono conectado a ella **no** debe abrir Comandas.
 
 ## 3. Un servicio completo

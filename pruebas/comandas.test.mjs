@@ -195,7 +195,7 @@ test("a qué cuenta va: de otra mesa, cerrada o mesa con varias cuentas sin eleg
 });
 
 test("la comanda nueva le llega en vivo a cocina y a los demás teléfonos", async () => {
-  const oyente = await escucharEventos();
+  const oyente = await escucharEventos(caja);
   try {
     const c = await pedir(mesero, mesa(1), [{ productoId: menu.sencillos[0].id, cantidad: 1 }], aparte());
     const e = await oyente.esperar((x) => x.tipo === "comanda.creada" && x.comanda.id === c.id, "comanda.creada");

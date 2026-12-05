@@ -128,7 +128,7 @@ test("cancelar algo que cocina no marcó: quien cancela dice si ya se había pre
 
 test("sin impresora, todos los teléfonos lo saben", async () => {
   const ctl = new AbortController();
-  const r = await fetch(`${process.env.PRUEBA_URL ?? "http://127.0.0.1:3299"}/api/eventos`, { signal: ctl.signal });
+  const r = await fetch(`${process.env.PRUEBA_URL ?? "http://127.0.0.1:3299"}/api/eventos`, { signal: ctl.signal, headers: { cookie: caja.cookie } });
   const lector = r.body.getReader();
   let texto = "";
   while (!texto.includes("\n\n")) texto += new TextDecoder().decode((await lector.read()).value);

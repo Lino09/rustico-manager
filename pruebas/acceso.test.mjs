@@ -38,7 +38,7 @@ test("la cookie de sesión no la lee JavaScript ni viaja desde otros sitios", as
 test("PIN equivocado: avisa cuántos intentos quedan y al quinto bloquea la cuenta, aunque luego pongan el bueno", async () => {
   const id = await alta("Bloqueo Prueba", "mesero", "135713");
   const otraVez = await iniciarSesion(id, "135713"); // una sesión abierta antes del bloqueo
-  const oyente = await escucharEventos();
+  const oyente = await escucharEventos(admin);
   let r = await iniciarSesion(id, "000000");
   assert.equal(r.status, 401);
   assert.match(r.j.error, /4 intento/);
@@ -172,7 +172,7 @@ test("cada puesto sólo entra a lo suyo", async () => {
   const anonimo = clienteCon();
 
   // Sin sesión: nada que escriba ni lo privado.
-  for (const ruta of ["/api/caja", "/api/admin", "/api/reportes?periodo=hoy", "/api/inventario", "/api/cuentas"]) {
+  for (const ruta of ["/api/caja", "/api/admin", "/api/reportes?periodo=hoy", "/api/inventario", "/api/cuentas", "/api/comandas", "/api/eventos"]) {
     assert.equal((await anonimo.get(ruta)).status, 401, `sin sesión ${ruta}`);
   }
   assert.equal((await anonimo.post("/api/comandas", {})).status, 401);
@@ -226,4 +226,32 @@ test("peticiones de otra página: se rechazan si no son JSON o vienen de otro or
   assert.equal(r.status, 403);
   const { mesas } = await (await fetch(`${URL_BASE}/api/mesas`)).json();
   assert.ok(!mesas.some((m) => m.nombre === "Mesa Intrusa"));
+});
+
+test("el canal en vivo pide sesión y se corta en cuanto la sesión termina", async () => {
+  const sinSesion = await fetch(`${URL_BASE}/api/eventos`, { signal: AbortSignal.timeout(3000) });
+  assert.equal(sinSesion.status, 401, "alguien en la WiFi sin PIN no ve las comandas");
+  const ajena = await fetch(`${URL_BASE}/api/eventos`, { headers: { cookie: "comandas_sesion=inventada" }, signal: AbortSignal.timeout(3000) });
+  assert.equal(ajena.status, 401, "ni con una cookie inventada");
+
+  const id = await alta("Canal Prueba", "mesero", "314159");
+  const { cliente } = await iniciarSesion(id, "314159");
+  const oyente = await escucharEventos(cliente);
+  oyente.cerrar();
+
+  // Al salir, el stream que tenía abierto se cierra solo (se revisa cada 5 s).
+  const ctl = new AbortController();
+  const r = await fetch(`${URL_BASE}/api/eventos`, { headers: { cookie: cliente.cookie }, signal: ctl.signal });
+  assert.equal(r.status, 200);
+  const lector = r.body.getReader();
+  await lector.read(); // el hola
+  assert.equal((await cliente.del("/api/sesion")).status, 200);
+  const fin = await Promise.race([
+    (async () => {
+      for (;;) if ((await lector.read()).done) return "cerrado";
+    })(),
+    new Promise((res) => setTimeout(() => res("sigue abierto"), 8000)),
+  ]);
+  ctl.abort();
+  assert.equal(fin, "cerrado");
 });

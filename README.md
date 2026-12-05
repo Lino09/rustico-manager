@@ -5,7 +5,7 @@ Sistema de comandas para el restaurante: los meseros toman pedidos en el celular
 | Pantalla | Dirección | Quién |
 | --- | --- | --- |
 | Mesero | `/mesero` | meseros, caja, admin |
-| Cocina | `/cocina` | pantalla fija en cocina (para tocar botones: cocina, caja o admin) |
+| Cocina | `/cocina` | pantalla fija en cocina; se entra una vez con el PIN de cocina (dura 30 días) |
 | Caja | `/caja` | caja, admin |
 | Admin | `/admin` | admin: reportes, menú, agotados, mesas, empleados, inventario |
 

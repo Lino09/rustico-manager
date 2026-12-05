@@ -239,7 +239,7 @@ export default function AppMesero() {
         setListas((ls) => ls.filter((l) => l.id !== c.id)); // cocina deshizo el "listo"
       }
     }
-  });
+  }, hayEmpleado);
 
   const enVuelo = useRef(false);
   const envioActual = useRef<EnvioPendiente | null>(envio);

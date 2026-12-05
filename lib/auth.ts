@@ -124,7 +124,8 @@ export function cerrarSesion(token: string) {
   db().prepare(`DELETE FROM sesiones WHERE token_hash = ?`).run(sha256(token));
 }
 
-function empleadoDeToken(token: string): Empleado | null {
+/** Empleado dueño de esta sesión, si sigue vigente (no venció, no salió, no lo dieron de baja). */
+export function empleadoDeToken(token: string): Empleado | null {
   return (
     (db()
       .prepare(

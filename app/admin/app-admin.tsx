@@ -40,7 +40,7 @@ export default function AppAdmin() {
   useEventos((e) => {
     if (e.tipo === "hola" || e.tipo === "impresora") setImpresora(e.impresora);
     if (e.tipo === "empleados") recargar.current();
-  });
+  }, !!yo);
 
   const avisar = (texto: string, error = false) => {
     clearTimeout(timerAviso.current);

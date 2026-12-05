@@ -38,6 +38,8 @@ La WiFi del local se comparte con los clientes, así que cualquiera en ella lleg
 - PIN de 6 dígitos para todo PIN nuevo o cambiado (los de 4 que ya existan siguen entrando).
 - Al 5.º PIN equivocado seguido se bloquea **la cuenta**, no las sesiones: quien ya estaba dentro sigue trabajando. No se desbloquea con el tiempo; lo hace un admin (Admin → Empleados) o, si se bloquean todos los admins, el comando `npm run empleados -- desbloquear <id>` en la laptop.
 - Admin muestra un aviso en cuanto alguien queda bloqueado.
+- Ver las comandas también pide sesión (la lista y el canal en vivo): la pantalla de cocina entra una vez con su PIN, que dura 30 días. Al salir, cambiar el PIN o dar de baja a alguien, su canal en vivo se corta en segundos.
+- El PIN y la sesión viajan sin cifrar por `http://`: en una WiFi que conocen los clientes se pueden capturar. Lo resuelven la red de invitados o HTTPS (Caddy, en el README); pendiente decidir cuál.
 - Se recomendó una red de invitados aislada para los clientes en el router. Mientras no exista, el bloqueo es la defensa; alguien podría bloquear cuentas a propósito, y por eso las sesiones abiertas no se tocan.
 
 ## Pendiente: ¿en el local o en la nube?

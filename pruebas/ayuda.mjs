@@ -100,10 +100,11 @@ export async function asegurarTurno(caja, fondoCentavos = 50_000) {
   }
 }
 
-/** Escucha /api/eventos hasta que llegue un evento que cumpla `pred`. */
-export async function escucharEventos() {
+/** Escucha /api/eventos (pide sesión: `cliente` de entrar()/clienteCon()). */
+export async function escucharEventos(cliente) {
   const ctl = new AbortController();
-  const r = await fetch(`${URL_BASE}/api/eventos`, { signal: ctl.signal });
+  const r = await fetch(`${URL_BASE}/api/eventos`, { signal: ctl.signal, headers: { cookie: cliente.cookie } });
+  if (r.status !== 200) throw new Error(`/api/eventos respondió ${r.status}`);
   const lector = r.body.getReader();
   const recibidos = [];
   let resto = "";

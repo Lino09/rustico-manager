@@ -89,7 +89,7 @@ export default function AppCaja() {
       clearTimeout(timerRecarga.current);
       timerRecarga.current = setTimeout(cargar, 250);
     }
-  });
+  }, !!yo);
 
   const hacer: HacerCaja = async (accion) => {
     try {

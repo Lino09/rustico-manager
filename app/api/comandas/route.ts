@@ -13,6 +13,9 @@ import { rechazarPeticionAjena } from "@/lib/peticion";
 
 export async function GET() {
   await connection();
+  if (!(await sesionActual())) {
+    return Response.json({ error: "Entra con tu PIN", codigo: "sin-sesion" }, { status: 401 });
+  }
   // Lista y seq en el mismo tick (sin await en medio): la lista incluye
   // exactamente los cambios hasta ese seq. Antes se limpian las rondas que ya se dan
   // por servidas, para que cocina no vea las viejas mientras llega el siguiente barrido.

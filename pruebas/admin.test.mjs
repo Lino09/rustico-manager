@@ -160,7 +160,7 @@ async function mandarAMesa(mesaId, productoId) {
 }
 
 test("cambios de menú o mesas avisan a los teléfonos para que recarguen", async () => {
-  const oyente = await escucharEventos();
+  const oyente = await escucharEventos(admin);
   try {
     await accionAdmin(admin, { accion: "categoria.guardar", nombre: "Aviso prueba" });
     await oyente.esperar((e) => e.tipo === "catalogo", "el aviso de catálogo");

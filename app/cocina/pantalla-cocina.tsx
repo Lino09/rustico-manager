@@ -54,50 +54,9 @@ export default function PantallaCocina() {
   const [ahora, setAhora] = useState(() => Date.now());
   const [impresora, setImpresora] = useState<EstadoImpresora | null>(null);
 
-  // Mientras se carga la lista completa, los cambios que llegan se guardan aquí;
-  // al llegar la lista se aplican sólo los posteriores a ella (seq mayor).
-  const cargando = useRef(false);
-  const enEspera = useRef<EventoCambio[]>([]);
-  const generacion = useRef(0);
-  const timerRecarga = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  const recargar = useCallback(function cargar() {
-    clearTimeout(timerRecarga.current);
-    const gen = ++generacion.current;
-    cargando.current = true;
-    enEspera.current = [];
-    fetch("/api/comandas", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((j: { comandas: Comanda[]; seq: number }) => {
-        if (gen !== generacion.current) return; // ya hay una recarga más nueva
-        let lista = j.comandas;
-        for (const e of enEspera.current) if (e.seq > j.seq) lista = aplicar(lista, e);
-        enEspera.current = [];
-        cargando.current = false;
-        setComandas(lista);
-      })
-      .catch(() => {
-        if (gen === generacion.current) timerRecarga.current = setTimeout(cargar, 2_000);
-      });
-  }, []);
-
-  useEffect(() => () => clearTimeout(timerRecarga.current), []);
-
-  const conectado = useEventos((e) => {
-    if (e.tipo === "hola" || e.tipo === "impresora") setImpresora(e.impresora);
-    if (e.tipo === "hola") recargar();
-    else if (cargando.current) enEspera.current.push(e);
-    else setComandas((cs) => (cs ? aplicar(cs, e) : cs));
-  });
-
-  useEffect(() => {
-    const t = setInterval(() => setAhora(Date.now()), 30_000);
-    return () => clearInterval(t);
-  }, []);
-
-  // ---------- Sesión: la pantalla se ve siempre; para tocar botones hay que entrar ----------
-  // Si en este aparato quedó abierta la sesión de un mesero (no puede marcar listo), se trata
-  // como si no hubiera nadie: se pide el PIN de cocina, caja o admin.
+  // ---------- Sesión: para ver las comandas hay que entrar (dura 30 días en cocina) ----------
+  // Si en este aparato quedó abierta la sesión de un mesero, ve las comandas pero no puede
+  // marcar listo: para eso se pide el PIN de cocina, caja o admin.
   const [yo, setYoEstado] = useState<Empleado | null | undefined>(undefined);
   // `accion` la lee de aquí: una acción que quedó esperando el PIN corre con la sesión nueva.
   const yoRef = useRef<Empleado | null | undefined>(undefined);
@@ -114,6 +73,54 @@ export default function PantallaCocina() {
       .then((r) => (r.ok ? r.json().then((j: { empleado: Empleado }) => setYo(j.empleado)) : setYo(null)))
       .catch(() => setYo(null));
   }, [setYo]);
+
+  // Mientras se carga la lista completa, los cambios que llegan se guardan aquí;
+  // al llegar la lista se aplican sólo los posteriores a ella (seq mayor).
+  const cargando = useRef(false);
+  const enEspera = useRef<EventoCambio[]>([]);
+  const generacion = useRef(0);
+  const timerRecarga = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const recargar = useCallback(function cargar() {
+    clearTimeout(timerRecarga.current);
+    const gen = ++generacion.current;
+    cargando.current = true;
+    enEspera.current = [];
+    fetch("/api/comandas", { cache: "no-store" })
+      .then((r) => {
+        if (r.status === 401) {
+          setYo(null);
+          return null;
+        }
+        return r.ok ? r.json() : Promise.reject();
+      })
+      .then((j: { comandas: Comanda[]; seq: number } | null) => {
+        if (!j) return; // sin sesión: se pide el PIN
+        if (gen !== generacion.current) return; // ya hay una recarga más nueva
+        let lista = j.comandas;
+        for (const e of enEspera.current) if (e.seq > j.seq) lista = aplicar(lista, e);
+        enEspera.current = [];
+        cargando.current = false;
+        setComandas(lista);
+      })
+      .catch(() => {
+        if (gen === generacion.current) timerRecarga.current = setTimeout(cargar, 2_000);
+      });
+  }, [setYo]);
+
+  useEffect(() => () => clearTimeout(timerRecarga.current), []);
+
+  const conectado = useEventos((e) => {
+    if (e.tipo === "hola" || e.tipo === "impresora") setImpresora(e.impresora);
+    if (e.tipo === "hola") recargar();
+    else if (cargando.current) enEspera.current.push(e);
+    else setComandas((cs) => (cs ? aplicar(cs, e) : cs));
+  }, !!yo);
+
+  useEffect(() => {
+    const t = setInterval(() => setAhora(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
 
   const [aviso, setAviso] = useState<{ texto: string; deshacer?: () => void } | null>(null);
   const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -195,9 +202,9 @@ export default function PantallaCocina() {
           </span>
         )}
         {yo && <span className="text-sm text-stone-400">{yo.nombre}</span>}
-        {(yo === null || (yo && !puedeMarcar)) && (
+        {yo && !puedeMarcar && (
           <button onClick={() => setPidiendoEntrada(true)} className="min-h-11 rounded-lg bg-stone-700 px-4 text-sm font-semibold">
-            {yo ? "Entrar como cocina" : "Entrar"}
+            Entrar como cocina
           </button>
         )}
       </header>
@@ -209,7 +216,7 @@ export default function PantallaCocina() {
         </div>
       )}
 
-      {comandas === null ? (
+      {yo === null ? null : comandas === null ? (
         <p className="text-stone-400">Cargando…</p>
       ) : comandas.length === 0 ? (
         <p className="mt-20 text-center text-xl text-stone-500">Sin comandas pendientes</p>
@@ -327,8 +334,8 @@ export default function PantallaCocina() {
         </div>
       )}
 
-      {pidiendoEntrada && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4" onClick={() => setPidiendoEntrada(false)}>
+      {(pidiendoEntrada || yo === null) && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4" onClick={() => yo && setPidiendoEntrada(false)}>
           <div
             role="dialog"
             aria-modal="true"
@@ -341,7 +348,7 @@ export default function PantallaCocina() {
               aviso={
                 yo && !puedeMarcar
                   ? `${yo.nombre} es mesero y no puede marcar comandas. Entra con el PIN de cocina, caja o un administrador.`
-                  : "Entra para marcar comandas como listas o reimprimir. En esta pantalla la sesión dura 30 días."
+                  : "Entra para ver las comandas. En esta pantalla la sesión dura 30 días."
               }
               sinNadie="No hay usuario de cocina. En la computadora del local: npm run empleados -- agregar cocina 123456 Cocina"
               onEntrar={(e) => {

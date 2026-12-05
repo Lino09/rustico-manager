@@ -7,9 +7,13 @@ import type { Evento } from "../eventos-tipos";
  * Escucha /api/eventos. EventSource se reconecta solo; cada vez que conecta
  * llega un evento "hola" y conviene recargar el estado completo, porque los
  * eventos ocurridos mientras estaba desconectado no se reenvían.
+ *
+ * El stream pide sesión: con `activo = false` (nadie ha entrado) no se conecta, y al
+ * entrar se conecta. Si el servidor lo rechaza (la sesión venció), EventSource ya no
+ * reintenta por su cuenta: se reintenta aquí cada pocos segundos.
  * Devuelve si el stream está conectado.
  */
-export function useEventos(alEvento: (e: Evento) => void): boolean {
+export function useEventos(alEvento: (e: Evento) => void, activo = true): boolean {
   const manejador = useRef(alEvento);
   const [conectado, setConectado] = useState(false);
 
@@ -18,20 +22,34 @@ export function useEventos(alEvento: (e: Evento) => void): boolean {
   });
 
   useEffect(() => {
-    const fuente = new EventSource("/api/eventos");
-    fuente.onmessage = (m) => {
-      let e: Evento;
-      try {
-        e = JSON.parse(m.data);
-      } catch {
-        return;
-      }
-      if (e.tipo === "hola") setConectado(true);
-      manejador.current(e);
+    if (!activo) return;
+    let fuente: EventSource | null = null;
+    let reintento: ReturnType<typeof setTimeout> | undefined;
+    const abrir = () => {
+      const f = new EventSource("/api/eventos");
+      fuente = f;
+      f.onmessage = (m) => {
+        let e: Evento;
+        try {
+          e = JSON.parse(m.data);
+        } catch {
+          return;
+        }
+        if (e.tipo === "hola") setConectado(true);
+        manejador.current(e);
+      };
+      f.onerror = () => {
+        setConectado(false);
+        if (f.readyState === EventSource.CLOSED) reintento = setTimeout(abrir, 5_000);
+      };
     };
-    fuente.onerror = () => setConectado(false);
-    return () => fuente.close();
-  }, []);
+    abrir();
+    return () => {
+      clearTimeout(reintento);
+      fuente?.close();
+      setConectado(false);
+    };
+  }, [activo]);
 
-  return conectado;
+  return activo && conectado;
 }
