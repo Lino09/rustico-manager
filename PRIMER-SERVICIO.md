@@ -6,7 +6,7 @@ Si algo de aquí falla, no se abre con Comandas ese día: se anota qué pasó y 
 
 ## 1. Instalar
 
-- [ ] La laptop tiene IP fija (reservada en el router) y la impresora también.
+- [ ] La laptop tiene IP fija (reservada en el router) y la impresora también (las dos, si hay una en caja).
 - [ ] `bash deploy/instalar.sh` terminó sin errores.
 - [ ] **Reiniciar la laptop una vez** (para que cerrar la tapa no la duerma) y comprobar que Comandas arrancó solo: abrir la dirección en un teléfono sin tocar la laptop.
 - [ ] `.env.production` tiene `PRINTER_URL` con la IP de la impresora y `RESPALDO_COPIA` con la carpeta de la memoria USB.
@@ -35,6 +35,7 @@ Hacerlas ahora, a propósito, para ver que se recupera solo.
 
 - [ ] **Sin papel**: se quita el rollo y se pide algo. Las pantallas avisan "sin papel". Se pone el rollo: el ticket sale solo, una vez.
 - [ ] **Impresora apagada**: se apaga, se piden dos cosas, se prende. Salen las dos, en orden.
+- [ ] **Si hay impresora en caja**: la comanda sale en cocina y la cuenta en caja. Con la de caja apagada, cocina sigue imprimiendo y caja ve el aviso; al prenderla sale la cuenta.
 - [ ] **Se va el internet**: se desconecta el cable de internet del router (no la luz). Todo sigue funcionando igual: Comandas no usa internet.
 - [ ] **Se reinicia el router**: se apaga el router con un pedido a medio mandar. El teléfono dice "Todavía no sabemos si cocina la recibió" y lo reintenta solo al volver la WiFi; en cocina aparece **una** vez.
 - [ ] **Se va la luz**: se desconecta el cargador de la laptop. Sigue funcionando con la batería y `npm run revisar` dice "Está usando la batería". Se vuelve a conectar.

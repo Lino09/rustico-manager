@@ -53,6 +53,7 @@ export default function AppCaja() {
   const [cobrando, setCobrando] = useState<Cuenta | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
   const [impresora, setImpresora] = useState<EstadoImpresora | null>(null);
+  const [impresoraCaja, setImpresoraCaja] = useState<EstadoImpresora | null>(null);
   const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const avisar = useCallback((texto: string, error = false) => {
@@ -84,7 +85,10 @@ export default function AppCaja() {
   const timerRecarga = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timerRecarga.current), []);
   const conectado = useEventos((e) => {
-    if (e.tipo === "hola" || e.tipo === "impresora") setImpresora(e.impresora);
+    if (e.tipo === "hola" || e.tipo === "impresora") {
+      setImpresora(e.impresora);
+      setImpresoraCaja(e.impresoraCaja ?? null);
+    }
     if (["hola", "turno", "cuenta.actualizada", "comanda.creada", "comanda.actualizada"].includes(e.tipo)) {
       clearTimeout(timerRecarga.current);
       timerRecarga.current = setTimeout(cargar, 250);
@@ -181,6 +185,11 @@ export default function AppCaja() {
       {impresora && (!impresora.configurada || !impresora.ok) && (
         <div className="mt-3">
           <AvisoImpresora impresora={impresora} />
+        </div>
+      )}
+      {impresoraCaja && !impresoraCaja.ok && (
+        <div className="mt-3">
+          <AvisoImpresora impresora={impresoraCaja} cual="caja" />
         </div>
       )}
 

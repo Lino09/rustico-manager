@@ -2,7 +2,7 @@ import { db } from "../db";
 import { publicar } from "../eventos";
 import type { EstadoImpresora, Impresion } from "../eventos-tipos";
 import { ErrorPermanente, renderizar } from "./plantillas";
-import { errorConfigImpresora, hayImpresora, imprimirEnConsola, imprimirEnTermica } from "./salida";
+import { type ConfigImpresora, impresoraCaja, impresoraCocina, imprimirEnConsola, imprimirEnTermica } from "./salida";
 
 type Trabajo = {
   id: number;
@@ -18,38 +18,47 @@ const SONDEO_MS = 5_000; // red de seguridad por si alguna señal se pierde
 const ESPERA_BASE_MS = 5_000;
 const ESPERA_MAX_MS = 60_000;
 
+/** Lo que sale en la impresora de caja, si hay una aparte. Todo lo demás va a cocina. */
+const TIPOS_CAJA = ["cuenta", "corte"];
+
 const ahora = () => new Date().toISOString();
 
+/**
+ * La cola de UNA impresora: sus trabajos salen en orden estricto y, si la impresora falla,
+ * esperan sin detener a la otra impresora. `tipos`/`excepto` dicen qué trabajos le tocan.
+ */
 class ColaImpresion {
   private ocupado = false;
   private otraVuelta = false;
   private timer: NodeJS.Timeout | null = null;
-  private impresora: EstadoImpresora = { ok: true, error: null, configurada: hayImpresora };
+  estado: EstadoImpresora;
+  private readonly filtroSql: string;
+  private readonly filtroTipos: string;
+  private readonly etiqueta: string;
 
-  estadoImpresora(): EstadoImpresora {
-    return this.impresora;
+  constructor(
+    private readonly impresora: ConfigImpresora,
+    filtro: { tipos: string[] } | { excepto: string[] },
+    private readonly alCambiarEstado: () => void,
+    hayDos: boolean,
+  ) {
+    this.estado = { ok: true, error: null, configurada: impresora.url !== "" };
+    this.filtroSql = "tipos" in filtro ? "IN" : "NOT IN";
+    this.filtroTipos = JSON.stringify("tipos" in filtro ? filtro.tipos : filtro.excepto);
+    this.etiqueta = hayDos ? `[impresión ${impresora.nombre}]` : "[impresión]";
   }
 
   private marcarImpresora(ok: boolean, error: string | null) {
-    if (this.impresora.ok === ok && this.impresora.error === error) return;
-    this.impresora = { ok, error, configurada: hayImpresora };
-    if (ok) console.log("[impresión] la impresora volvió");
-    publicar({ tipo: "impresora", impresora: this.impresora });
+    if (this.estado.ok === ok && this.estado.error === error) return;
+    this.estado = { ok, error, configurada: this.estado.configurada };
+    if (ok) console.log(`${this.etiqueta} la impresora volvió`);
+    this.alCambiarEstado();
   }
 
   iniciar() {
-    // Lo que quedó a medias cuando se cayó el proceso pudo haber salido o no:
-    // se reimprime marcado como posible duplicado. Mejor duplicado que perdido.
-    const { changes } = db()
-      .prepare(
-        `UPDATE trabajos_impresion
-         SET estado = 'pendiente', posible_duplicado = 1, siguiente_intento_en = ?
-         WHERE estado = 'imprimiendo'`,
-      )
-      .run(ahora());
-    if (changes) console.warn(`[impresión] ${changes} trabajo(s) interrumpido(s); se reimprimen como posible duplicado`);
-    console.log(`[impresión] cola iniciada (${hayImpresora ? process.env.PRINTER_URL : "sin impresora: salida a consola"})`);
-    if (errorConfigImpresora) console.error(`[impresión] ${errorConfigImpresora}`);
+    const { url, errorConfig } = this.impresora;
+    console.log(`${this.etiqueta} cola iniciada (${url || "sin impresora: salida a consola"})`);
+    if (errorConfig) console.error(`${this.etiqueta} ${errorConfig}`);
     this.despertar();
   }
 
@@ -73,14 +82,16 @@ class ColaImpresion {
     try {
       for (;;) {
         this.otraVuelta = false;
-        // Orden estricto: siempre el pendiente más antiguo, aunque esté en espera.
+        // Orden estricto: siempre el pendiente más antiguo de esta impresora, aunque esté en espera.
         const t = db()
           .prepare(
             `SELECT id, comanda_id AS comandaId, tipo, contenido, intentos, posible_duplicado AS posibleDuplicado,
                     siguiente_intento_en AS siguienteIntentoEn
-             FROM trabajos_impresion WHERE estado = 'pendiente' ORDER BY id LIMIT 1`,
+             FROM trabajos_impresion
+             WHERE estado = 'pendiente' AND tipo ${this.filtroSql} (SELECT value FROM json_each(?))
+             ORDER BY id LIMIT 1`,
           )
-          .get() as Trabajo | undefined;
+          .get(this.filtroTipos) as Trabajo | undefined;
         if (!t) break;
 
         const faltaMs = Date.parse(t.siguienteIntentoEn) - Date.now();
@@ -92,7 +103,7 @@ class ColaImpresion {
         if (!exito) break; // la impresora falló: no insistir con los siguientes ahora
       }
     } catch (e) {
-      console.error("[impresión] error inesperado en la cola", e);
+      console.error(`${this.etiqueta} error inesperado en la cola`, e);
     } finally {
       this.ocupado = false;
       this.programar(this.otraVuelta ? 0 : espera);
@@ -112,7 +123,7 @@ class ColaImpresion {
 
     try {
       const bloques = renderizar(t.tipo, t.contenido, t.posibleDuplicado === 1);
-      if (hayImpresora) await imprimirEnTermica(bloques);
+      if (this.impresora.url) await imprimirEnTermica(bloques, this.impresora);
       else imprimirEnConsola(bloques, `trabajo #${t.id} (${t.tipo}), intento ${t.intentos + 1}`);
 
       conexion
@@ -127,7 +138,7 @@ class ColaImpresion {
         conexion
           .prepare(`UPDATE trabajos_impresion SET estado = 'fallido', ultimo_error = ? WHERE id = ?`)
           .run(mensaje, t.id);
-        console.error(`[impresión] trabajo #${t.id} fallido sin reintento: ${mensaje}`);
+        console.error(`${this.etiqueta} trabajo #${t.id} fallido sin reintento: ${mensaje}`);
         this.avisar(t, { estado: "fallido", error: mensaje });
         return true; // no es culpa de la impresora; seguir con el siguiente
       }
@@ -137,7 +148,7 @@ class ColaImpresion {
           `UPDATE trabajos_impresion SET estado = 'pendiente', ultimo_error = ?, siguiente_intento_en = ? WHERE id = ?`,
         )
         .run(mensaje, new Date(Date.now() + espera).toISOString(), t.id);
-      console.warn(`[impresión] trabajo #${t.id} intento ${t.intentos + 1} falló (${mensaje}); reintento en ${espera / 1000}s`);
+      console.warn(`${this.etiqueta} trabajo #${t.id} intento ${t.intentos + 1} falló (${mensaje}); reintento en ${espera / 1000}s`);
       this.avisar(t, { estado: "reintentando", error: mensaje });
       this.marcarImpresora(false, mensaje);
       return false;
@@ -145,11 +156,59 @@ class ColaImpresion {
   }
 }
 
+/** Las impresoras del local: la de cocina y, si se configuró aparte, la de caja. */
+class Impresoras {
+  private readonly cocina: ColaImpresion;
+  private readonly caja: ColaImpresion | null;
+
+  constructor() {
+    const avisar = () =>
+      publicar({ tipo: "impresora", impresora: this.estadoImpresora(), impresoraCaja: this.estadoImpresoraCaja() });
+    if (impresoraCaja) {
+      this.cocina = new ColaImpresion(impresoraCocina, { excepto: TIPOS_CAJA }, avisar, true);
+      this.caja = new ColaImpresion(impresoraCaja, { tipos: TIPOS_CAJA }, avisar, true);
+    } else {
+      this.cocina = new ColaImpresion(impresoraCocina, { excepto: [] }, avisar, false);
+      this.caja = null;
+    }
+  }
+
+  iniciar() {
+    // Lo que quedó a medias cuando se cayó el proceso pudo haber salido o no:
+    // se reimprime marcado como posible duplicado. Mejor duplicado que perdido.
+    const { changes } = db()
+      .prepare(
+        `UPDATE trabajos_impresion
+         SET estado = 'pendiente', posible_duplicado = 1, siguiente_intento_en = ?
+         WHERE estado = 'imprimiendo'`,
+      )
+      .run(ahora());
+    if (changes) console.warn(`[impresión] ${changes} trabajo(s) interrumpido(s); se reimprimen como posible duplicado`);
+    this.cocina.iniciar();
+    this.caja?.iniciar();
+  }
+
+  despertar() {
+    this.cocina.despertar();
+    this.caja?.despertar();
+  }
+
+  /** La de cocina (o la única). */
+  estadoImpresora(): EstadoImpresora {
+    return this.cocina.estado;
+  }
+
+  /** La de caja; null si no hay una aparte. */
+  estadoImpresoraCaja(): EstadoImpresora | null {
+    return this.caja?.estado ?? null;
+  }
+}
+
 // Un solo worker por proceso, aunque `next dev` vuelva a evaluar este módulo.
-const g = globalThis as unknown as { __colaImpresion?: ColaImpresion };
+const g = globalThis as unknown as { __colaImpresion?: Impresoras };
 
 export function iniciarColaImpresion() {
   if (g.__colaImpresion) return;
-  g.__colaImpresion = new ColaImpresion();
+  g.__colaImpresion = new Impresoras();
   g.__colaImpresion.iniciar();
 }

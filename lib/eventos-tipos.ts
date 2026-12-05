@@ -13,7 +13,8 @@ export type EstadoImpresora = {
 
 /** Un cambio de estado. El servidor le pone un número (`seq`) al publicarlo. */
 export type Cambio =
-  | { tipo: "impresora"; impresora: EstadoImpresora }
+  /** `impresora`: la de cocina (o la única). `impresoraCaja`: la de caja si hay una aparte, si no null. */
+  | { tipo: "impresora"; impresora: EstadoImpresora; impresoraCaja?: EstadoImpresora | null }
   | { tipo: "comanda.creada"; comanda: Comanda }
   /**
    * Cambió una comanda ya enviada: lista en cocina, cancelación, reimpresión, se pasó a otra
@@ -40,5 +41,5 @@ export type Cambio =
 export type EventoCambio = Cambio & { seq: number };
 
 export type Evento =
-  | { tipo: "hola"; impresora: EstadoImpresora | null } // al (re)conectar: recargar estado completo
+  | { tipo: "hola"; impresora: EstadoImpresora | null; impresoraCaja?: EstadoImpresora | null } // al (re)conectar: recargar estado completo
   | EventoCambio;

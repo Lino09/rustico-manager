@@ -106,6 +106,7 @@ export function VistaMesa({
   const imprimirCuenta = async (cu: Cuenta) => {
     setOcupado(-cu.id);
     let error: string | null = null;
+    let enCaja = false;
     try {
       const r = await fetch("/api/cuentas", {
         method: "POST",
@@ -113,12 +114,14 @@ export function VistaMesa({
         body: JSON.stringify({ accion: "imprimir", cuentaId: cu.id }),
         signal: AbortSignal.timeout(10_000),
       });
-      if (!r.ok) error = (await r.json().catch(() => ({}))).error ?? `Error ${r.status}`;
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) error = j.error ?? `Error ${r.status}`;
+      enCaja = j.enCaja === true;
     } catch {
       error = "Sin conexión con el servidor; no se imprimió";
     }
     setOcupado(null);
-    setMensaje(error ? { texto: error, error: true } : { texto: `Imprimiendo la cuenta${cu.nombre ? ` de ${cu.nombre}` : ""} (${pesos(cu.pendienteCentavos)})`, error: false });
+    setMensaje(error ? { texto: error, error: true } : { texto: `Imprimiendo la cuenta${cu.nombre ? ` de ${cu.nombre}` : ""} (${pesos(cu.pendienteCentavos)})${enCaja ? " en caja" : ""}`, error: false });
   };
 
   return (

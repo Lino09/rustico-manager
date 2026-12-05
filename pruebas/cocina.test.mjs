@@ -136,4 +136,5 @@ test("sin impresora, todos los teléfonos lo saben", async () => {
   const hola = JSON.parse(texto.split("\n").find((l) => l.startsWith("data: ")).slice(6));
   assert.equal(hola.tipo, "hola");
   assert.equal(hola.impresora.configurada, false);
+  assert.equal(hola.impresoraCaja, null, "sin PRINTER_CAJA_URL no hay impresora de caja aparte");
 });

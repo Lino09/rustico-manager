@@ -166,9 +166,20 @@ Funciona sin HTTPS. Con HTTPS la app se instala en el teléfono como aplicación
 | Se bloquearon todos los administradores | En la computadora de Comandas: `npm run empleados -- listar` y `npm run empleados -- desbloquear <número>` |
 | La actualización salió mal | `bash deploy/actualizar.sh regresar` |
 
+## Dos impresoras (cocina y caja)
+
+Con una sola impresora todo sale por ella. Para poner otra en caja, en `.env.production`:
+
+```
+PRINTER_URL=tcp://192.168.1.60:9100        # cocina: comandas y avisos de cambio de mesa
+PRINTER_CAJA_URL=tcp://192.168.1.61:9100   # caja: cuentas y cortes
+```
+
+y `sudo systemctl restart comandas`. Cada una con su IP fija. Cada impresora tiene su cola: si una se queda sin papel o se apaga, la otra sigue imprimiendo, y lo de la que falló espera hasta que vuelva (las cuentas no se pasan a cocina). Caja y Admin avisan cuál falla; el mesero, al imprimir una cuenta, ve que sale "en caja". `npm run revisar` revisa las dos. Si la de caja es de otro modelo y salen mal los acentos: `PRINTER_CAJA_CHARSET`.
+
 ## Configuración
 
-Todo en `.env.production` (ver [.env.example](.env.example)): puerto, impresora (`PRINTER_URL`, `PRINTER_WIDTH`, `PRINTER_CHARSET`), nombre del restaurante para los tickets, zona horaria, hora en que empieza el día para los reportes, ruta de la base y carpetas de respaldo.
+Todo en `.env.production` (ver [.env.example](.env.example)): puerto, impresoras (`PRINTER_URL`, `PRINTER_CAJA_URL`, `PRINTER_WIDTH`, `PRINTER_CHARSET`), nombre del restaurante para los tickets, zona horaria, hora en que empieza el día para los reportes, ruta de la base y carpetas de respaldo.
 
 ## Desarrollo
 

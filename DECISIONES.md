@@ -49,4 +49,11 @@ Se les presentaron las dos opciones (diciembre de 2026). Depende de qué tan seg
 - **En el local** (lo que hay hoy): una laptop con Ubuntu en la red del restaurante. Sin mensualidad y sin depender de internet. Falta un no-break y una memoria USB fija para los respaldos (`RESPALDO_COPIA`). Las actualizaciones se instalan por versiones y regresan solas si la nueva no arranca; `npm run revisar` dice si la máquina está lista para abrir.
 - **En la nube**: un servidor de 2 GB en la Ciudad de México, con dominio y HTTPS real, y un internet de respaldo 4G (unos $450–600 al mes). La impresora necesitaría un puente en el local (túnel WireGuard desde la laptop) o una impresora con nube (Epson TM-m30III con Server Direct Print, Star TSP143IV con CloudPRNT). Antes de abrirlo a internet: límite de intentos de PIN por conexión y aparatos autorizados. Esto revertiría la decisión de arriba.
 
-La impresora todavía no se compra: la recomendada para el local es la 3nStar RPT008 Ethernet (alternativa: Epson TM-T20III Ethernet). Si van por la nube, conviene una de las que imprimen desde internet.
+La impresora todavía no se compra: la recomendada para el local es la 3nStar RPT008 Ethernet (alternativa: Epson TM-T20III Ethernet; también sirve una genérica con puerto **Ethernet**; la Easytime POS895 lo muestra en sus fotos y se le preguntó al vendedor para confirmarlo. Nunca una sólo USB/Bluetooth/RJ11). Si van por la nube, conviene una de las que imprimen desde internet.
+
+## Dos impresoras: cocina y caja
+
+El sistema está listo para una segunda impresora en caja (diciembre de 2026; todavía no se decide comprarla). Comandas y avisos de cambio de mesa salen en cocina; cuentas y cortes, en caja. Sin la de caja, todo sale por la de cocina, como al principio.
+
+- Si la de caja falla, las cuentas **esperan** en su cola y caja ve el aviso: no se mandan a la de cocina (alguien tendría que ir por ellas sin saberlo).
+- Cada impresora tiene su cola: si una se apaga o se queda sin papel, la otra sigue.

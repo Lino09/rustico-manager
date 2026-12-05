@@ -11,6 +11,8 @@
 // cómo reacciona la app: los tickets esperan y salen solos, en orden, cuando vuelve.
 //
 // Para usarla, arranca la app con PRINTER_URL=tcp://127.0.0.1:9100
+// Para probar con dos impresoras (cocina y caja), abre otra en el 9200 y agrega
+// PRINTER_CAJA_URL=tcp://127.0.0.1:9200
 import http from "node:http";
 import net from "node:net";
 import { createRequire } from "node:module";

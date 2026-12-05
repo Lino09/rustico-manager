@@ -35,10 +35,14 @@ export default function AppAdmin() {
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
   const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [impresora, setImpresora] = useState<EstadoImpresora | null>(null);
+  const [impresoraCaja, setImpresoraCaja] = useState<EstadoImpresora | null>(null);
   // `cargar` se declara abajo; el evento llega mucho después del primer render.
   const recargar = useRef<() => void>(() => {});
   useEventos((e) => {
-    if (e.tipo === "hola" || e.tipo === "impresora") setImpresora(e.impresora);
+    if (e.tipo === "hola" || e.tipo === "impresora") {
+      setImpresora(e.impresora);
+      setImpresoraCaja(e.impresoraCaja ?? null);
+    }
     if (e.tipo === "empleados") recargar.current();
   }, !!yo);
 
@@ -173,6 +177,11 @@ export default function AppAdmin() {
         {impresora && (!impresora.configurada || !impresora.ok) && (
           <div className="mb-4">
             <AvisoImpresora impresora={impresora} detalle />
+          </div>
+        )}
+        {impresoraCaja && !impresoraCaja.ok && (
+          <div className="mb-4">
+            <AvisoImpresora impresora={impresoraCaja} cual="caja" />
           </div>
         )}
         {bloqueados.length > 0 && (

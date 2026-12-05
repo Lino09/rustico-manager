@@ -2,17 +2,50 @@ import net from "node:net";
 import { CharacterSet, BreakLine, PrinterTypes, ThermalPrinter } from "node-thermal-printer";
 import type { Bloque } from "./plantillas";
 
-const PRINTER_URL = process.env.PRINTER_URL?.trim() ?? "";
 const ANCHO = Number(process.env.PRINTER_WIDTH) || 48; // 80 mm, fuente A
-// PC850 cubre ñ y acentos en la mayoría de las Epson y compatibles. Si salen
-// símbolos raros, probar WPC1252 o PC858_EURO.
-const CHARSET = (process.env.PRINTER_CHARSET ?? "PC850_MULTILINGUAL") as CharacterSet;
 
-export const hayImpresora = PRINTER_URL !== "";
-/** Error de configuración (se muestra en las pantallas como problema de impresora). */
-export const errorConfigImpresora =
-  hayImpresora && !/^tcp:\/\/[^\s/:]+(:\d{1,5})?\/?$/.test(PRINTER_URL)
-    ? `PRINTER_URL mal escrita ("${PRINTER_URL}"); debe ser como tcp://192.168.1.60:9100`
+/** Una impresora térmica por red. `url` vacía = sin impresora: los tickets salen en la consola. */
+export type ConfigImpresora = {
+  nombre: "cocina" | "caja";
+  url: string;
+  charset: CharacterSet;
+  /** Error de configuración (se muestra en las pantallas como problema de impresora). */
+  errorConfig: string | null;
+};
+
+function configImpresora(nombre: ConfigImpresora["nombre"], variable: string, url: string, charset: string | undefined): ConfigImpresora {
+  return {
+    nombre,
+    url,
+    // PC850 cubre ñ y acentos en la mayoría de las Epson y compatibles. Si salen
+    // símbolos raros, probar WPC1252 o PC858_EURO.
+    charset: (charset || "PC850_MULTILINGUAL") as CharacterSet,
+    errorConfig:
+      url && !/^tcp:\/\/[^\s/:]+(:\d{1,5})?\/?$/.test(url) ? `${variable} mal escrita ("${url}"); debe ser como tcp://192.168.1.60:9100` : null,
+  };
+}
+
+/** La de cocina: comandas y avisos de cambio de mesa (y todo lo demás si no hay de caja). */
+export const impresoraCocina = configImpresora("cocina", "PRINTER_URL", process.env.PRINTER_URL?.trim() ?? "", process.env.PRINTER_CHARSET);
+
+/** ¿Es la misma impresora? `tcp://ip`, `tcp://ip:9100` y `tcp://ip:9100/` lo son. */
+export function mismaImpresora(a: string, b: string): boolean {
+  const clave = (u: string) => {
+    try {
+      const x = new URL(u);
+      return `${x.hostname.toLowerCase()}:${x.port || "9100"}`;
+    } catch {
+      return u;
+    }
+  };
+  return clave(a) === clave(b);
+}
+
+const urlCaja = process.env.PRINTER_CAJA_URL?.trim() ?? "";
+/** La de caja (cuentas y cortes), si es otra impresora. null = todo sale por la de cocina. */
+export const impresoraCaja: ConfigImpresora | null =
+  urlCaja && !mismaImpresora(urlCaja, impresoraCocina.url)
+    ? configImpresora("caja", "PRINTER_CAJA_URL", urlCaja, process.env.PRINTER_CAJA_CHARSET || process.env.PRINTER_CHARSET)
     : null;
 
 /** Parte `texto` en renglones de `ancho` caracteres, cortando por palabras. */
@@ -99,8 +132,8 @@ type EstadoPapel = "ok" | "poco" | "sin-papel" | "desconocido";
  * Pregunta al sensor de papel con DLE EOT 4. Lanza si no hay conexión (impresora
  * apagada / fuera de red). Si la impresora no contesta, devuelve 'desconocido'.
  */
-function consultarPapel(timeoutMs = 2000): Promise<EstadoPapel> {
-  const url = new URL(PRINTER_URL);
+function consultarPapel(direccion: string, timeoutMs = 2000): Promise<EstadoPapel> {
+  const url = new URL(direccion);
   return new Promise((resolve, reject) => {
     let conectado = false;
     const s = net.connect({ host: url.hostname, port: Number(url.port) || 9100 });
@@ -126,17 +159,17 @@ function consultarPapel(timeoutMs = 2000): Promise<EstadoPapel> {
   });
 }
 
-export async function imprimirEnTermica(bloques: Bloque[]) {
-  if (errorConfigImpresora) throw new Error(errorConfigImpresora);
-  const papel = await consultarPapel();
+export async function imprimirEnTermica(bloques: Bloque[], impresora: ConfigImpresora) {
+  if (impresora.errorConfig) throw new Error(impresora.errorConfig);
+  const papel = await consultarPapel(impresora.url);
   if (papel === "sin-papel") throw new Error("impresora sin papel");
-  if (papel === "poco") console.warn("[impresión] queda poco papel");
+  if (papel === "poco") console.warn(`[impresión] a la impresora de ${impresora.nombre} le queda poco papel`);
 
   const p = new ThermalPrinter({
     type: PrinterTypes.EPSON,
-    interface: PRINTER_URL,
+    interface: impresora.url,
     width: ANCHO,
-    characterSet: CHARSET,
+    characterSet: impresora.charset,
     breakLine: BreakLine.NONE, // envolvemos nosotros, sabiendo el tamaño de letra
     options: { timeout: 5000 },
   });

@@ -37,6 +37,7 @@ Before the final response, run one reporting pass. If candidates remain, from th
 - La base sólo crece: las migraciones agregan tablas o columnas, nunca borran ni renombran. `bash deploy/actualizar.sh regresar` corre la versión anterior sobre la base nueva y tiene que seguir funcionando.
 - Los PIN son de 6 dígitos (los de prueba están en `pruebas/ayuda.mjs`). Un empleado bloqueado guarda `bloqueado_hasta = '9999-12-31T23:59:59.999Z'`; no lo cambies por otra cosa sin pensar en las versiones viejas que leen esa columna.
 - Las pruebas que levantan su propio servidor o impresora (`servidorPropio`, `impresoraDePrueba`) esperan estados con `esperar(...)`: la impresora de mentira recibe el ticket antes de que la app lo anote como impreso.
+- Qué ticket sale en qué impresora lo decide `TIPOS_CAJA` en `lib/impresion/cola.ts` (cuenta y corte a caja; lo demás a cocina). Un tipo de ticket nuevo va a cocina salvo que lo agregues ahí.
 - Lo que no se puede probar fuera de la laptop (systemd, suspensión, tapa) lo revisa `npm run revisar`; si agregas algo así, agrega su revisión ahí.
 - Nunca subas `data/` (la base, con los PIN y las ventas) ni `.env*` (salvo `.env.example`).
 - Haz commit o push sólo cuando te lo pidan.

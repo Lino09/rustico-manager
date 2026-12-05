@@ -90,18 +90,15 @@ if (hayLinux) {
   }
 }
 
-// ---------- Impresora ----------
-console.log("\nImpresora");
-const urlImpresora = process.env.PRINTER_URL?.trim();
-if (!urlImpresora) {
-  mal("No hay impresora configurada: las comandas sólo salen en la pantalla de cocina", "pon PRINTER_URL en .env.production y reinicia: sudo systemctl restart comandas");
-} else {
-  const papel = await new Promise((resolve) => {
+// ---------- Impresoras ----------
+/** Pregunta al sensor de papel (DLE EOT 4), como la app antes de cada ticket. */
+const preguntarPapel = (url) =>
+  new Promise((resolve) => {
     let u;
     try {
-      u = new URL(urlImpresora);
+      u = new URL(url);
     } catch {
-      return resolve({ error: `PRINTER_URL mal escrita (${urlImpresora})` });
+      return resolve({ error: "dirección mal escrita" });
     }
     const s = net.connect({ host: u.hostname, port: Number(u.port) || 9100 });
     let conectado = false;
@@ -123,13 +120,37 @@ if (!urlImpresora) {
       resolve({ error: e.code ?? e.message });
     });
   });
-  if (papel.error) mal(`La impresora (${urlImpresora}) no responde: ${papel.error}`, "¿está prendida, con su cable de red y con la IP fija que dice PRINTER_URL?");
-  else if (papel.estado === "sin") mal("La impresora no tiene papel");
-  else if (papel.estado === "poco") ojo("A la impresora le queda poco papel", "ten un rollo a la mano");
-  else if (papel.estado === "?") ojo("La impresora responde pero no dice si tiene papel");
-  else bien(`La impresora responde y tiene papel (${urlImpresora})`);
-  if (salud?.impresora && !salud.impresora.ok) ojo(`La app reporta un problema de impresión: ${salud.impresora.error}`);
+
+async function revisarImpresora(nombre, variable, url, estadoApp) {
+  const papel = await preguntarPapel(url);
+  if (papel.error) mal(`La impresora de ${nombre} (${url}) no responde: ${papel.error}`, `¿está prendida, con su cable de red y con la IP fija que dice ${variable}?`);
+  else if (papel.estado === "sin") mal(`La impresora de ${nombre} no tiene papel`);
+  else if (papel.estado === "poco") ojo(`A la impresora de ${nombre} le queda poco papel`, "ten un rollo a la mano");
+  else if (papel.estado === "?") ojo(`La impresora de ${nombre} responde pero no dice si tiene papel`);
+  else bien(`La impresora de ${nombre} responde y tiene papel (${url})`);
+  if (estadoApp && !estadoApp.ok) ojo(`La app reporta un problema con la impresora de ${nombre}: ${estadoApp.error}`);
 }
+
+console.log("\nImpresoras");
+const urlImpresora = process.env.PRINTER_URL?.trim();
+const urlCaja = process.env.PRINTER_CAJA_URL?.trim();
+// Igual que la app: tcp://ip, tcp://ip:9100 y tcp://ip:9100/ son la misma impresora.
+const clave = (u) => {
+  try {
+    const x = new URL(u);
+    return `${x.hostname.toLowerCase()}:${x.port || "9100"}`;
+  } catch {
+    return u;
+  }
+};
+const hayCaja = urlCaja && (!urlImpresora || clave(urlCaja) !== clave(urlImpresora));
+if (!urlImpresora) {
+  mal("No hay impresora configurada: las comandas sólo salen en la pantalla de cocina", "pon PRINTER_URL en .env.production y reinicia: sudo systemctl restart comandas");
+} else {
+  await revisarImpresora(hayCaja ? "cocina" : "cocina (y caja)", "PRINTER_URL", urlImpresora, salud?.impresora);
+}
+if (hayCaja) await revisarImpresora("caja", "PRINTER_CAJA_URL", urlCaja, salud?.impresoraCaja);
+else if (urlImpresora) bien("Cuentas y cortes salen por la misma impresora (para una aparte en caja: PRINTER_CAJA_URL)");
 
 // ---------- Respaldos ----------
 console.log("\nRespaldos");

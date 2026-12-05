@@ -5,6 +5,7 @@ import { ErrorDeNegocio } from "@/lib/comandas";
 import { imprimirCuenta, listarCuentasAbiertas } from "@/lib/cuentas";
 import { AutorizaSchema, CamposDescuento, darDescuento } from "@/lib/descuentos";
 import { AccionesTraspaso, ejecutarTraspaso } from "@/lib/traspasos";
+import { estadoImpresoraCaja } from "@/lib/impresion/senal";
 import { rechazarPeticionAjena } from "@/lib/peticion";
 
 const sinSesion = () => Response.json({ error: "Tu sesión venció; vuelve a entrar con tu PIN", codigo: "sin-sesion" }, { status: 401 });
@@ -37,8 +38,11 @@ export async function POST(request: Request) {
   }
   try {
     const a = parsed.data;
-    if (a.accion === "imprimir") imprimirCuenta(a.cuentaId);
-    else if (a.accion === "descuento.dar") darDescuento(a, yo);
+    if (a.accion === "imprimir") {
+      imprimirCuenta(a.cuentaId);
+      // Con impresora de caja aparte, el mesero tiene que ir por ella a caja.
+      return Response.json({ ok: true, enCaja: estadoImpresoraCaja() !== null });
+    } else if (a.accion === "descuento.dar") darDescuento(a, yo);
     else return Response.json({ ok: true, ...ejecutarTraspaso(a, yo) });
     return Response.json({ ok: true });
   } catch (e) {
