@@ -39,7 +39,7 @@ rustico/
 
 Después:
 
-1. Edita `.env.production`: sobre todo `PRINTER_URL` con la IP de la impresora. Luego `sudo systemctl restart comandas`.
+1. Conecta la impresora y pon su IP en `.env.production` (paso a paso en [Conectar las impresoras](#conectar-las-impresoras)).
 2. Crea el primer administrador: `npm run empleados -- agregar admin 123456 TuNombre` (el PIN es de 6 números).
 3. Carga el menú (sólo la primera vez; después se edita en Admin): `npm run menu -- cargar scripts/menu-rustico.json`.
 4. Entra a `/admin` y da de alta a los demás empleados (meseros, cocina, caja) con su PIN.
@@ -166,16 +166,58 @@ Funciona sin HTTPS. Con HTTPS la app se instala en el teléfono como aplicación
 | Se bloquearon todos los administradores | En la computadora de Comandas: `npm run empleados -- listar` y `npm run empleados -- desbloquear <número>` |
 | La actualización salió mal | `bash deploy/actualizar.sh regresar` |
 
-## Dos impresoras (cocina y caja)
+## Conectar las impresoras
 
-Con una sola impresora todo sale por ella. Para poner otra en caja, en `.env.production`:
+Se hace en la computadora de Comandas, con la impresora conectada al router por cable de red. Si hay dos (cocina y caja), se repite para cada una.
+
+### 1. Saber qué IP tiene
+
+Con la impresora apagada y con papel, mantén presionado **FEED** y préndela; suelta cuando empiece a imprimir. Sale la hoja de prueba: en la parte de red viene su dirección, algo como `IP Address: 192.168.1.87`. Esa hoja también dice qué tablas de caracteres soporta (PC850, PC858…), útil si luego salen mal los acentos.
+
+Compárala con la de la computadora (`hostname -I`):
+
+- **Empiezan igual** (las dos `192.168.1.…`): bien, sigue.
+- **No se parecen** (la impresora `192.168.123.100` y la computadora `192.168.0.15`): la impresora trae una IP de fábrica que no es de tu red y hay que cambiársela con la herramienta del fabricante. Las que toman la IP sola del router (DHCP) no tienen este problema.
+
+Escribe la IP en una etiqueta pegada a la impresora, por ejemplo "Cocina · 192.168.1.87".
+
+### 2. Fijarla en el router
+
+Entra al router desde el navegador (casi siempre `192.168.1.1` o `192.168.0.1`; la contraseña suele venir en una etiqueta abajo del router) y busca **"Reserva de DHCP"**, "IP estática", "Asignación de direcciones" o "DHCP reservation". Ahí aparece la impresora entre los equipos conectados: resérvale su IP para que no cambie. Lo mismo para la computadora de Comandas, si no se hizo al instalar.
+
+### 3. Ponerla en Comandas
+
+```bash
+nano .env.production
+```
+
+El sistema sabe cuál es cuál por la línea donde pones cada IP:
 
 ```
-PRINTER_URL=tcp://192.168.1.60:9100        # cocina: comandas y avisos de cambio de mesa
-PRINTER_CAJA_URL=tcp://192.168.1.61:9100   # caja: cuentas y cortes
+# Cocina: comandas y avisos de cambio de mesa
+PRINTER_URL=tcp://192.168.1.87:9100
+# Caja: cuentas y cortes (sólo si hay una segunda impresora; si no, se deja comentada)
+PRINTER_CAJA_URL=tcp://192.168.1.88:9100
 ```
 
-y `sudo systemctl restart comandas`. Cada una con su IP fija. Cada impresora tiene su cola: si una se queda sin papel o se apaga, la otra sigue imprimiendo, y lo de la que falló espera hasta que vuelva (las cuentas no se pasan a cocina). Caja y Admin avisan cuál falla; el mesero, al imprimir una cuenta, ve que sale "en caja". `npm run revisar` revisa las dos. Si la de caja es de otro modelo y salen mal los acentos: `PRINTER_CAJA_CHARSET`.
+Escribe cada comentario en su propio renglón, nunca después de la IP. Guarda con `Ctrl+O` y Enter, sal con `Ctrl+X`, y luego:
+
+```bash
+sudo systemctl restart comandas
+npm run revisar
+```
+
+Debe salir `✔ La impresora de cocina responde y tiene papel` (y la de caja, si hay). Para comprobar en papel: pide algo desde un teléfono de mesero, y tiene que salir en cocina. Luego, en esa mesa, toca "Imprimir cuenta", que con dos impresoras sale en caja. Si salen al revés, intercambia las dos IP en `.env.production` y reinicia.
+
+| Pasa esto | Revisa |
+| --- | --- |
+| `revisar` dice que no responde | Cable conectado al router, la IP exactamente como en la hoja de prueba, y que termine en `:9100` |
+| Salen signos raros en vez de ñ o acentos | Prueba otra tabla en `PRINTER_CHARSET` (por ejemplo `PC858_EURO` o `WPC1252`), reinicia y pide algo. Para la de caja, `PRINTER_CAJA_CHARSET` |
+| Dejó de imprimir otro día | ¿Cambió su IP? Saca la hoja de prueba: si no coincide con `.env.production`, falta reservarla en el router |
+
+### Con dos impresoras
+
+Cada impresora tiene su cola: si una se queda sin papel o se apaga, la otra sigue imprimiendo, y lo de la que falló espera hasta que vuelva (las cuentas no se pasan a cocina). Caja y Admin avisan cuál falla; el mesero, al imprimir una cuenta, ve que sale "en caja". `npm run revisar` revisa las dos. Con una sola impresora basta `PRINTER_URL`: todo sale por ella.
 
 ## Configuración
 
