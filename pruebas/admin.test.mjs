@@ -122,6 +122,74 @@ test("grupos de opciones: el mínimo no pasa del máximo y no se repiten opcione
   assert.match(r.j.error, /ya tiene una opción con ese nombre/);
 });
 
+test("borrar un platillo que nunca se vendió; uno ya vendido no se puede (mejor ocultarlo)", async () => {
+  let e = await accionAdmin(admin, platillo({ nombre: "Desechable prueba", codigo: "DESEP", precioCentavos: 1000 }));
+  const desechable = e.productos.find((p) => p.codigo === "DESEP");
+  e = await accionAdmin(admin, { accion: "producto.borrar", id: desechable.id });
+  assert.ok(!e.productos.some((p) => p.id === desechable.id));
+
+  e = await accionAdmin(admin, platillo({ nombre: "Vendido prueba", codigo: "VENDP", precioCentavos: 1000 }));
+  const vendido = e.productos.find((p) => p.codigo === "VENDP");
+  const { mesas } = await (await fetch(`${URL_BASE}/api/mesas`)).json();
+  const c = await pedir(mesero, mesas[1].id, [{ productoId: vendido.id, cantidad: 1 }]);
+  const r = await intentar({ accion: "producto.borrar", id: vendido.id });
+  assert.equal(r.status, 409);
+  assert.match(r.j.error, /ya se usó en una venta/);
+
+  const cancelada = await caja.post("/api/comandas/acciones", { accion: "cancelar", envioId: uuid(), comandaId: c.id, motivo: "Prueba admin borrar", preparada: false });
+  assert.equal(cancelada.status, 200);
+});
+
+test("categorías: no se borra con platillos adentro; vacía sí", async () => {
+  let e = await accionAdmin(admin, { accion: "categoria.guardar", nombre: "Borrable prueba" });
+  const vacia = e.categorias.find((c) => c.nombre === "Borrable prueba");
+  e = await accionAdmin(admin, { accion: "categoria.borrar", id: vacia.id });
+  assert.ok(!e.categorias.some((c) => c.id === vacia.id));
+
+  e = await accionAdmin(admin, { accion: "categoria.guardar", nombre: "Con platillos prueba" });
+  const conPlatillos = e.categorias.find((c) => c.nombre === "Con platillos prueba");
+  await accionAdmin(admin, platillo({ nombre: "Hijo prueba", codigo: "HIJOP", precioCentavos: 1000, categoriaId: conPlatillos.id }));
+  const r = await intentar({ accion: "categoria.borrar", id: conPlatillos.id });
+  assert.equal(r.status, 409);
+  assert.match(r.j.error, /Todavía tiene platillos/);
+});
+
+test("grupos de opciones: no se borra si algún platillo lo usa; sin usar sí", async () => {
+  let e = await accionAdmin(admin, { accion: "grupo.guardar", nombre: "Borrable prueba", minimo: 0, maximo: 1 });
+  const vacio = e.grupos.find((g) => g.nombre === "Borrable prueba");
+  e = await accionAdmin(admin, { accion: "grupo.borrar", id: vacio.id });
+  assert.ok(!e.grupos.some((g) => g.id === vacio.id));
+
+  e = await accionAdmin(admin, { accion: "grupo.guardar", nombre: "Usado prueba", minimo: 0, maximo: 1 });
+  const usado = e.grupos.find((g) => g.nombre === "Usado prueba");
+  await accionAdmin(admin, platillo({ nombre: "Con grupo prueba", codigo: "CONGP", precioCentavos: 1000, grupos: [usado.id] }));
+  const r = await intentar({ accion: "grupo.borrar", id: usado.id });
+  assert.equal(r.status, 409);
+  assert.match(r.j.error, /Algún platillo todavía lo usa/);
+});
+
+test("opciones: se borra si no se ha usado; si ya se vendió, no (mejor ocultarla)", async () => {
+  let e = await accionAdmin(admin, { accion: "grupo.guardar", nombre: "Grupo opción prueba", minimo: 0, maximo: 1 });
+  const g = e.grupos.find((x) => x.nombre === "Grupo opción prueba");
+  e = await accionAdmin(admin, { accion: "opcion.guardar", grupoId: g.id, nombre: "Sin usar prueba", precioExtraCentavos: 0 });
+  const sinUsar = e.grupos.find((x) => x.id === g.id).opciones.find((o) => o.nombre === "Sin usar prueba");
+  e = await accionAdmin(admin, { accion: "opcion.borrar", id: sinUsar.id });
+  assert.ok(!e.grupos.find((x) => x.id === g.id).opciones.some((o) => o.id === sinUsar.id));
+
+  e = await accionAdmin(admin, { accion: "opcion.guardar", grupoId: g.id, nombre: "Vendida prueba", precioExtraCentavos: 500 });
+  const vendida = e.grupos.find((x) => x.id === g.id).opciones.find((o) => o.nombre === "Vendida prueba");
+  e = await accionAdmin(admin, platillo({ nombre: "Con opción prueba", codigo: "CONOP", precioCentavos: 1000, grupos: [g.id] }));
+  const prod = e.productos.find((p) => p.codigo === "CONOP");
+  const { mesas } = await (await fetch(`${URL_BASE}/api/mesas`)).json();
+  const c = await pedir(mesero, mesas[2].id, [{ productoId: prod.id, cantidad: 1, opciones: [vendida.id] }]);
+  const r = await intentar({ accion: "opcion.borrar", id: vendida.id });
+  assert.equal(r.status, 409);
+  assert.match(r.j.error, /ya se usó en una venta/);
+
+  const cancelada = await caja.post("/api/comandas/acciones", { accion: "cancelar", envioId: uuid(), comandaId: c.id, motivo: "Prueba admin borrar opción", preparada: false });
+  assert.equal(cancelada.status, 200);
+});
+
 test("mesas: nueva, sin repetir, no se oculta con cuenta abierta, y se ordena", async () => {
   let e = await accionAdmin(admin, { accion: "mesa.guardar", nombre: "Terraza 1 prueba" });
   e = await accionAdmin(admin, { accion: "mesa.guardar", nombre: "Terraza 2 prueba" });

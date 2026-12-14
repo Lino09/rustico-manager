@@ -259,6 +259,20 @@ export function estadoInventario(): EstadoInventario {
   return { insumos, productos, opciones, ultimoConteo: ultimoConteo(porId) };
 }
 
+/**
+ * Lo mismo que ve Admin en "Conteo", para cocina: sin costos ni recetas, nada más lo que
+ * necesita para decir cuánto queda de cada cosa. También para que no viaje dinero al navegador.
+ */
+export function estadoConteoCocina(): EstadoInventario {
+  const { insumos, ultimoConteo } = estadoInventario();
+  return {
+    insumos: insumos.map((i) => ({ ...i, costoUnitarioCentavos: null })),
+    productos: [],
+    opciones: [],
+    ultimoConteo: ultimoConteo && { ...ultimoConteo, filas: ultimoConteo.filas.map((f) => ({ ...f, valorCentavos: null })) },
+  };
+}
+
 function ultimoConteo(porId: Map<number, Insumo>): Conteo | null {
   const c = db();
   const ultimo = c

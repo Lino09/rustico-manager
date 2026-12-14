@@ -116,10 +116,12 @@ export const AccionSchema = z.discriminatedUnion("accion", [
   }),
   z.object({ accion: z.literal("producto.agotado"), id, agotado: z.boolean() }),
   z.object({ accion: z.literal("producto.activo"), id, activo: z.boolean() }),
+  z.object({ accion: z.literal("producto.borrar"), id }),
   z.object({ accion: z.literal("categoria.guardar"), id: id.optional(), nombre }),
   z.object({ accion: z.literal("categoria.activa"), id, activa: z.boolean() }),
   z.object({ accion: z.literal("categoria.bebida"), id, esBebida: z.boolean() }),
   z.object({ accion: z.literal("categoria.mover"), id, hacia }),
+  z.object({ accion: z.literal("categoria.borrar"), id }),
   z.object({
     accion: z.literal("grupo.guardar"),
     id: id.optional(),
@@ -127,8 +129,10 @@ export const AccionSchema = z.discriminatedUnion("accion", [
     minimo: z.number().int().min(0).max(20),
     maximo: z.number().int().min(1).max(20),
   }),
+  z.object({ accion: z.literal("grupo.borrar"), id }),
   z.object({ accion: z.literal("opcion.guardar"), id: id.optional(), grupoId: id, nombre, precioExtraCentavos: centavos }),
   z.object({ accion: z.literal("opcion.activa"), id, activa: z.boolean() }),
+  z.object({ accion: z.literal("opcion.borrar"), id }),
   z.object({ accion: z.literal("mesa.guardar"), id: id.optional(), nombre }),
   z.object({ accion: z.literal("mesa.activa"), id, activa: z.boolean() }),
   z.object({ accion: z.literal("mesa.mover"), id, hacia }),
@@ -241,6 +245,12 @@ function aplicar(a: Accion, yo: Empleado) {
       // Al volver al menú, vuelve disponible.
       c.prepare(`UPDATE productos SET activo = ?, agotado = 0 WHERE id = ?`).run(a.activo ? 1 : 0, a.id);
       return;
+    case "producto.borrar":
+      existe("productos", a.id);
+      c.prepare(`DELETE FROM producto_grupos WHERE producto_id = ?`).run(a.id);
+      c.prepare(`DELETE FROM recetas WHERE producto_id = ?`).run(a.id);
+      c.prepare(`DELETE FROM productos WHERE id = ?`).run(a.id);
+      return;
 
     case "categoria.guardar":
       if (a.id == null) {
@@ -260,6 +270,13 @@ function aplicar(a: Accion, yo: Empleado) {
       return;
     case "categoria.mover":
       return mover("categorias", a.id, a.hacia);
+    case "categoria.borrar":
+      existe("categorias", a.id);
+      if (c.prepare(`SELECT 1 FROM productos WHERE categoria_id = ?`).get(a.id)) {
+        throw new ErrorDeNegocio("Todavía tiene platillos; cámbialos de categoría primero", 409);
+      }
+      c.prepare(`DELETE FROM categorias WHERE id = ?`).run(a.id);
+      return;
 
     case "grupo.guardar":
       if (a.minimo > a.maximo) throw new ErrorDeNegocio("El mínimo no puede ser mayor que el máximo");
@@ -274,6 +291,15 @@ function aplicar(a: Accion, yo: Empleado) {
         existe("grupos_opciones", a.id);
         c.prepare(`UPDATE grupos_opciones SET nombre = ?, minimo = ?, maximo = ? WHERE id = ?`).run(a.nombre, a.minimo, a.maximo, a.id);
       }
+      return;
+    case "grupo.borrar":
+      existe("grupos_opciones", a.id);
+      if (c.prepare(`SELECT 1 FROM producto_grupos WHERE grupo_id = ?`).get(a.id)) {
+        throw new ErrorDeNegocio("Algún platillo todavía lo usa; quítaselo primero", 409);
+      }
+      c.prepare(`DELETE FROM recetas WHERE opcion_id IN (SELECT id FROM opciones WHERE grupo_id = ?)`).run(a.id);
+      c.prepare(`DELETE FROM opciones WHERE grupo_id = ?`).run(a.id);
+      c.prepare(`DELETE FROM grupos_opciones WHERE id = ?`).run(a.id);
       return;
     case "opcion.guardar":
       if (a.id == null) {
@@ -292,6 +318,11 @@ function aplicar(a: Accion, yo: Empleado) {
     case "opcion.activa":
       existe("opciones", a.id);
       c.prepare(`UPDATE opciones SET activa = ? WHERE id = ?`).run(a.activa ? 1 : 0, a.id);
+      return;
+    case "opcion.borrar":
+      existe("opciones", a.id);
+      c.prepare(`DELETE FROM recetas WHERE opcion_id = ?`).run(a.id);
+      c.prepare(`DELETE FROM opciones WHERE id = ?`).run(a.id);
       return;
 
     case "mesa.guardar":
@@ -360,6 +391,9 @@ export function ejecutarAccion(a: Accion, yo: Empleado) {
   } catch (e) {
     if ((e as { code?: string }).code === "SQLITE_CONSTRAINT_UNIQUE") {
       throw new ErrorDeNegocio(REPETIDO[a.accion.split(".")[0]] ?? "Ya existe", 409);
+    }
+    if ((e as { code?: string }).code === "SQLITE_CONSTRAINT_FOREIGNKEY") {
+      throw new ErrorDeNegocio("No se puede borrar: ya se usó en una venta. Mejor ocúltalo.", 409);
     }
     throw e;
   }

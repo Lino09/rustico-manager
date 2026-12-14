@@ -78,12 +78,15 @@ export function Interruptor({
   no,
   onClick,
   etiqueta,
+  neutral = false,
 }: {
   encendido: boolean;
   si: string;
   no: string;
   onClick: () => void;
   etiqueta: string;
+  /** Para elegir entre dos clases parejas (ninguna es "buena" ni "mala"): sin rojo de alarma. */
+  neutral?: boolean;
 }) {
   return (
     <button
@@ -91,7 +94,13 @@ export function Interruptor({
       aria-pressed={encendido}
       aria-label={`${etiqueta}: ${encendido ? si : no}`}
       className={`min-w-24 shrink-0 rounded-full px-3 py-2 text-sm font-bold ${
-        encendido ? "bg-green-100 text-green-800 active:bg-green-200" : "bg-red-700 text-white active:bg-red-800"
+        neutral
+          ? encendido
+            ? "bg-sky-100 text-sky-800 active:bg-sky-200"
+            : "bg-amber-100 text-amber-900 active:bg-amber-200"
+          : encendido
+            ? "bg-green-100 text-green-800 active:bg-green-200"
+            : "bg-red-700 text-white active:bg-red-800"
       }`}
     >
       {encendido ? si : no}
@@ -144,6 +153,7 @@ export function ListaOrdenable({
   onActiva,
   onMover,
   bebida,
+  onBorrar,
 }: {
   items: { id: number; nombre: string; activa: boolean }[];
   nombreNuevo: string;
@@ -154,6 +164,8 @@ export function ListaOrdenable({
   onMover: (id: number, hacia: -1 | 1) => void;
   /** Sólo categorías: marcar cuáles son bebida (su ticket sale en caja, no en cocina). */
   bebida?: { es: (id: number) => boolean; onCambiar: (id: number, esBebida: boolean) => void };
+  /** Si se da, al editar una fila aparece "Borrar" para quitarla para siempre. */
+  onBorrar?: (id: number) => Promise<boolean>;
 }) {
   const [editando, setEditando] = useState<{ id: number; nombre: string } | null>(null);
   const [nuevo, setNuevo] = useState("");
@@ -162,50 +174,65 @@ export function ListaOrdenable({
     <div>
       <ul className="divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
         {items.map((it, i) => (
-          <li key={it.id} className={`flex items-center gap-2 px-3 py-2 ${it.activa ? "" : "bg-stone-50"}`}>
-            <span className="-ml-1 flex">
-              <button onClick={() => onMover(it.id, -1)} disabled={i === 0} className="h-11 w-10 rounded-lg text-stone-500 active:bg-stone-100 disabled:opacity-20" aria-label={`Subir ${it.nombre}`}>
-                ▲
-              </button>
-              <button
-                onClick={() => onMover(it.id, 1)}
-                disabled={i === items.length - 1}
-                className="h-11 w-10 rounded-lg text-stone-500 active:bg-stone-100 disabled:opacity-20"
-                aria-label={`Bajar ${it.nombre}`}
-              >
-                ▼
-              </button>
-            </span>
-            {editando?.id === it.id ? (
-              <form
-                className="flex flex-1 gap-2"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (await onGuardar(it.id, editando.nombre)) setEditando(null);
-                }}
-              >
-                <input autoFocus value={editando.nombre} onChange={(e) => setEditando({ ...editando, nombre: e.target.value })} className={claseInput} aria-label="Nombre" />
-                <button className={claseBotonPrincipal}>Guardar</button>
-              </form>
-            ) : (
-              <button onClick={() => setEditando({ id: it.id, nombre: it.nombre })} className="min-w-0 flex-1 py-2 text-left">
-                <span className={`block font-semibold ${it.activa ? "" : "text-stone-400 line-through"}`}>{it.nombre}</span>
-                {detalle?.(it.id) && <span className="block text-xs text-stone-500">{detalle(it.id)}</span>}
-              </button>
-            )}
-            {editando?.id !== it.id && (
-              <>
-                {bebida && (
-                  <Interruptor
-                    encendido={bebida.es(it.id)}
-                    si="Bebida"
-                    no="Comida"
-                    etiqueta={`${it.nombre}: bebida`}
-                    onClick={() => bebida.onCambiar(it.id, !bebida.es(it.id))}
-                  />
-                )}
+          <li key={it.id} className={`px-3 py-2 ${it.activa ? "" : "bg-stone-50"}`}>
+            <div className={`flex gap-2 ${bebida ? "items-start" : "items-center"}`}>
+              <span className="-ml-1 flex shrink-0">
+                <button onClick={() => onMover(it.id, -1)} disabled={i === 0} className="h-11 w-10 rounded-lg text-stone-500 active:bg-stone-100 disabled:opacity-20" aria-label={`Subir ${it.nombre}`}>
+                  ▲
+                </button>
+                <button
+                  onClick={() => onMover(it.id, 1)}
+                  disabled={i === items.length - 1}
+                  className="h-11 w-10 rounded-lg text-stone-500 active:bg-stone-100 disabled:opacity-20"
+                  aria-label={`Bajar ${it.nombre}`}
+                >
+                  ▼
+                </button>
+              </span>
+              {editando?.id === it.id ? (
+                <div className="flex flex-1 flex-col gap-2 py-1">
+                  <form
+                    className="flex gap-2"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (await onGuardar(it.id, editando.nombre)) setEditando(null);
+                    }}
+                  >
+                    <input autoFocus value={editando.nombre} onChange={(e) => setEditando({ ...editando, nombre: e.target.value })} className={claseInput} aria-label="Nombre" />
+                    <button className={claseBotonPrincipal}>Guardar</button>
+                  </form>
+                  {onBorrar && (
+                    <BotonConfirmar
+                      texto="Borrar"
+                      pregunta="Esto no se puede deshacer. Si todavía se usa en algo, no se va a poder."
+                      onConfirmar={async () => {
+                        if (await onBorrar(it.id)) setEditando(null);
+                      }}
+                    />
+                  )}
+                </div>
+              ) : (
+                <button onClick={() => setEditando({ id: it.id, nombre: it.nombre })} className="min-w-0 flex-1 py-2 text-left">
+                  <span className={`block font-semibold ${it.activa ? "" : "text-stone-400 line-through"}`}>{it.nombre}</span>
+                  {detalle?.(it.id) && <span className="block text-xs text-stone-500">{detalle(it.id)}</span>}
+                </button>
+              )}
+              {editando?.id !== it.id && !bebida && (
                 <Interruptor encendido={it.activa} si="Visible" no="Oculta" etiqueta={it.nombre} onClick={() => onActiva(it.id, !it.activa)} />
-              </>
+              )}
+            </div>
+            {editando?.id !== it.id && bebida && (
+              <div className="ml-9 mt-2 flex flex-wrap gap-2">
+                <Interruptor
+                  encendido={bebida.es(it.id)}
+                  si="Bebida"
+                  no="Comida"
+                  neutral
+                  etiqueta={`${it.nombre}: bebida`}
+                  onClick={() => bebida.onCambiar(it.id, !bebida.es(it.id))}
+                />
+                <Interruptor encendido={it.activa} si="Visible" no="Oculta" etiqueta={it.nombre} onClick={() => onActiva(it.id, !it.activa)} />
+              </div>
             )}
           </li>
         ))}

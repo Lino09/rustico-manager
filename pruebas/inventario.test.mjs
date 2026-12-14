@@ -1,7 +1,7 @@
 // Inventario: descuento por receta y conteo físico, también durante el servicio.
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
-import { catalogo, entrar, pedir } from "./ayuda.mjs";
+import { accionAdmin, catalogo, entrar, iniciarSesion, pedir } from "./ayuda.mjs";
 
 let admin, mesero, menu, platillo, insumoId;
 before(async () => {
@@ -77,4 +77,30 @@ test("una cancelación antes de 'listo' devuelve lo que gastó", async () => {
   assert.equal(r.status, 200, JSON.stringify(r.j));
   ({ j } = await admin.get("/api/inventario"));
   assert.equal(insumo(j.estado).stock, 600);
+});
+
+test("cocina sólo ve y hace el conteo, sin costos ni recetas; otros puestos no ven nada", async () => {
+  const alta = await accionAdmin(admin, { accion: "empleado.guardar", nombre: "Cocina Prueba Inv", rol: "cocina", pin: "444400" });
+  const id = alta.empleados.find((e) => e.nombre === "Cocina Prueba Inv" && e.activo).id;
+  const { status: entroStatus, cliente: cocina } = await iniciarSesion(id, "444400");
+  assert.equal(entroStatus, 200);
+
+  const { status, j } = await cocina.get("/api/inventario");
+  assert.equal(status, 200);
+  assert.deepEqual(j.estado.productos, []);
+  assert.deepEqual(j.estado.opciones, []);
+  assert.ok(j.estado.insumos.length > 0 && j.estado.insumos.every((i) => i.costoUnitarioCentavos === null), "sin costos");
+
+  const compra = await cocina.post("/api/inventario", { accion: "compra", insumoId, cantidad: 100, costoTotalCentavos: 1000 });
+  assert.equal(compra.status, 403);
+  assert.match(compra.j.error, /sólo puede capturar el conteo/);
+
+  const conteoCocina = await cocina.post("/api/inventario", { accion: "conteo", filas: [{ insumoId, contado: 600 }] });
+  assert.equal(conteoCocina.status, 200, JSON.stringify(conteoCocina.j));
+  assert.deepEqual(conteoCocina.j.estado.productos, []);
+  assert.equal(conteoCocina.j.estado.ultimoConteo.filas.find((f) => f.insumoId === insumoId).valorCentavos, null);
+
+  const sinAcceso = await mesero.get("/api/inventario");
+  assert.equal(sinAcceso.status, 403);
+  assert.match(sinAcceso.j.error, /Sólo un administrador/);
 });

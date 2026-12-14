@@ -26,7 +26,7 @@ function leerNumero(texto: string): number | null {
 }
 const bajo = (i: Insumo) => i.activo && i.minimo > 0 && i.stock < i.minimo;
 
-type Hacer = (a: AccionInventario) => Promise<boolean>;
+export type Hacer = (a: AccionInventario) => Promise<boolean>;
 
 export function Inventario({ avisar, onSinSesion }: { avisar: (t: string, error?: boolean) => void; onSinSesion: () => void }) {
   const [estado, setEstado] = useState<EstadoInventario | null>(null);
@@ -633,7 +633,7 @@ function guardarBorrador(b: BorradorConteo) {
   }
 }
 
-function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) {
+export function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) {
   const activos = estado.insumos.filter((i) => i.activo);
   // Esta sección sólo se ve en el navegador (el estado llega por fetch), así que se puede leer el borrador al iniciar.
   const [borrador, setBorrador] = useState<BorradorConteo>(leerBorrador);

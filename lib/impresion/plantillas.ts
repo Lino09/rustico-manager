@@ -271,8 +271,8 @@ export function plantillaCuenta(c: ContenidoCuenta, posibleDuplicado: boolean): 
     // Propina sugerida sobre lo que falta por pagar.
     const de = (pct: number) => pesos(Math.round((c.pendienteCentavos * pct) / 100));
     bloques.push(
-      { t: "texto", texto: "Propina no incluida", centrado: true, negrita: true },
-      { t: "texto", texto: `Sugerida: 10% ${de(10)}  ·  15% ${de(15)}`, centrado: true },
+      { t: "texto", texto: "Propina no incluida", centrado: true, negrita: true, grande: true },
+      { t: "texto", texto: `Sugerida: 10% ${de(10)}  ·  15% ${de(15)}`, centrado: true, grande: true },
       { t: "espacio" },
     );
   }

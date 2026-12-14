@@ -162,6 +162,7 @@ export async function servidorPropio(env = {}) {
     RESPALDO_DIR: path.join(tmp, "respaldos"),
     RESPALDO_COPIA: "",
     PRINTER_URL: "",
+    PRINTER_CAJA_URL: "", // si no, un .env.production con la de verdad se colaría aquí
     PORT: String(puerto),
     ...env,
   };

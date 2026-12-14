@@ -203,6 +203,15 @@ function FormPlatillo({
               }}
             />
           )}
+          {producto && !producto.activo && (
+            <BotonConfirmar
+              texto="Borrar para siempre"
+              pregunta="Se borra por completo; esto no se puede deshacer. Si ya se vendió alguna vez, no se va a poder."
+              onConfirmar={async () => {
+                if (await hacer({ accion: "producto.borrar", id: producto.id })) onCerrar();
+              }}
+            />
+          )}
           <span className="flex-1" />
           <button onClick={onCerrar} className={claseBotonSecundario}>
             Cancelar

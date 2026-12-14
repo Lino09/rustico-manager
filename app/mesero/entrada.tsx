@@ -74,23 +74,26 @@ export function Entrada({
   };
 
   return (
-    <main className="flex flex-1 flex-col p-4">
+    <main className="relative flex flex-1 flex-col overflow-hidden p-4">
+      <div className="absolute inset-0 -z-10 bg-cover bg-center" style={{ backgroundImage: "url(/fondo-entrada.webp)" }} />
+      <div className="absolute inset-0 -z-10 bg-gradient-to-b from-stone-950/75 via-stone-950/65 to-stone-950/85" />
+
       {aviso && <p className="mb-4 rounded-xl bg-amber-100 p-3 text-sm font-medium text-amber-900">{aviso}</p>}
 
       {!elegido ? (
         <>
-          <h1 className="text-2xl font-bold">¿Quién eres?</h1>
+          <h1 className="text-2xl font-bold text-white">¿Quién eres?</h1>
           {errorLista ? (
             <div className="mt-6 text-center">
-              <p className="text-stone-600">No se pudo cargar la lista. ¿Hay conexión?</p>
-              <button onClick={() => setIntento((n) => n + 1)} className="mt-3 rounded-xl bg-stone-900 px-6 py-3 font-semibold text-white">
+              <p className="text-stone-300">No se pudo cargar la lista. ¿Hay conexión?</p>
+              <button onClick={() => setIntento((n) => n + 1)} className="mt-3 rounded-xl bg-stone-900 px-6 py-3 font-semibold text-white ring-1 ring-white/10">
                 Reintentar
               </button>
             </div>
           ) : empleados === null ? (
-            <p className="mt-6 text-stone-500">Cargando…</p>
+            <p className="mt-6 text-stone-300">Cargando…</p>
           ) : empleados.length === 0 ? (
-            <p className="mt-6 text-stone-600">{sinNadie}</p>
+            <p className="mt-6 text-stone-300">{sinNadie}</p>
           ) : (
             <ul className="mt-4 grid grid-cols-2 gap-3">
               {empleados.map((e) => (
@@ -108,17 +111,17 @@ export function Entrada({
         </>
       ) : (
         <div className="mx-auto flex w-full max-w-xs flex-1 flex-col">
-          <button onClick={() => (setElegido(null), setPin(""), setError(null))} className="-ml-3 min-h-11 self-start rounded-lg px-3 text-stone-600 active:bg-stone-200">
+          <button onClick={() => (setElegido(null), setPin(""), setError(null))} className="-ml-3 min-h-11 self-start rounded-lg px-3 text-stone-200 active:bg-white/10">
             ← Cambiar
           </button>
-          <h1 className="mt-2 text-center text-2xl font-bold">{elegido.nombre}</h1>
-          <p className="text-center text-stone-500">Escribe tu PIN</p>
+          <h1 className="mt-2 text-center text-2xl font-bold text-white">{elegido.nombre}</h1>
+          <p className="text-center text-stone-300">Escribe tu PIN</p>
           <div className="my-5 flex justify-center gap-3" aria-label={`${pin.length} dígitos`}>
             {Array.from({ length: Math.max(6, pin.length) }, (_, i) => (
-              <span key={i} className={`h-4 w-4 rounded-full ${i < pin.length ? "bg-stone-900" : "bg-stone-300"}`} />
+              <span key={i} className={`h-4 w-4 rounded-full ${i < pin.length ? "bg-white" : "bg-white/25"}`} />
             ))}
           </div>
-          <p role="alert" className="min-h-6 text-center text-sm font-medium text-red-700">
+          <p role="alert" className="min-h-6 text-center text-sm font-medium text-red-300">
             {error}
           </p>
           <div className="mt-2 grid grid-cols-3 gap-3">
@@ -127,7 +130,7 @@ export function Entrada({
                 {d}
               </button>
             ))}
-            <button onClick={() => setPin((p) => p.slice(0, -1))} className="h-16 rounded-2xl text-lg text-stone-600 active:bg-stone-200" aria-label="Borrar">
+            <button onClick={() => setPin((p) => p.slice(0, -1))} className="h-16 rounded-2xl text-lg text-stone-200 active:bg-white/10" aria-label="Borrar">
               ⌫
             </button>
             <button onClick={() => teclear("0")} className="h-16 rounded-2xl bg-white text-2xl font-semibold shadow-sm ring-1 ring-stone-200 active:bg-stone-100">

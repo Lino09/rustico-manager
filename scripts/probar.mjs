@@ -48,6 +48,7 @@ const env = {
   RESPALDO_DIR: path.join(tmp, "respaldos"),
   RESPALDO_COPIA: "",
   PRINTER_URL: "", // sin impresora: los tickets salen a la consola
+  PRINTER_CAJA_URL: "", // si no, un .env.production con la de verdad se colaría aquí
   PORT: String(PUERTO),
 };
 const correr = (script, ...a) => execFileSync(process.execPath, [script, ...a], { env, cwd: raiz, stdio: "pipe" });

@@ -219,6 +219,7 @@ export default function AppAdmin() {
                 es: (id) => estado.categorias.find((c) => c.id === id)?.esBebida ?? false,
                 onCambiar: (id, esBebida) => void hacer({ accion: "categoria.bebida", id, esBebida }),
               }}
+              onBorrar={(id) => hacer({ accion: "categoria.borrar", id })}
             />
           </>
         )}
@@ -243,7 +244,7 @@ export default function AppAdmin() {
       {aviso && (
         <div
           role={aviso.error ? "alert" : "status"}
-          className={`fixed inset-x-4 top-[calc(0.75rem+env(safe-area-inset-top,0px))] z-50 mx-auto max-w-md rounded-2xl px-4 py-3 text-center font-semibold shadow-lg ${
+          className={`fixed inset-x-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-50 mx-auto max-w-md rounded-2xl px-4 py-3 text-center font-semibold shadow-lg ${
             aviso.error ? "bg-red-700 text-white" : "bg-stone-900 text-white"
           }`}
         >

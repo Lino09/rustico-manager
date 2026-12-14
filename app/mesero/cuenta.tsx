@@ -82,6 +82,8 @@ export function VistaMesa({
   /** Todavía no llegan las cuentas del servidor. */
   cargando?: boolean;
 }) {
+  // Sin bandera en la base: es una mesa como cualquier otra, nombrada así por el restaurante.
+  const esParaLlevar = mesa.nombre.trim().toLowerCase() === "para llevar";
   const [aparte, setAparte] = useState<string | null>(null);
   const [cancelando, setCancelando] = useState<{ comanda: Comanda; linea: LineaComanda | null } | null>(null);
   const [descontando, setDescontando] = useState<Cuenta | null>(null);
@@ -149,7 +151,7 @@ export function VistaMesa({
             </button>
           </div>
         )}
-        {!cargando && cuentas.length === 0 && (
+        {!cargando && cuentas.length === 0 && !esParaLlevar && (
           <button onClick={() => onAgregar(null)} className="w-full rounded-2xl bg-orange-700 px-4 py-4 text-lg font-semibold text-white active:bg-orange-800">
             Mesa libre · tomar pedido
           </button>
@@ -262,8 +264,10 @@ export function VistaMesa({
 
         {aparte === null ? (
           <button onClick={() => setAparte("")} className="w-full rounded-2xl px-4 py-4 text-left font-semibold text-stone-700 border-2 border-dashed border-stone-300 active:bg-stone-100">
-            + Cuenta aparte en esta mesa
-            <span className="block text-sm font-normal text-stone-500">Si alguien paga por separado</span>
+            {esParaLlevar ? (cuentas.length === 0 ? "+ Nuevo pedido para llevar" : "+ Otro pedido para llevar") : "+ Cuenta aparte en esta mesa"}
+            <span className="block text-sm font-normal text-stone-500">
+              {esParaLlevar ? "Para otro cliente que está esperando" : "Si alguien paga por separado"}
+            </span>
           </button>
         ) : (
           <form

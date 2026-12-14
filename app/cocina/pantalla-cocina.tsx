@@ -7,6 +7,7 @@ import type { EstadoImpresora, EventoCambio, Impresion } from "@/lib/eventos-tip
 import { useEventos } from "@/lib/cliente/use-eventos";
 import type { Empleado } from "../mesero/almacen";
 import { Entrada } from "../mesero/entrada";
+import { VistaConteo } from "./conteo";
 
 const hora = (iso: string) =>
   new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -31,6 +32,8 @@ const enOrden = (cs: Comanda[]) => [...cs].sort((a, b) => a.creadaEn.localeCompa
 
 /** Quién puede marcar comandas como listas (igual que en el servidor, lib/cuentas.ts). */
 const ROLES_COCINA: Empleado["rol"][] = ["cocina", "caja", "admin"];
+/** Quién puede capturar el conteo de inventario (igual que en el servidor, api/inventario). */
+const ROLES_CONTEO: Empleado["rol"][] = ["cocina", "admin"];
 
 /** Aplica un cambio a la lista (función pura). */
 function aplicar(cs: Comanda[], e: EventoCambio): Comanda[] {
@@ -65,6 +68,8 @@ export default function PantallaCocina() {
     setYoEstado(e);
   }, []);
   const puedeMarcar = !!yo && ROLES_COCINA.includes(yo.rol);
+  const puedeContar = !!yo && ROLES_CONTEO.includes(yo.rol);
+  const [vista, setVista] = useState<"comandas" | "conteo">("comandas");
   const [pidiendoEntrada, setPidiendoEntrada] = useState(false);
   useEscape(() => setPidiendoEntrada(false), pidiendoEntrada);
   const pendiente = useRef<(() => void) | null>(null);
@@ -122,12 +127,12 @@ export default function PantallaCocina() {
     return () => clearInterval(t);
   }, []);
 
-  const [aviso, setAviso] = useState<{ texto: string; deshacer?: () => void } | null>(null);
+  const [aviso, setAviso] = useState<{ texto: string; error?: boolean; deshacer?: () => void } | null>(null);
   const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const avisar = (texto: string, deshacer?: () => void) => {
+  const avisar = (texto: string, opciones?: { error?: boolean; deshacer?: () => void }) => {
     clearTimeout(timerAviso.current);
-    setAviso({ texto, deshacer });
-    timerAviso.current = setTimeout(() => setAviso(null), deshacer ? 10_000 : 5_000);
+    setAviso({ texto, error: opciones?.error, deshacer: opciones?.deshacer });
+    timerAviso.current = setTimeout(() => setAviso(null), opciones?.deshacer ? 10_000 : opciones?.error ? 6_000 : 5_000);
   };
   const [ocupadas, setOcupadas] = useState<Set<number>>(new Set());
 
@@ -162,12 +167,12 @@ export default function PantallaCocina() {
         return false;
       }
       if (!r.ok) {
-        avisar(j.error ?? `Error ${r.status}`);
+        avisar(j.error ?? `Error ${r.status}`, { error: true });
         return false;
       }
       return true;
     } catch {
-      avisar("Sin conexión con el servidor; no se guardó");
+      avisar("Sin conexión con el servidor; no se guardó", { error: true });
       return false;
     } finally {
       setOcupadas((s) => {
@@ -181,7 +186,7 @@ export default function PantallaCocina() {
   const deshacerLista = (c: Comanda) => void accion({ accion: "lista", lista: false }, c.id, () => deshacerLista(c));
   const marcarLista = async (c: Comanda) => {
     if (await accion({ accion: "lista", lista: true }, c.id, () => void marcarLista(c))) {
-      avisar(`${c.mesa} #${c.id} ${c.estado === "cancelada" ? "quitada" : "lista"}`, () => deshacerLista(c));
+      avisar(`${c.mesa} #${c.id} ${c.estado === "cancelada" ? "quitada" : "lista"}`, { deshacer: () => deshacerLista(c) });
     }
   };
   const reimprimir = async (c: Comanda) => {
@@ -196,13 +201,21 @@ export default function PantallaCocina() {
           <span className={`h-2.5 w-2.5 rounded-full ${conectado ? "bg-green-400" : "animate-pulse bg-red-400"}`} />
           {conectado ? "En vivo" : "Sin conexión, reconectando…"}
         </span>
-        {comandas && (
+        {vista === "comandas" && comandas && (
           <span className="ml-auto text-sm text-stone-400">
             {comandas.length} pendiente{comandas.length === 1 ? "" : "s"}
           </span>
         )}
-        {yo && <span className="text-sm text-stone-400">{yo.nombre}</span>}
-        {yo && !puedeMarcar && (
+        {yo && <span className={vista === "comandas" ? "text-sm text-stone-400" : "ml-auto text-sm text-stone-400"}>{yo.nombre}</span>}
+        {puedeContar && (
+          <button
+            onClick={() => setVista((v) => (v === "conteo" ? "comandas" : "conteo"))}
+            className="min-h-11 rounded-lg bg-stone-700 px-4 text-sm font-semibold"
+          >
+            {vista === "conteo" ? "← Comandas" : "Conteo"}
+          </button>
+        )}
+        {yo && !puedeMarcar && vista === "comandas" && (
           <button onClick={() => setPidiendoEntrada(true)} className="min-h-11 rounded-lg bg-stone-700 px-4 text-sm font-semibold">
             Entrar como cocina
           </button>
@@ -216,7 +229,9 @@ export default function PantallaCocina() {
         </div>
       )}
 
-      {yo === null ? null : comandas === null ? (
+      {vista === "conteo" && puedeContar && <VistaConteo avisar={avisar} onSinSesion={() => setYo(null)} />}
+
+      {vista === "conteo" ? null : yo === null ? null : comandas === null ? (
         <p className="text-stone-400">Cargando…</p>
       ) : comandas.length === 0 ? (
         <p className="mt-20 text-center text-xl text-stone-500">Sin comandas pendientes</p>
@@ -318,7 +333,12 @@ export default function PantallaCocina() {
       )}
 
       {aviso && (
-        <div role="status" className="fixed inset-x-4 bottom-4 z-30 mx-auto flex max-w-lg items-center gap-3 rounded-2xl bg-stone-50 px-4 py-3 text-stone-900 shadow-xl">
+        <div
+          role={aviso.error ? "alert" : "status"}
+          className={`fixed inset-x-4 bottom-4 z-30 mx-auto flex max-w-lg items-center gap-3 rounded-2xl px-4 py-3 shadow-xl ${
+            aviso.error ? "bg-red-700 text-white" : "bg-stone-50 text-stone-900"
+          }`}
+        >
           <span className="flex-1 font-semibold">{aviso.texto}</span>
           {aviso.deshacer && (
             <button

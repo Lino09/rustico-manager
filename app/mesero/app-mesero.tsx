@@ -364,6 +364,13 @@ export default function AppMesero() {
 
   // ---------- Vistas ----------
 
+  const puntoConexion = (
+    <span className={`flex items-center gap-1.5 text-sm ${conectado ? "text-green-700" : "text-red-700"}`}>
+      <span className={`h-2.5 w-2.5 rounded-full ${conectado ? "bg-green-500" : "animate-pulse bg-red-500"}`} />
+      {conectado ? "En vivo" : "Reconectando…"}
+    </span>
+  );
+
   const barraConexion = (
     <>
       {conectado === false && (
@@ -562,13 +569,16 @@ export default function AppMesero() {
       <main className="flex flex-1 flex-col">
         {barraConexion}
         <div className="p-4">
-          <div className="mb-3 flex items-center justify-between text-sm text-stone-500">
+          <div className="mb-3 flex items-center justify-between gap-2 text-sm text-stone-500">
             <span>
               Hola, <strong className="text-stone-800">{empleado.nombre}</strong>
             </span>
-            <button onClick={salir} className="-mr-2 min-h-11 rounded-lg px-3 underline active:bg-stone-200">
-              Salir
-            </button>
+            <span className="flex items-center gap-3">
+              {puntoConexion}
+              <button onClick={salir} className="-mr-2 min-h-11 rounded-lg px-3 underline active:bg-stone-200">
+                Salir
+              </button>
+            </span>
           </div>
           <h1 className="text-2xl font-bold">Elige la mesa</h1>
           {pedido.lineas.length > 0 && (
@@ -636,6 +646,7 @@ export default function AppMesero() {
           <h1 className="text-xl font-bold leading-tight">{mesa.nombre}</h1>
           <p className="text-sm text-stone-500">{textoDestino(pedido.cuenta, cuentas ? cuentasDe(mesa.id).length : null)}</p>
         </div>
+        <span className="ml-auto">{puntoConexion}</span>
       </header>
 
       {rechazo && (

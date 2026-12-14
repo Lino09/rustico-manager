@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { AdminGrupo, AdminOpcion, EstadoAdmin } from "@/lib/admin";
 import { pesos } from "../mesero/almacen";
-import { aCentavos, aTextoPesos, Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja, Interruptor, type Hacer } from "./ui";
+import { aCentavos, aTextoPesos, BotonConfirmar, Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja, Interruptor, type Hacer } from "./ui";
 
 const regla = (g: { minimo: number; maximo: number }) =>
   g.maximo === 1
@@ -114,6 +114,15 @@ function FormGrupo({ grupo, hacer, onCerrar }: { grupo: AdminGrupo | null; hacer
       onCerrar={onCerrar}
       pie={
         <>
+          {grupo && (
+            <BotonConfirmar
+              texto="Borrar"
+              pregunta="Se borra el grupo y sus opciones; esto no se puede deshacer. Si algún platillo lo usa, o si alguna opción ya se vendió, no se va a poder."
+              onConfirmar={async () => {
+                if (await hacer({ accion: "grupo.borrar", id: grupo.id })) onCerrar();
+              }}
+            />
+          )}
           <span className="flex-1" />
           <button onClick={onCerrar} className={claseBotonSecundario}>
             Cancelar
@@ -185,6 +194,15 @@ function FormOpcion({
       onCerrar={onCerrar}
       pie={
         <>
+          {opcion && (
+            <BotonConfirmar
+              texto="Borrar"
+              pregunta="Esto no se puede deshacer. Si ya se vendió alguna vez con esta opción, no se va a poder; usa “No hay” en vez de borrarla."
+              onConfirmar={async () => {
+                if (await hacer({ accion: "opcion.borrar", id: opcion.id })) onCerrar();
+              }}
+            />
+          )}
           <span className="flex-1" />
           <button onClick={onCerrar} className={claseBotonSecundario}>
             Cancelar
