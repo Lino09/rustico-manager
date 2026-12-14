@@ -63,7 +63,14 @@ export function Entrada({
   const teclear = (d: string) => {
     if (enviando) return;
     setError(null);
-    setPin((p) => (p.length < 6 ? p + d : p));
+    setPin((p) => {
+      if (p.length >= 6) return p;
+      const nuevo = p + d;
+      // Al completar 6 (el máximo) entra solo: así nadie manda un PIN nuevo a medias
+      // por tocar "Entrar" en cuanto se activa, a partir del 4º dígito (por los PIN viejos).
+      if (nuevo.length === 6) void entrar(nuevo);
+      return nuevo;
+    });
   };
 
   return (
@@ -107,7 +114,7 @@ export function Entrada({
           <h1 className="mt-2 text-center text-2xl font-bold">{elegido.nombre}</h1>
           <p className="text-center text-stone-500">Escribe tu PIN</p>
           <div className="my-5 flex justify-center gap-3" aria-label={`${pin.length} dígitos`}>
-            {Array.from({ length: Math.max(4, pin.length) }, (_, i) => (
+            {Array.from({ length: Math.max(6, pin.length) }, (_, i) => (
               <span key={i} className={`h-4 w-4 rounded-full ${i < pin.length ? "bg-stone-900" : "bg-stone-300"}`} />
             ))}
           </div>
