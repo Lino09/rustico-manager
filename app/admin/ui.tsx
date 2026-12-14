@@ -143,6 +143,7 @@ export function ListaOrdenable({
   onGuardar,
   onActiva,
   onMover,
+  bebida,
 }: {
   items: { id: number; nombre: string; activa: boolean }[];
   nombreNuevo: string;
@@ -151,6 +152,8 @@ export function ListaOrdenable({
   onGuardar: (id: number | undefined, nombre: string) => Promise<boolean>;
   onActiva: (id: number, activa: boolean) => void;
   onMover: (id: number, hacia: -1 | 1) => void;
+  /** Sólo categorías: marcar cuáles son bebida (su ticket sale en caja, no en cocina). */
+  bebida?: { es: (id: number) => boolean; onCambiar: (id: number, esBebida: boolean) => void };
 }) {
   const [editando, setEditando] = useState<{ id: number; nombre: string } | null>(null);
   const [nuevo, setNuevo] = useState("");
@@ -191,7 +194,18 @@ export function ListaOrdenable({
               </button>
             )}
             {editando?.id !== it.id && (
-              <Interruptor encendido={it.activa} si="Visible" no="Oculta" etiqueta={it.nombre} onClick={() => onActiva(it.id, !it.activa)} />
+              <>
+                {bebida && (
+                  <Interruptor
+                    encendido={bebida.es(it.id)}
+                    si="Bebida"
+                    no="Comida"
+                    etiqueta={`${it.nombre}: bebida`}
+                    onClick={() => bebida.onCambiar(it.id, !bebida.es(it.id))}
+                  />
+                )}
+                <Interruptor encendido={it.activa} si="Visible" no="Oculta" etiqueta={it.nombre} onClick={() => onActiva(it.id, !it.activa)} />
+              </>
             )}
           </li>
         ))}

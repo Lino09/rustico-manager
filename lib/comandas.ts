@@ -75,6 +75,8 @@ export type LineaComanda = {
   opciones: OpcionElegida[];
   /** Piezas canceladas (0..cantidad). */
   cancelada: number;
+  /** Su categoría está marcada "es bebida": va al ticket de caja, no al de cocina. */
+  esBebida: boolean;
 };
 
 export type Comanda = {
@@ -117,8 +119,12 @@ export type ContenidoComanda = {
   lineas: { cantidad: number; nombre: string; notas: string | null; opciones?: string[] }[];
 };
 
-/** Contenido del ticket de cocina de una comanda: sólo lo que sigue en pie (sin lo cancelado). */
-export function contenidoDe(c: Comanda, reimpresion = false): ContenidoComanda {
+/**
+ * Contenido de un ticket de esta comanda: sólo lo que sigue en pie (sin lo cancelado).
+ * Las bebidas van aparte, en el ticket de caja (ver `TIPOS_CAJA` en impresion/cola.ts):
+ * `soloBebidas` elige cuál de los dos tickets se está armando.
+ */
+export function contenidoDe(c: Comanda, reimpresion = false, soloBebidas = false): ContenidoComanda {
   return {
     comandaId: c.id,
     mesa: c.mesa,
@@ -129,6 +135,7 @@ export function contenidoDe(c: Comanda, reimpresion = false): ContenidoComanda {
     ...(reimpresion ? { reimpresion: true } : {}),
     lineas: c.lineas
       .filter((l) => l.cantidad > l.cancelada)
+      .filter((l) => l.esBebida === soloBebidas)
       .map((l) => ({
         cantidad: l.cantidad - l.cancelada,
         nombre: l.nombre,
@@ -203,13 +210,17 @@ function lineasDe(comandaIds: number[]): Map<number, LineaComanda[]> {
   if (comandaIds.length === 0) return mapa;
   const filas = db()
     .prepare(
-      `SELECT id, comanda_id AS comandaId, producto_id AS productoId, nombre_producto AS nombre,
-              cantidad, precio_unitario_centavos AS precioUnitarioCentavos, notas, cancelada
+      `SELECT comanda_lineas.id, comanda_lineas.comanda_id AS comandaId, comanda_lineas.producto_id AS productoId,
+              comanda_lineas.nombre_producto AS nombre, comanda_lineas.cantidad,
+              comanda_lineas.precio_unitario_centavos AS precioUnitarioCentavos, comanda_lineas.notas, comanda_lineas.cancelada,
+              COALESCE(categorias.es_bebida, 0) AS esBebida
        FROM comanda_lineas
-       WHERE comanda_id IN (SELECT value FROM json_each(?))
-       ORDER BY id`,
+       LEFT JOIN productos ON productos.id = comanda_lineas.producto_id
+       LEFT JOIN categorias ON categorias.id = productos.categoria_id
+       WHERE comanda_lineas.comanda_id IN (SELECT value FROM json_each(?))
+       ORDER BY comanda_lineas.id`,
     )
-    .all(JSON.stringify(comandaIds)) as (Omit<LineaComanda, "opciones"> & { comandaId: number })[];
+    .all(JSON.stringify(comandaIds)) as (Omit<LineaComanda, "opciones" | "esBebida"> & { comandaId: number; esBebida: number })[];
   const opciones = db()
     .prepare(
       `SELECT o.linea_id AS lineaId, o.grupo, o.nombre, o.precio_extra_centavos AS precioExtraCentavos
@@ -224,9 +235,9 @@ function lineasDe(comandaIds: number[]): Map<number, LineaComanda[]> {
     if (!opcionesDe.has(lineaId)) opcionesDe.set(lineaId, []);
     opcionesDe.get(lineaId)!.push(o);
   }
-  for (const { comandaId, ...linea } of filas) {
+  for (const { comandaId, esBebida, ...linea } of filas) {
     if (!mapa.has(comandaId)) mapa.set(comandaId, []);
-    mapa.get(comandaId)!.push({ ...linea, opciones: opcionesDe.get(linea.id) ?? [] });
+    mapa.get(comandaId)!.push({ ...linea, esBebida: esBebida === 1, opciones: opcionesDe.get(linea.id) ?? [] });
   }
   return mapa;
 }
@@ -479,8 +490,14 @@ export function crearComanda(
     conexion
       .prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('comanda', ?, ?)`)
       .run(comandaId, JSON.stringify(contenidoDe(comanda)));
+    const bebidas = contenidoDe(comanda, false, true);
+    if (bebidas.lineas.length) {
+      conexion
+        .prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('bebidas', ?, ?)`)
+        .run(comandaId, JSON.stringify(bebidas));
+    }
 
-    // Releer para incluir el trabajo de impresión recién creado.
+    // Releer para incluir los trabajos de impresión recién creados.
     return { comanda: comandaPorEnvioId(e.envioId)!, duplicada: false };
   });
 

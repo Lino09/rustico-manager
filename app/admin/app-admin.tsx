@@ -203,7 +203,10 @@ export default function AppAdmin() {
         {pestana === "platillos" && <Platillos estado={estado} hacer={hacer} />}
         {pestana === "categorias" && (
           <>
-            <p className="mb-3 text-sm text-stone-600">Así se agrupan los botones en el teléfono del mesero. Usa ▲▼ para ordenarlas.</p>
+            <p className="mb-3 text-sm text-stone-600">
+              Así se agrupan los botones en el teléfono del mesero. Usa ▲▼ para ordenarlas. Marca &ldquo;Bebida&rdquo; en las que son bebidas: su
+              ticket sale directo en la impresora de caja, no en la de cocina.
+            </p>
             <ListaOrdenable
               items={estado.categorias}
               nombreNuevo="Nueva categoría"
@@ -212,6 +215,10 @@ export default function AppAdmin() {
               onGuardar={(id, nombre) => hacer({ accion: "categoria.guardar", id, nombre })}
               onActiva={(id, activa) => void hacer({ accion: "categoria.activa", id, activa })}
               onMover={(id, hacia) => void hacer({ accion: "categoria.mover", id, hacia })}
+              bebida={{
+                es: (id) => estado.categorias.find((c) => c.id === id)?.esBebida ?? false,
+                onCambiar: (id, esBebida) => void hacer({ accion: "categoria.bebida", id, esBebida }),
+              }}
             />
           </>
         )}

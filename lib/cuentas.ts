@@ -281,6 +281,12 @@ export function ejecutarAccionComanda(a: AccionComanda, yo: Empleado): Comanda {
     conexion
       .prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('comanda', ?, ?)`)
       .run(c.id, JSON.stringify(contenidoDe(c, true)));
+    const bebidas = contenidoDe(c, true, true);
+    if (bebidas.lineas.length) {
+      conexion
+        .prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('bebidas', ?, ?)`)
+        .run(c.id, JSON.stringify(bebidas));
+    }
   }
 
   if (a.accion === "cancelar") {

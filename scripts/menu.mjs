@@ -79,8 +79,8 @@ function cargar(db, menu) {
 
     // Categorías y productos
     const upCategoria = db.prepare(
-      `INSERT INTO categorias (nombre, orden, activa) VALUES (?, ?, 1)
-       ON CONFLICT(nombre) DO UPDATE SET orden = excluded.orden, activa = 1 RETURNING id`,
+      `INSERT INTO categorias (nombre, orden, activa, es_bebida) VALUES (?, ?, 1, ?)
+       ON CONFLICT(nombre) DO UPDATE SET orden = excluded.orden, activa = 1, es_bebida = excluded.es_bebida RETURNING id`,
     );
     const upProducto = db.prepare(
       `INSERT INTO productos (codigo, nombre, precio_centavos, activo, categoria_id, descripcion, orden)
@@ -93,7 +93,7 @@ function cargar(db, menu) {
     const ligarGrupo = db.prepare(`INSERT INTO producto_grupos (producto_id, grupo_id, orden) VALUES (?, ?, ?)`);
     const codigos = [];
     menu.categorias.forEach((c, ci) => {
-      const { id: categoria } = upCategoria.get(c.nombre, ci);
+      const { id: categoria } = upCategoria.get(c.nombre, ci, c.bebida ? 1 : 0);
       resumen.categorias++;
       c.productos.forEach((p, pi) => {
         const { id } = upProducto.get({

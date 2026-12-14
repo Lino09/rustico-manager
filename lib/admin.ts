@@ -7,7 +7,8 @@ import { publicar } from "./eventos";
 
 // ---------- Lo que ve la pantalla de admin (todo, incluso lo desactivado) ----------
 
-export type AdminCategoria = { id: number; nombre: string; activa: boolean };
+/** esBebida: sus platillos salen en el ticket de caja, no en el de cocina (ver impresion/cola.ts). */
+export type AdminCategoria = { id: number; nombre: string; activa: boolean; esBebida: boolean };
 export type AdminProducto = {
   id: number;
   codigo: string;
@@ -38,12 +39,13 @@ const bool = (n: unknown) => n === 1;
 export function estadoAdmin(): EstadoAdmin {
   const c = db();
   const categorias = (
-    c.prepare(`SELECT id, nombre, activa FROM categorias ORDER BY orden, nombre`).all() as {
+    c.prepare(`SELECT id, nombre, activa, es_bebida AS esBebida FROM categorias ORDER BY orden, nombre`).all() as {
       id: number;
       nombre: string;
       activa: number;
+      esBebida: number;
     }[]
-  ).map((x) => ({ ...x, activa: bool(x.activa) }));
+  ).map((x) => ({ ...x, activa: bool(x.activa), esBebida: bool(x.esBebida) }));
 
   const productos = (
     c
@@ -116,6 +118,7 @@ export const AccionSchema = z.discriminatedUnion("accion", [
   z.object({ accion: z.literal("producto.activo"), id, activo: z.boolean() }),
   z.object({ accion: z.literal("categoria.guardar"), id: id.optional(), nombre }),
   z.object({ accion: z.literal("categoria.activa"), id, activa: z.boolean() }),
+  z.object({ accion: z.literal("categoria.bebida"), id, esBebida: z.boolean() }),
   z.object({ accion: z.literal("categoria.mover"), id, hacia }),
   z.object({
     accion: z.literal("grupo.guardar"),
@@ -250,6 +253,10 @@ function aplicar(a: Accion, yo: Empleado) {
     case "categoria.activa":
       existe("categorias", a.id);
       c.prepare(`UPDATE categorias SET activa = ? WHERE id = ?`).run(a.activa ? 1 : 0, a.id);
+      return;
+    case "categoria.bebida":
+      existe("categorias", a.id);
+      c.prepare(`UPDATE categorias SET es_bebida = ? WHERE id = ?`).run(a.esBebida ? 1 : 0, a.id);
       return;
     case "categoria.mover":
       return mover("categorias", a.id, a.hacia);

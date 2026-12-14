@@ -109,6 +109,33 @@ export function plantillaComanda(c: ContenidoComanda, posibleDuplicado: boolean)
   return bloques;
 }
 
+// ---------- Bebidas: ticket aparte para caja, igual que la comanda pero sin precios ----------
+
+export function plantillaBebidas(c: ContenidoComanda, posibleDuplicado: boolean): Bloque[] {
+  const bloques: Bloque[] = [];
+  if (posibleDuplicado) {
+    bloques.push({ t: "aviso", texto: "POSIBLE DUPLICADO" }, { t: "texto", texto: "Revisar si ya se preparó", centrado: true }, { t: "espacio" });
+  }
+  if (c.reimpresion) {
+    bloques.push({ t: "aviso", texto: "REIMPRESIÓN" }, { t: "texto", texto: "Copia: puede que ya se esté preparando", centrado: true }, { t: "espacio" });
+  }
+  bloques.push(
+    { t: "aviso", texto: "BEBIDAS" },
+    { t: "titulo", texto: titulo(c.mesa, c.cuenta) },
+    { t: "texto", texto: `Comanda #${c.comandaId}  ·  ${hora(c.creadaEn)}`, centrado: true },
+  );
+  if (c.ronda && c.ronda > 1) bloques.push({ t: "texto", texto: `Ronda ${c.ronda}`, centrado: true, negrita: true });
+  if (c.mesero) bloques.push({ t: "texto", texto: `Mesero: ${c.mesero}`, centrado: true });
+  bloques.push({ t: "linea" });
+  for (const l of c.lineas) {
+    bloques.push({ t: "texto", texto: `${l.cantidad} x ${l.nombre}`, grande: true, negrita: true });
+    for (const o of l.opciones ?? []) bloques.push({ t: "texto", texto: `   + ${o.toUpperCase()}`, negrita: true });
+    if (l.notas) bloques.push({ t: "nota", texto: `>> ${l.notas}` });
+  }
+  bloques.push({ t: "linea" });
+  return bloques;
+}
+
 // ---------- Cancelación: que nadie la pase por alto ----------
 
 function esContenidoCancelacion(x: unknown): x is ContenidoCancelacion {
@@ -357,6 +384,9 @@ export function renderizar(tipo: string, contenidoJson: string, posibleDuplicado
     case "comanda":
       if (!esContenidoComanda(contenido)) throw new ErrorPermanente("contenido de comanda inválido");
       return plantillaComanda(contenido, posibleDuplicado);
+    case "bebidas":
+      if (!esContenidoComanda(contenido)) throw new ErrorPermanente("contenido de bebidas inválido");
+      return plantillaBebidas(contenido, posibleDuplicado);
     case "cambio":
       if (esContenidoTraspaso(contenido)) return plantillaTraspaso(contenido, posibleDuplicado);
       if (!esContenidoCancelacion(contenido)) throw new ErrorPermanente("contenido de cancelación inválido");
