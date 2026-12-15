@@ -336,7 +336,7 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
       {
         lineaId: l.id,
         nombre: l.nombre,
-        opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`),
+        opciones: l.opciones.map((o) => o.nombre),
         cantidad,
         precio: l.precioUnitarioCentavos,
       },
@@ -347,7 +347,7 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
       .map((l) => ({
         lineaId: l.id,
         nombre: l.nombre,
-        opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`),
+        opciones: l.opciones.map((o) => o.nombre),
         cantidad: l.cantidad - l.cancelada,
         precio: l.precioUnitarioCentavos,
       }));

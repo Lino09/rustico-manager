@@ -140,7 +140,7 @@ export function contenidoDe(c: Comanda, reimpresion = false, soloBebidas = false
         cantidad: l.cantidad - l.cancelada,
         nombre: l.nombre,
         notas: l.notas,
-        opciones: l.opciones.map((o) => `${o.grupo}: ${o.nombre}`),
+        opciones: l.opciones.map((o) => o.nombre),
       })),
   };
 }

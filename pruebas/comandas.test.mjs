@@ -106,7 +106,7 @@ test("opciones: precio con extras, guardadas con su grupo y en el ticket sin pre
 
   const [ticket] = trabajos(r.j.comanda.id);
   const contenido = JSON.parse(ticket.contenido);
-  assert.deepEqual(contenido.lineas[0].opciones, ["Término prueba: Bien cocido", "Extras prueba: Queso", "Extras prueba: Tocino"]);
+  assert.deepEqual(contenido.lineas[0].opciones, ["Bien cocido", "Queso", "Tocino"]);
   assert.ok(!/precio|centavos/i.test(ticket.contenido), "el ticket de cocina no lleva precios");
   assert.equal((await cancelar(caja, r.j.comanda.id, { preparada: false })).status, 200);
 });
@@ -218,7 +218,7 @@ test("sin impresora el ticket sale en la consola del servidor y queda como impre
     return t.includes("NOTA DE CONSOLA") && t;
   }, 4000, "el ticket en el log");
   assert.match(texto, /▓ >> NOTA DE CONSOLA/, "la nota va resaltada y en mayúsculas");
-  assert.match(texto, /\+ TÉRMINO PRUEBA: MEDIO/, "las opciones en mayúsculas, con acentos");
+  assert.match(texto, /\+ MEDIO/, "las opciones en mayúsculas, con acentos");
   assert.equal((await cancelar(caja, c.id, { preparada: false })).status, 200);
 });
 
