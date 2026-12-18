@@ -1,5 +1,6 @@
-// Reportes de ventas: lo que suma un periodo, quién los puede ver, el corte de un turno y las hojas CSV.
+// Reportes de ventas: lo que suma un periodo, quién los puede ver, el corte de un turno y el PDF del periodo.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { before, test } from "node:test";
 import { asegurarTurno, catalogo, entrar, pedir, URL_BASE, uuid } from "./ayuda.mjs";
 
@@ -48,9 +49,9 @@ async function ventaCompleta(nombre = `Reporte ${Date.now() % 100000}`) {
 
 test("sólo admin ve los reportes", async () => {
   assert.equal((await caja.get("/api/reportes")).status, 403);
-  assert.equal((await mesero.get("/api/reportes/csv?tipo=pagos")).status, 403);
+  assert.equal((await mesero.get("/api/reportes/pdf")).status, 403);
   assert.equal((await fetch(`${URL_BASE}/api/reportes`)).status, 401);
-  assert.equal((await fetch(`${URL_BASE}/api/reportes/csv?tipo=pagos`)).status, 401);
+  assert.equal((await fetch(`${URL_BASE}/api/reportes/pdf`)).status, 401);
 });
 
 test("rechaza periodos y fechas inválidos", async () => {
@@ -58,7 +59,10 @@ test("rechaza periodos y fechas inválidos", async () => {
     const r = await admin.get(`/api/reportes?${q}`);
     assert.equal(r.status, 400, `${q}: ${JSON.stringify(r.j)}`);
   }
-  assert.equal((await admin.get("/api/reportes/csv?tipo=todo")).status, 400);
+  assert.equal((await admin.get("/api/reportes/pdf?periodo=siempre")).status, 400);
+  assert.equal((await admin.get("/api/reportes/pdf?desde=2026-12-05&hasta=2026-12-01")).status, 400);
+  // La descarga para Excel ya no existe: todo es PDF.
+  assert.equal((await admin.get("/api/reportes/csv?tipo=pagos")).status, 404);
 });
 
 test("hoy es el día del restaurante y los periodos se cuentan desde él", async () => {
@@ -136,36 +140,17 @@ test("el corte de un turno se consulta por su número", async () => {
   assert.equal((await admin.get("/api/reportes?turno=abc")).status, 400);
 });
 
-/** Descarga un CSV y lo parte en renglones y celdas (sin comillas anidadas complicadas). */
-async function csv(tipo, q = "periodo=hoy") {
+/** Descarga el PDF del periodo y saca su texto (sin comprimir: pdfkit escribe cada trozo como <hex> en WinAnsi). */
+async function pdf(q = "periodo=hoy") {
   const { cookie } = await sesionAdmin();
-  const res = await fetch(`${URL_BASE}/api/reportes/csv?tipo=${tipo}&${q}`, { headers: { cookie } });
+  const res = await fetch(`${URL_BASE}/api/reportes/pdf?${q}`, { headers: { cookie } });
   assert.equal(res.status, 200);
-  assert.match(res.headers.get("content-type"), /^text\/csv/);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  // fetch().text() se come el BOM; Excel lo necesita para leer acentos y ñ.
-  const texto = (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? "\uFEFF" : "") + new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes.subarray(bytes[0] === 0xef ? 3 : 0));
-  return { texto, disposicion: res.headers.get("content-disposition"), filas: texto.replace(/^﻿/, "").trim().split("\r\n").map(partir) };
-}
-function partir(linea) {
-  const celdas = [];
-  let actual = "", comillas = false;
-  for (let i = 0; i < linea.length; i++) {
-    const ch = linea[i];
-    if (comillas) {
-      if (ch === '"' && linea[i + 1] === '"') {
-        actual += '"';
-        i++;
-      } else if (ch === '"') comillas = false;
-      else actual += ch;
-    } else if (ch === '"') comillas = true;
-    else if (ch === ",") {
-      celdas.push(actual);
-      actual = "";
-    } else actual += ch;
-  }
-  celdas.push(actual);
-  return celdas;
+  assert.equal(res.headers.get("content-type"), "application/pdf");
+  const bytes = Buffer.from(await res.arrayBuffer());
+  assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+  if (process.env.GUARDAR_PDF) fs.writeFileSync(process.env.GUARDAR_PDF.replace(/\.pdf$/, `-${q.replace(/[^a-z0-9]+/gi, "_")}.pdf`), bytes);
+  const texto = [...bytes.toString("latin1").matchAll(/<([0-9a-fA-F]+)>/g)].map((m) => Buffer.from(m[1], "hex").toString("latin1")).join("");
+  return { texto, disposicion: res.headers.get("content-disposition") };
 }
 let galleta;
 async function sesionAdmin() {
@@ -177,42 +162,42 @@ async function sesionAdmin() {
   return galleta;
 }
 
-test("las hojas CSV traen lo cobrado, con nombre de archivo y acentos para Excel", async () => {
-  const v = await ventaCompleta("=1+1 Ana, \"la de rojo\"");
+test("el PDF del periodo trae lo cobrado, los cortes y el detalle de lo que no se cobró", async () => {
+  const v = await ventaCompleta('Ana "la de rojo"');
   const hoy = diaEsperado();
 
-  const pagos = await csv("pagos");
-  assert.ok(pagos.texto.startsWith("﻿Pago,Fecha,Turno,Cuenta,Mesa"), "BOM y encabezados");
-  assert.equal(pagos.disposicion, `attachment; filename="rustico-pagos-${hoy}.csv"`);
-  const pago = pagos.filas.find((f) => f[3] === String(v.cuentaId));
-  assert.ok(pago, "el pago de la cuenta está en la hoja");
-  assert.equal(pago[6], "Tarjeta");
-  assert.equal(pago[7], String(v.cobrado / 100));
-  assert.equal(pago[8], "10");
-  assert.equal(pago[11], "no");
+  const dia = await pdf();
+  assert.equal(dia.disposicion, `attachment; filename="reporte-${hoy}.pdf"`);
+  for (const esperado of [
+    "REPORTE DE VENTAS",
+    "Cómo pagaron",
+    "Tarjeta",
+    "Cortes de caja",
+    `#${v.turnoId}`,
+    "Platillos vendidos",
+    v.a.nombre,
+    "Por mesero",
+    "Mesero Prueba",
+    "Descuentos y cortesías",
+    "Cliente frecuente",
+    "Caja Prueba",
+    "Cuentas cobradas",
+    'Ana "la de rojo"',
+  ]) {
+    assert.ok(dia.texto.includes(esperado), `el PDF de hoy dice "${esperado}"`);
+  }
+  assert.ok(!dia.texto.includes("Ventas por día"), "un solo día no lleva ventas por día");
 
-  const cuentas = await csv("cuentas");
-  const cuenta = cuentas.filas.find((f) => f[0] === String(v.cuentaId));
-  assert.equal(cuenta[2], "'=1+1 Ana, \"la de rojo\"", "un nombre que parece fórmula se escribe como texto, con comas y comillas intactas");
-  assert.equal(cuenta[7], String(v.bruto / 100), "subtotal");
-  assert.equal(cuenta[8], String(v.descuento / 100), "descuentos");
-  assert.equal(cuenta[12 + 1], String(v.cobrado / 100), "pagado con tarjeta");
+  const semana = await pdf(`desde=${menosDias(hoy, 6)}&hasta=${hoy}`);
+  assert.equal(semana.disposicion, `attachment; filename="reporte-${menosDias(hoy, 6)}_a_${hoy}.pdf"`);
+  assert.ok(semana.texto.includes("Ventas por día"));
+  assert.ok(semana.texto.includes("Cuentas cobradas"), "hasta 7 días lleva cada cuenta");
 
-  const platillos = await csv("platillos");
-  assert.deepEqual(platillos.filas[0], ["Platillo", "Categoría", "Cantidad", "Importe"]);
-  assert.ok(platillos.filas.some((f) => f[0] === v.a.nombre && Number(f[2]) >= 2));
+  const mes = await pdf(`desde=${menosDias(hoy, 30)}&hasta=${hoy}`);
+  assert.ok(mes.texto.includes("Ventas por día"));
+  assert.ok(!mes.texto.includes("Cuentas cobradas"), "un mes ya no lleva cada cuenta");
+  assert.ok(mes.texto.includes(v.a.nombre));
 
-  const descuentos = await csv("descuentos");
-  assert.ok(descuentos.filas.some((f) => f[1] === String(v.cuentaId) && f[3] === "Porcentaje" && f[5] === "Cliente frecuente" && f[7] === "Caja Prueba"));
-
-  const cortes = await csv("cortes");
-  const corte = cortes.filas.find((f) => f[0] === String(v.turnoId));
-  assert.ok(corte, "el turno está en la hoja de cortes");
-  assert.equal(corte[3], "", "sigue abierto: sin fecha de cierre");
-
-  const semana = await csv("pagos", `desde=${menosDias(hoy, 6)}&hasta=${hoy}`);
-  assert.equal(semana.disposicion, `attachment; filename="rustico-pagos-${menosDias(hoy, 6)}_a_${hoy}.csv"`);
-  assert.ok(semana.filas.length >= pagos.filas.length);
-
-  for (const tipo of ["cancelaciones", "efectivo"]) assert.ok((await csv(tipo)).filas.length >= 1, tipo);
+  const anio = await pdf(`desde=${menosDias(hoy, 200)}&hasta=${hoy}`);
+  assert.ok(anio.texto.includes("Ventas por mes"), "más de dos meses se agrupa por mes");
 });

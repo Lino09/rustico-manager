@@ -61,16 +61,3 @@ export type Reporte = {
   /** Insumos en o debajo de su mínimo (siempre el estado de ahora). */
   pocoInventario: { id: number; nombre: string; unidad: string; stock: number; minimo: number }[];
 };
-
-export const TIPOS_CSV = ["pagos", "cuentas", "platillos", "descuentos", "cancelaciones", "efectivo", "cortes"] as const;
-export type TipoCsv = (typeof TIPOS_CSV)[number];
-
-export const DESCRIPCION_CSV: Record<TipoCsv, { nombre: string; detalle: string }> = {
-  pagos: { nombre: "Pagos", detalle: "Cada cobro: método, monto, propina y quién cobró. Incluye los anulados, marcados." },
-  cuentas: { nombre: "Cuentas", detalle: "Cada cuenta cerrada: mesa, subtotal, descuentos, total y cómo se pagó." },
-  platillos: { nombre: "Platillos vendidos", detalle: "Cuántos se pidieron de cada platillo y su importe." },
-  descuentos: { nombre: "Descuentos y cortesías", detalle: "Cada descuento: cuánto, motivo, quién lo pidió y quién lo autorizó." },
-  cancelaciones: { nombre: "Cancelaciones", detalle: "Qué se canceló, cuánto valía, motivo y quién autorizó." },
-  efectivo: { nombre: "Entradas y salidas", detalle: "Dinero que se sacó o metió al cajón, con motivo." },
-  cortes: { nombre: "Cortes de caja", detalle: "Un renglón por turno: ventas por método, propinas, efectivo esperado, contado y diferencia." },
-};

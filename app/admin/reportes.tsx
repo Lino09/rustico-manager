@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { NOMBRE_METODO, type ResumenTurno } from "@/lib/caja-tipos";
-import { DESCRIPCION_CSV, NOMBRE_PERIODO, TIPOS_CSV, type Periodo, type Reporte, type TurnoListado } from "@/lib/reportes-tipos";
+import { NOMBRE_PERIODO, type Periodo, type Reporte, type TurnoListado } from "@/lib/reportes-tipos";
 import { pesos } from "../mesero/almacen";
 import { ResumenVista } from "../caja/corte";
 import { claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja } from "./ui";
@@ -22,6 +22,8 @@ function textoPeriodo(desde: string, hasta: string): string {
     ? `${fecha(desde, { day: "numeric" })} al ${fecha(hasta, { day: "numeric", month: "long", year: "numeric" })}`
     : `${fecha(desde, { day: "numeric", month: "short" })} al ${fecha(hasta, { day: "numeric", month: "short", year: "numeric" })}`;
 }
+
+const diasDelPeriodo = (desde: string, hasta: string) => Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000) + 1;
 
 const momento = (iso: string) =>
   new Date(iso).toLocaleString("es-MX", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -183,6 +185,13 @@ export function Reportes({ avisar, onSinSesion }: { avisar: (t: string, error?: 
             <button onClick={() => setVuelta((v) => v + 1)} className="min-h-10 rounded-lg px-2 text-sm text-stone-600 underline active:bg-stone-200">
               Actualizar
             </button>
+            <a
+              href={`/api/reportes/pdf?${q}`}
+              download
+              className="ml-auto inline-flex min-h-10 items-center rounded-full bg-orange-700 px-4 text-sm font-semibold text-white active:bg-orange-800"
+            >
+              ⬇ Descargar PDF
+            </a>
             <p className="w-full text-xs text-stone-500">
               Cada día cuenta de las {r.horaInicioDia}:00 a las {r.horaInicioDia}:00 del día siguiente: lo que se cobra en la madrugada va al día anterior.
             </p>
@@ -377,22 +386,15 @@ export function Reportes({ avisar, onSinSesion }: { avisar: (t: string, error?: 
             )}
           </Tarjeta>
 
-          <Tarjeta titulo="Descargar para Excel">
-            <p className="mb-2 text-sm text-stone-600">De {textoPeriodo(r.desde, r.hasta)}. Se abren en Excel o Google Sheets.</p>
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {TIPOS_CSV.map((t) => (
-                <li key={t}>
-                  <a
-                    href={`/api/reportes/csv?tipo=${t}&${q}`}
-                    download
-                    className="block h-full rounded-xl p-3 ring-1 ring-stone-200 active:bg-stone-50"
-                  >
-                    <span className="block font-semibold text-orange-700">⬇ {DESCRIPCION_CSV[t].nombre}</span>
-                    <span className="block text-xs text-stone-500">{DESCRIPCION_CSV[t].detalle}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
+          <Tarjeta titulo="Reporte en PDF">
+            <p className="mb-3 text-sm text-stone-600">
+              De {textoPeriodo(r.desde, r.hasta)}: cifras, cómo pagaron, cortes de caja, ventas por día y por hora, todos los platillos, meseros,
+              descuentos, cancelaciones, entradas y salidas de efectivo
+              {diasDelPeriodo(r.desde, r.hasta) <= 7 ? " y cada cuenta cobrada" : ""}. Se puede imprimir o mandar por WhatsApp.
+            </p>
+            <a href={`/api/reportes/pdf?${q}`} download className={`${claseBotonPrincipal} inline-flex items-center`}>
+              ⬇ Descargar PDF
+            </a>
           </Tarjeta>
         </div>
       )}
