@@ -25,13 +25,25 @@ test("fechas especiales: cada una en su día, y el resto del año el agradecimie
   assert.equal(t.mensajeDelDia("2026-11-02", r), "Feliz Día de Muertos. Gracias por acompañarnos.");
   assert.equal(t.mensajeDelDia("2026-06-21", r), "¡Feliz Día del Padre!", "tercer domingo de junio de 2026");
   assert.equal(t.mensajeDelDia("2027-06-20", r), "¡Feliz Día del Padre!", "tercer domingo de junio de 2027");
-  assert.equal(t.mensajeDelDia("2026-06-14", r), "¡Gracias por elegir Rústico!", "el segundo domingo no");
-  assert.equal(t.mensajeDelDia("2026-03-03", r), "¡Gracias por elegir Rústico!");
-  assert.equal(t.mensajeDelDia("2026-12-25", r, false), "¡Gracias por elegir Rústico!", "apagadas: siempre el agradecimiento");
+  const frases = t.FRASES_GENERALES.flatMap((g) => g.frases).map((f) => f.replaceAll("{r}", r));
+  assert.ok(frases.includes(t.mensajeDelDia("2026-06-14", r)), "el segundo domingo de junio es un día normal");
+  assert.ok(frases.includes(t.mensajeDelDia("2026-03-03", r)));
+  assert.ok(frases.includes(t.mensajeDelDia("2026-12-25", r, false)), "apagadas: también Navidad lleva una frase normal");
 });
 
-test("ningún mensaje de fecha pasa de dos renglones del ticket (48 letras)", () => {
+test("días normales: la frase cambia de una cuenta a otra, pero la misma cuenta siempre lleva la suya", () => {
+  const r = "Rústico";
+  const de = (cuenta) => t.mensajeDelDia("2026-03-03", r, true, cuenta);
+  assert.equal(de(17), de(17), "reimprimir no la cambia");
+  const distintas = new Set(Array.from({ length: 40 }, (_, i) => de(i + 1)));
+  const total = t.FRASES_GENERALES.flatMap((g) => g.frases).length;
+  assert.ok(distintas.size >= total / 2, `40 cuentas seguidas usan muchas frases distintas (${distintas.size} de ${total})`);
+  assert.ok(![...distintas].some((f) => f.includes("{r}")), "el nombre del restaurante se pone");
+});
+
+test("ningún mensaje de fecha ni frase pasa de dos renglones del ticket (48 letras)", () => {
   for (const f of t.FECHAS_ESPECIALES) assert.ok(f.mensaje.length <= 96, f.mensaje);
+  for (const f of t.FRASES_GENERALES.flatMap((g) => g.frases)) assert.ok(f.replaceAll("{r}", "Rústico Grill House").length <= 96, f);
 });
 
 /** Imprime la cuenta y devuelve el pie que se guardó en la cola de impresión. */
@@ -52,7 +64,8 @@ test("el mensaje del dueño sale en la cuenta, después del mensaje del día", a
   assert.deepEqual({ mensaje: e.ticket.mensaje, fechas: e.ticket.fechasEspeciales }, { mensaje: "Síguenos en Instagram @rustico\nWiFi: Rustico", fechas: false });
   const pie = await pieDeCuenta();
   assert.equal(pie.length, 2);
-  assert.match(pie[0], /^¡Gracias por elegir /);
+  const frases = t.FRASES_GENERALES.flatMap((g) => g.frases).map((f) => f.replaceAll("{r}", "Rústico Grill House"));
+  assert.ok(frases.includes(pie[0]), `con las fechas apagadas va una frase normal: ${pie[0]}`);
   assert.equal(pie[1], "Síguenos en Instagram @rustico\nWiFi: Rustico");
 });
 

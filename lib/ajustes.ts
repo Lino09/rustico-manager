@@ -39,9 +39,9 @@ export function guardarAjustesTicket(a: AjustesTicket) {
 }
 
 /** Lo que va al pie de la cuenta: el mensaje del día y, si hay, el del dueño. */
-export function mensajesDelTicket(restaurante: string, instante = Date.now()): string[] {
+export function mensajesDelTicket(restaurante: string, cuentaId: number, instante = Date.now()): string[] {
   const a = ajustesTicket();
-  const mensajes = [mensajeDelDia(diaDeNegocio(instante), restaurante, a.fechasEspeciales)];
+  const mensajes = [mensajeDelDia(diaDeNegocio(instante), restaurante, a.fechasEspeciales, cuentaId)];
   if (a.mensaje) mensajes.push(a.mensaje);
   return mensajes;
 }
