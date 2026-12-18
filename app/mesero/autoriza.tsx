@@ -46,7 +46,7 @@ export function Autoriza({ valor, onCambio, texto }: { valor: Autorizacion; onCa
                 type="button"
                 onClick={() => onCambio({ ...valor, empleadoId: s.id })}
                 aria-pressed={valor.empleadoId === s.id}
-                className={`rounded-xl px-4 py-2 font-semibold ring-1 ${valor.empleadoId === s.id ? "bg-stone-900 text-white ring-stone-900" : "bg-white ring-stone-300"}`}
+                className={`rounded-xl px-4 py-2 font-semibold ring-1 ${valor.empleadoId === s.id ? "bg-stone-900 text-stone-50 ring-stone-900" : "bg-superficie ring-stone-300"}`}
               >
                 {s.nombre}
               </button>
@@ -60,7 +60,7 @@ export function Autoriza({ valor, onCambio, texto }: { valor: Autorizacion; onCa
             onChange={(e) => onCambio({ ...valor, pin: e.target.value.replace(/\D/g, "").slice(0, 6) })}
             placeholder="PIN"
             aria-label="PIN de quien autoriza"
-            className="w-full rounded-xl border border-stone-300 bg-white px-3 py-3 text-center text-xl tracking-[0.5em] focus:border-orange-500 focus:outline-none"
+            className="w-full rounded-xl border border-stone-300 bg-superficie px-3 py-3 text-center text-xl tracking-[0.5em] focus:border-orange-500 focus:outline-none"
           />
         </>
       )}

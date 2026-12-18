@@ -76,7 +76,7 @@ export function Entrada({
   return (
     <main className="relative flex flex-1 flex-col overflow-hidden p-4">
       <div className="absolute inset-0 -z-10 bg-cover bg-center" style={{ backgroundImage: "url(/fondo-entrada.webp)" }} />
-      <div className="absolute inset-0 -z-10 bg-gradient-to-b from-stone-950/75 via-stone-950/65 to-stone-950/85" />
+      <div className="absolute inset-0 -z-10 bg-gradient-to-b from-black/75 via-black/65 to-black/85" />
 
       {aviso && <p className="mb-4 rounded-xl bg-amber-100 p-3 text-sm font-medium text-amber-900">{aviso}</p>}
 
@@ -85,22 +85,22 @@ export function Entrada({
           <h1 className="text-2xl font-bold text-white">¿Quién eres?</h1>
           {errorLista ? (
             <div className="mt-6 text-center">
-              <p className="text-stone-300">No se pudo cargar la lista. ¿Hay conexión?</p>
-              <button onClick={() => setIntento((n) => n + 1)} className="mt-3 rounded-xl bg-stone-900 px-6 py-3 font-semibold text-white ring-1 ring-white/10">
+              <p className="text-white/75">No se pudo cargar la lista. ¿Hay conexión?</p>
+              <button onClick={() => setIntento((n) => n + 1)} className="mt-3 rounded-xl bg-stone-900 px-6 py-3 font-semibold text-stone-50 ring-1 ring-white/10">
                 Reintentar
               </button>
             </div>
           ) : empleados === null ? (
-            <p className="mt-6 text-stone-300">Cargando…</p>
+            <p className="mt-6 text-white/75">Cargando…</p>
           ) : empleados.length === 0 ? (
-            <p className="mt-6 text-stone-300">{sinNadie}</p>
+            <p className="mt-6 text-white/75">{sinNadie}</p>
           ) : (
             <ul className="mt-4 grid grid-cols-2 gap-3">
               {empleados.map((e) => (
                 <li key={e.id}>
                   <button
                     onClick={() => setElegido(e)}
-                    className="h-20 w-full rounded-2xl bg-white text-lg font-semibold shadow-sm ring-1 ring-stone-200 active:bg-stone-100"
+                    className="h-20 w-full rounded-2xl bg-superficie text-lg font-semibold shadow-sm ring-1 ring-stone-200 active:bg-stone-100"
                   >
                     {e.nombre}
                   </button>
@@ -111,11 +111,11 @@ export function Entrada({
         </>
       ) : (
         <div className="mx-auto flex w-full max-w-xs flex-1 flex-col">
-          <button onClick={() => (setElegido(null), setPin(""), setError(null))} className="-ml-3 min-h-11 self-start rounded-lg px-3 text-stone-200 active:bg-white/10">
+          <button onClick={() => (setElegido(null), setPin(""), setError(null))} className="-ml-3 min-h-11 self-start rounded-lg px-3 text-white/85 active:bg-white/10">
             ← Cambiar
           </button>
           <h1 className="mt-2 text-center text-2xl font-bold text-white">{elegido.nombre}</h1>
-          <p className="text-center text-stone-300">Escribe tu PIN</p>
+          <p className="text-center text-white/75">Escribe tu PIN</p>
           <div className="my-5 flex justify-center gap-3" aria-label={`${pin.length} dígitos`}>
             {Array.from({ length: Math.max(6, pin.length) }, (_, i) => (
               <span key={i} className={`h-4 w-4 rounded-full ${i < pin.length ? "bg-white" : "bg-white/25"}`} />
@@ -126,14 +126,14 @@ export function Entrada({
           </p>
           <div className="mt-2 grid grid-cols-3 gap-3">
             {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
-              <button key={d} onClick={() => teclear(d)} className="h-16 rounded-2xl bg-white text-2xl font-semibold shadow-sm ring-1 ring-stone-200 active:bg-stone-100">
+              <button key={d} onClick={() => teclear(d)} className="h-16 rounded-2xl bg-superficie text-2xl font-semibold shadow-sm ring-1 ring-stone-200 active:bg-stone-100">
                 {d}
               </button>
             ))}
-            <button onClick={() => setPin((p) => p.slice(0, -1))} className="h-16 rounded-2xl text-lg text-stone-200 active:bg-white/10" aria-label="Borrar">
+            <button onClick={() => setPin((p) => p.slice(0, -1))} className="h-16 rounded-2xl text-lg text-white/85 active:bg-white/10" aria-label="Borrar">
               ⌫
             </button>
-            <button onClick={() => teclear("0")} className="h-16 rounded-2xl bg-white text-2xl font-semibold shadow-sm ring-1 ring-stone-200 active:bg-stone-100">
+            <button onClick={() => teclear("0")} className="h-16 rounded-2xl bg-superficie text-2xl font-semibold shadow-sm ring-1 ring-stone-200 active:bg-stone-100">
               0
             </button>
             <button

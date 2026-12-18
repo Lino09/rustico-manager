@@ -147,7 +147,7 @@ export function VistaMesa({
 
       <div className="space-y-5 p-4 pb-40">
         {cargando && (
-          <div className="rounded-2xl bg-white p-4 text-center shadow-sm ring-1 ring-stone-200">
+          <div className="rounded-2xl bg-superficie p-4 text-center shadow-sm ring-1 ring-stone-200">
             <p className="text-stone-500">Cargando la cuenta…</p>
             {/* Para llevar no: el pedido va con el nombre, que se pide abajo. */}
             {!esParaLlevar && (
@@ -163,7 +163,7 @@ export function VistaMesa({
           </button>
         )}
         {cuentas.map((cu) => (
-          <section key={cu.id} aria-label={`Cuenta ${cu.nombre ?? mesa.nombre}`} className="rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+          <section key={cu.id} aria-label={`Cuenta ${cu.nombre ?? mesa.nombre}`} className="rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
             <div className="flex items-baseline justify-between gap-2 border-b border-stone-100 px-4 py-3">
               <h2 className="text-lg font-bold">{cu.nombre ? `Cuenta de ${cu.nombre}` : cuentas.length > 1 ? "Cuenta de la mesa" : "Cuenta"}</h2>
               <span className="text-lg font-bold">{pesos(cu.aPagarCentavos)}</span>
@@ -277,7 +277,7 @@ export function VistaMesa({
           </button>
         ) : (
           <form
-            className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-stone-200"
+            className="rounded-2xl bg-superficie p-4 shadow-sm ring-1 ring-stone-200"
             onSubmit={(e) => {
               e.preventDefault();
               if (aparte.trim()) onCuentaAparte(aparte.trim());
@@ -307,7 +307,7 @@ export function VistaMesa({
       </div>
 
       {cuentas.length === 1 && (
-        <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+        <footer className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-200 bg-superficie p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
           <button
             onClick={() => onAgregar(cuentas[0])}
             className="w-full rounded-2xl bg-orange-700 px-5 py-4 text-lg font-semibold text-white active:bg-orange-800"
@@ -419,7 +419,7 @@ export function DialogoCancelar({
         aria-modal="true"
         aria-label="Cancelar"
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[92dvh] space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]"
+        className="max-h-[92dvh] space-y-4 overflow-y-auto rounded-t-3xl bg-superficie p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]"
       >
         <div>
           <h2 className="text-xl font-bold text-red-700">Cancelar {linea ? linea.nombre : `ronda ${comanda.ronda}`}</h2>
@@ -452,7 +452,7 @@ export function DialogoCancelar({
                 key={m}
                 onClick={() => setMotivo(m)}
                 aria-pressed={motivo === m}
-                className={`min-h-10 rounded-full px-3 text-sm ring-1 ${motivo === m ? "bg-stone-900 text-white ring-stone-900" : "ring-stone-300"}`}
+                className={`min-h-10 rounded-full px-3 text-sm ring-1 ${motivo === m ? "bg-stone-900 text-stone-50 ring-stone-900" : "ring-stone-300"}`}
               >
                 {m}
               </button>
@@ -482,7 +482,7 @@ export function DialogoCancelar({
                   onClick={() => setPreparada(o.valor)}
                   aria-pressed={preparada === o.valor}
                   className={`min-h-14 rounded-xl px-3 py-2 text-left ring-1 ${
-                    preparada === o.valor ? "bg-stone-900 text-white ring-stone-900" : "ring-stone-300 active:bg-stone-100"
+                    preparada === o.valor ? "bg-stone-900 text-stone-50 ring-stone-900" : "ring-stone-300 active:bg-stone-100"
                   }`}
                 >
                   <span className="block font-semibold">{o.texto}</span>

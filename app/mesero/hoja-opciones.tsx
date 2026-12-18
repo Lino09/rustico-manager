@@ -43,9 +43,9 @@ export function HojaOpciones({
         aria-modal="true"
         aria-label={producto.nombre}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[90dvh] overflow-y-auto rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom,0px)]"
+        className="max-h-[90dvh] overflow-y-auto rounded-t-3xl bg-superficie pb-[env(safe-area-inset-bottom,0px)]"
       >
-        <div className="sticky top-0 flex items-start gap-3 border-b border-stone-100 bg-white px-5 pb-3 pt-5">
+        <div className="sticky top-0 flex items-start gap-3 border-b border-stone-100 bg-superficie px-5 pb-3 pt-5">
           <div className="flex-1">
             <h2 className="text-xl font-bold">{producto.nombre}</h2>
             {producto.descripcion && <p className="mt-0.5 text-sm text-stone-500">{producto.descripcion}</p>}
@@ -95,7 +95,7 @@ export function HojaOpciones({
           })}
         </div>
 
-        <div className="sticky bottom-0 border-t border-stone-100 bg-white p-3">
+        <div className="sticky bottom-0 border-t border-stone-100 bg-superficie p-3">
           <button
             onClick={() => onListo(ordenarOpciones(producto, elegidas, indice))}
             disabled={falta !== null}

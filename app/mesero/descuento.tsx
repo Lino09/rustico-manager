@@ -152,7 +152,7 @@ export function DialogoDescuento({
     if (e.autorizacion) setAutoriza({ ...autoriza, pin: "" });
   }
 
-  const chip = (activo: boolean) => `min-h-10 rounded-full px-3 text-sm ring-1 ${activo ? "bg-stone-900 text-white ring-stone-900" : "bg-white ring-stone-300"}`;
+  const chip = (activo: boolean) => `min-h-10 rounded-full px-3 text-sm ring-1 ${activo ? "bg-stone-900 text-stone-50 ring-stone-900" : "bg-superficie ring-stone-300"}`;
   const claseCampo = "w-full rounded-xl border border-stone-300 px-3 py-3 text-base focus:border-orange-500 focus:outline-none";
 
   return (
@@ -162,7 +162,7 @@ export function DialogoDescuento({
         aria-modal="true"
         aria-label="Descuento o cortesía"
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[92dvh] w-full space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:max-w-lg sm:rounded-3xl"
+        className="max-h-[92dvh] w-full space-y-4 overflow-y-auto rounded-t-3xl bg-superficie p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:max-w-lg sm:rounded-3xl"
       >
         <div>
           <h2 className="text-xl font-bold">Descuento o cortesía</h2>
@@ -179,7 +179,7 @@ export function DialogoDescuento({
               type="button"
               onClick={() => setTipo(t)}
               aria-pressed={tipo === t}
-              className={`rounded-xl py-3 font-semibold ${tipo === t ? "bg-stone-900 text-white" : "bg-white ring-1 ring-stone-300 active:bg-stone-100"}`}
+              className={`rounded-xl py-3 font-semibold ${tipo === t ? "bg-stone-900 text-stone-50" : "bg-superficie ring-1 ring-stone-300 active:bg-stone-100"}`}
             >
               {NOMBRE_TIPO[t]}
             </button>
@@ -226,7 +226,7 @@ export function DialogoDescuento({
                         setCantidad(1);
                       }}
                       aria-pressed={lineaId === l.id}
-                      className={`flex w-full items-baseline gap-2 rounded-xl px-3 py-2 text-left ring-1 ${lineaId === l.id ? "bg-stone-900 text-white ring-stone-900" : "ring-stone-200"}`}
+                      className={`flex w-full items-baseline gap-2 rounded-xl px-3 py-2 text-left ring-1 ${lineaId === l.id ? "bg-stone-900 text-stone-50 ring-stone-900" : "ring-stone-200"}`}
                     >
                       <span className="flex-1">
                         {libres} × {l.nombre}
@@ -296,7 +296,7 @@ export function DialogoDescuento({
           <button type="button" onClick={onCerrar} className="flex-1 rounded-xl py-4 font-semibold ring-1 ring-stone-300">
             Cancelar
           </button>
-          <button type="button" onClick={() => void confirmar()} disabled={!valido || enviando} className="flex-1 rounded-xl bg-stone-900 py-4 font-semibold text-white disabled:bg-stone-300">
+          <button type="button" onClick={() => void confirmar()} disabled={!valido || enviando} className="flex-1 rounded-xl bg-stone-900 py-4 font-semibold text-stone-50 disabled:bg-stone-300">
             {enviando ? "Aplicando…" : "Dar descuento"}
           </button>
         </div>
