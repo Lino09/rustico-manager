@@ -6,7 +6,8 @@ import { ErrorDeNegocio } from "./comandas";
 import { NOMBRE_RESTAURANTE } from "./cuentas";
 import { diaDeNegocio } from "./fechas";
 import { publicar } from "./eventos";
-import { ajustesTicket, guardarAjustesTicket, MAX_MENSAJE_TICKET, type AjustesTicket } from "./ajustes";
+import { ajustesTicket, guardarAjustesTicket, guardarListas, MAX_MENSAJE_TICKET, type AjustesTicket } from "./ajustes";
+import { DIAS_DEL_MES, MAX_DIAS, MAX_EN_LISTA, MAX_FRASE } from "./temporadas";
 
 // ---------- Lo que ve la pantalla de admin (todo, incluso lo desactivado) ----------
 
@@ -154,6 +155,25 @@ export const AccionSchema = z.discriminatedUnion("accion", [
     accion: z.literal("ticket.guardar"),
     mensaje: z.string().max(MAX_MENSAJE_TICKET, `El mensaje puede tener hasta ${MAX_MENSAJE_TICKET} letras`),
     fechasEspeciales: z.boolean(),
+  }),
+  z.object({
+    accion: z.literal("ticket.listas"),
+    fechas: z
+      .array(
+        z
+          .object({
+            mes: z.number().int().min(1).max(12),
+            // > 0: día del mes; -1 a -4: primer a cuarto domingo.
+            dia: z.number().int().min(-4).max(31).refine((d) => d !== 0, "Elige el día"),
+            dias: z.number().int().min(1).max(MAX_DIAS),
+            mensaje: z.string().trim().min(1, "Escribe el mensaje de la fecha").max(MAX_FRASE, `Cada frase puede tener hasta ${MAX_FRASE} letras`),
+          })
+          .refine((f) => f.dia <= DIAS_DEL_MES[f.mes - 1], "Ese día no existe en ese mes"),
+      )
+      .max(MAX_EN_LISTA, `Hasta ${MAX_EN_LISTA} fechas`),
+    frases: z
+      .array(z.string().trim().min(1, "La frase está vacía").max(MAX_FRASE, `Cada frase puede tener hasta ${MAX_FRASE} letras`))
+      .max(MAX_EN_LISTA, `Hasta ${MAX_EN_LISTA} frases`),
   }),
 ]);
 export type Accion = z.infer<typeof AccionSchema>;
@@ -391,6 +411,9 @@ function aplicar(a: Accion, yo: Empleado) {
       c.prepare(`UPDATE empleados SET fallos = 0, bloqueado_hasta = NULL WHERE id = ?`).run(a.id);
       return;
     }
+    case "ticket.listas":
+      guardarListas({ fechas: a.fechas, frases: a.frases });
+      return;
     case "ticket.guardar":
       guardarAjustesTicket({ mensaje: a.mensaje.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n"), fechasEspeciales: a.fechasEspeciales });
       return;

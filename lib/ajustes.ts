@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "./db";
 import { diaDeNegocio } from "./fechas";
-import { MAX_MENSAJE_TICKET, mensajeDelDia } from "./temporadas";
+import { LISTAS_DE_FABRICA, MAX_MENSAJE_TICKET, mensajeDelDia, type ListasTicket } from "./temporadas";
 
 export { MAX_MENSAJE_TICKET };
 
@@ -13,6 +13,8 @@ export type AjustesTicket = {
   mensaje: string;
   /** true = en fechas especiales sale su mensaje en vez del agradecimiento. */
   fechasEspeciales: boolean;
+  /** Fechas con mensaje y frases al azar (si el dueño nunca las tocó, las de fábrica). */
+  listas: ListasTicket;
 };
 
 function leer(clave: string): string | null {
@@ -29,19 +31,39 @@ function escribir(clave: string, valor: string) {
     .run(clave, valor);
 }
 
-export function ajustesTicket(): AjustesTicket {
-  return { mensaje: leer("ticket.mensaje") ?? "", fechasEspeciales: leer("ticket.fechas_especiales") !== "0" };
+function leerListas(): ListasTicket {
+  const guardadas = leer("ticket.listas");
+  if (guardadas == null) return LISTAS_DE_FABRICA;
+  try {
+    const l = JSON.parse(guardadas) as Partial<ListasTicket>;
+    return { fechas: Array.isArray(l.fechas) ? l.fechas : [], frases: Array.isArray(l.frases) ? l.frases : [] };
+  } catch {
+    return LISTAS_DE_FABRICA;
+  }
 }
 
-export function guardarAjustesTicket(a: AjustesTicket) {
+export function ajustesTicket(): AjustesTicket {
+  return { mensaje: leer("ticket.mensaje") ?? "", fechasEspeciales: leer("ticket.fechas_especiales") !== "0", listas: leerListas() };
+}
+
+export function guardarAjustesTicket(a: Omit<AjustesTicket, "listas">) {
   escribir("ticket.mensaje", a.mensaje.trim());
   escribir("ticket.fechas_especiales", a.fechasEspeciales ? "1" : "0");
+}
+
+/** Guarda las dos listas completas: lo que no venga, se borró. Sin repetidas; las fechas, por orden del año. */
+export function guardarListas(l: ListasTicket) {
+  const fechas = l.fechas
+    .map((f) => ({ mes: f.mes, dia: f.dia, dias: f.dias, mensaje: f.mensaje.trim() }))
+    .sort((a, b) => a.mes - b.mes || Math.abs(a.dia) - Math.abs(b.dia));
+  const frases = [...new Set(l.frases.map((f) => f.trim()).filter(Boolean))];
+  escribir("ticket.listas", JSON.stringify({ fechas, frases }));
 }
 
 /** Lo que va al pie de la cuenta: el mensaje del día y, si hay, el del dueño. */
 export function mensajesDelTicket(restaurante: string, cuentaId: number, instante = Date.now()): string[] {
   const a = ajustesTicket();
-  const mensajes = [mensajeDelDia(diaDeNegocio(instante), restaurante, a.fechasEspeciales, cuentaId)];
+  const mensajes = [mensajeDelDia(diaDeNegocio(instante), restaurante, a.listas, a.fechasEspeciales, cuentaId)];
   if (a.mensaje) mensajes.push(a.mensaje);
   return mensajes;
 }
