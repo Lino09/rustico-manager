@@ -8,7 +8,7 @@ import { useEscape } from "@/lib/use-escape";
 export type Hacer = (a: Accion) => Promise<boolean>;
 
 export const claseInput =
-  "w-full rounded-xl border border-stone-300 bg-white px-3 py-3 text-base placeholder:text-stone-400 focus:border-orange-500 focus:outline-none";
+  "w-full rounded-xl border border-stone-300 bg-superficie px-3 py-3 text-base placeholder:text-stone-400 focus:border-orange-500 focus:outline-none";
 export const claseBotonPrincipal =
   "rounded-xl bg-orange-700 px-5 py-3 font-semibold text-white active:bg-orange-800 disabled:bg-stone-300";
 export const claseBotonSecundario =
@@ -46,7 +46,7 @@ export function Hoja({
         aria-modal="true"
         aria-label={titulo}
         onClick={(e) => e.stopPropagation()}
-        className={`flex max-h-[92dvh] w-full flex-col rounded-t-3xl bg-white sm:rounded-3xl ${ancha ? "sm:max-w-3xl" : "sm:max-w-lg"}`}
+        className={`flex max-h-[92dvh] w-full flex-col rounded-t-3xl bg-superficie sm:rounded-3xl ${ancha ? "sm:max-w-3xl" : "sm:max-w-lg"}`}
       >
         <div className="flex items-center gap-3 border-b border-stone-100 px-5 py-4">
           <h2 className="flex-1 text-xl font-bold">{titulo}</h2>
@@ -127,7 +127,7 @@ export function BotonConfirmar({
       <button onClick={() => setArmado(false)} className={claseBotonSecundario}>
         No
       </button>
-      <button onClick={onConfirmar} className={`rounded-xl px-4 py-3 font-semibold text-white ${peligro ? "bg-red-700 active:bg-red-800" : "bg-stone-900"}`}>
+      <button onClick={onConfirmar} className={`rounded-xl px-4 py-3 font-semibold ${peligro ? "bg-red-700 text-white active:bg-red-800" : "bg-stone-900 text-stone-50"}`}>
         Sí, {texto.toLowerCase()}
       </button>
     </span>
@@ -172,7 +172,7 @@ export function ListaOrdenable({
 
   return (
     <div>
-      <ul className="divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+      <ul className="divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
         {items.map((it, i) => (
           <li key={it.id} className={`px-3 py-2 ${it.activa ? "" : "bg-stone-50"}`}>
             <div className={`flex gap-2 ${bebida ? "items-start" : "items-center"}`}>

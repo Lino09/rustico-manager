@@ -15,7 +15,7 @@ type Descriptor = {
 export const APPS: Record<App, Descriptor> = {
   mesero: { corto: "Mesero", descripcion: "Tomar pedidos en las mesas", color: "#df4a05", barra: "#15110f", orientacion: "portrait" },
   cocina: { corto: "Cocina", descripcion: "Comandas para preparar", color: "#a81012", orientacion: "any" },
-  caja: { corto: "Caja", descripcion: "Cobrar y hacer el corte", color: "#026631", orientacion: "any" },
+  caja: { corto: "Caja", descripcion: "Cobrar y hacer el corte", color: "#026631", barra: "#15110f", orientacion: "any" },
   admin: { corto: "Admin", descripcion: "Menú, mesas, empleados e inventario", color: "#100c0c", orientacion: "any" },
 };
 
