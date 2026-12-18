@@ -35,13 +35,23 @@ const ROLES_COCINA: Empleado["rol"][] = ["cocina", "caja", "admin"];
 /** Quién puede capturar el conteo de inventario (igual que en el servidor, api/inventario). */
 const ROLES_CONTEO: Empleado["rol"][] = ["cocina", "admin"];
 
+/** Las bebidas no pasan por cocina (salen en el ticket de caja): sólo se ven los platillos. */
+const paraCocina = (c: Comanda): Comanda | null => {
+  const lineas = c.lineas.filter((l) => !l.esBebida);
+  return lineas.length ? { ...c, lineas } : null;
+};
+
 /** Aplica un cambio a la lista (función pura). */
 function aplicar(cs: Comanda[], e: EventoCambio): Comanda[] {
-  if (e.tipo === "comanda.creada") return cs.some((c) => c.id === e.comanda.id) ? cs : [...cs, e.comanda];
+  if (e.tipo === "comanda.creada") {
+    const c = paraCocina(e.comanda);
+    return !c || cs.some((x) => x.id === c.id) ? cs : [...cs, c];
+  }
   if (e.tipo === "comanda.actualizada") {
     const sin = cs.filter((c) => c.id !== e.comanda.id);
-    // Lista: sale de la pantalla. Si no (cancelación, "deshacer"), entra o se reemplaza en su lugar.
-    return e.comanda.listaEn ? sin : enOrden([...sin, e.comanda]);
+    const c = paraCocina(e.comanda);
+    // Lista (o de puras bebidas): sale de la pantalla. Si no (cancelación, "deshacer"), entra o se reemplaza en su lugar.
+    return e.comanda.listaEn || !c ? sin : enOrden([...sin, c]);
   }
   if (e.tipo === "cocina.servidas") {
     const ids = new Set(e.comandaIds);
@@ -102,7 +112,7 @@ export default function PantallaCocina() {
       .then((j: { comandas: Comanda[]; seq: number } | null) => {
         if (!j) return; // sin sesión: se pide el PIN
         if (gen !== generacion.current) return; // ya hay una recarga más nueva
-        let lista = j.comandas;
+        let lista = j.comandas.flatMap((c) => paraCocina(c) ?? []);
         for (const e of enEspera.current) if (e.seq > j.seq) lista = aplicar(lista, e);
         enEspera.current = [];
         cargando.current = false;
@@ -239,7 +249,8 @@ export default function PantallaCocina() {
         <ul className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {comandas.map((c) => {
             const minutos = Math.max(0, Math.floor((ahora - Date.parse(c.creadaEn)) / 60_000));
-            const cancelada = c.estado === "cancelada";
+            // Para cocina se canceló si ya no le queda ningún platillo (aunque siga en pie una bebida).
+            const cancelada = c.estado === "cancelada" || c.lineas.every((l) => l.cancelada >= l.cantidad);
             const conCambios = !cancelada && c.lineas.some((l) => l.cancelada > 0);
             // Partes de esta comanda que se pasaron a otra cuenta: el papel dice más de lo que se ve aquí.
             const partes = comandas.filter((x) => x.origenComandaId === c.id);

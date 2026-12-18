@@ -403,18 +403,24 @@ function cancelar(a: Extract<AccionComanda, { accion: "cancelar" }>, yo: Emplead
     }
   }
 
-  // Aviso impreso para cocina.
+  // Aviso impreso para cocina, sólo con lo que se cocina: las bebidas no pasan por ahí.
+  const deCocina = afectadas.filter((x) => !c.lineas.find((l) => l.id === x.lineaId)!.esBebida);
+  if (!deCocina.length) return false;
+  // "Cancelar todo" para cocina = ya no le queda ningún platillo de esta comanda.
+  const quedanEnCocina = c.lineas.some(
+    (l) => !l.esBebida && l.cantidad - l.cancelada - (afectadas.find((x) => x.lineaId === l.id)?.cantidad ?? 0) > 0,
+  );
   const contenido: ContenidoCancelacion = {
     comandaId: c.id,
     mesa: c.mesa,
     cuenta: c.cuenta,
     ronda: c.ronda,
     creadaEn: ahora(),
-    completa: quedan === 0,
+    completa: !quedanEnCocina,
     motivo: a.motivo,
     pidio: yo.nombre,
     autorizo: autorizo.id === yo.id ? null : autorizo.nombre,
-    lineas: afectadas.map(({ cantidad, nombre, opciones }) => ({ cantidad, nombre, opciones })),
+    lineas: deCocina.map(({ cantidad, nombre, opciones }) => ({ cantidad, nombre, opciones })),
   };
   conexion
     .prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('cambio', ?, ?)`)

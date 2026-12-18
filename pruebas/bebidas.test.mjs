@@ -2,7 +2,7 @@
 // no al de cocina (ver TIPOS_CAJA en impresion/cola.ts y contenidoDe en comandas.ts).
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { abrirBase, accionAdmin, asegurarTurno, catalogo, entrar, esperar, impresoraDePrueba, pedir, servidorPropio } from "./ayuda.mjs";
+import { abrirBase, accionAdmin, asegurarTurno, catalogo, entrar, esperar, impresoraDePrueba, pedir, servidorPropio, uuid } from "./ayuda.mjs";
 
 let cocina, caja, srv, base, admin, cajero, mesero, menu, refresco, platillo;
 before(async () => {
@@ -94,6 +94,71 @@ test("comida y bebida en el mismo pedido: cada quien a su impresora, mismo núme
   assert.match(enCaja, /BEBIDAS/);
   assert.ok(enCaja.includes("1 x Refresco prueba"));
   assert.ok(!enCaja.includes(platillo.nombre), "la comida no sale en caja");
+});
+
+const cancelar = (comandaId, lineaId) =>
+  cajero.post("/api/comandas/acciones", { accion: "cancelar", envioId: uuid(), comandaId, lineaId, motivo: "Prueba bebidas", preparada: false });
+/** Los avisos para cocina ('cambio') que se encolaron después de cierto trabajo. */
+const avisosDespuesDe = (id) =>
+  base.prepare(`SELECT comanda_id AS comandaId, contenido FROM trabajos_impresion WHERE tipo = 'cambio' AND id > ? ORDER BY id`).all(id).map((t) => ({ ...t, contenido: JSON.parse(t.contenido) }));
+const ultimoTrabajo = () => base.prepare(`SELECT coalesce(max(id), 0) AS n FROM trabajos_impresion`).get().n;
+
+test("pantalla de cocina: las comandas de puras bebidas no le aparecen", async () => {
+  const soloBebida = await pedir(mesero, menu.mesas[3].id, [{ productoId: refresco.id, cantidad: 1 }]);
+  const mixta = await pedir(mesero, menu.mesas[3].id, [
+    { productoId: platillo.id, cantidad: 1 },
+    { productoId: refresco.id, cantidad: 1 },
+  ]);
+  const r = await cajero.get("/api/comandas");
+  assert.equal(r.status, 200);
+  const ids = r.j.comandas.map((c) => c.id);
+  assert.ok(!ids.includes(soloBebida.id), "la de puras bebidas no está pendiente en cocina");
+  assert.ok(ids.includes(mixta.id), "la que lleva comida sí");
+});
+
+test("cancelar: una bebida no le avisa a cocina; la comida sí, y sin las bebidas", async () => {
+  const c = await pedir(mesero, menu.mesas[4].id, [
+    { productoId: platillo.id, cantidad: 1 },
+    { productoId: refresco.id, cantidad: 2 },
+  ]);
+  const comida = c.lineas.find((l) => l.productoId === platillo.id);
+  const bebida = c.lineas.find((l) => l.productoId === refresco.id);
+
+  let desde = ultimoTrabajo();
+  let r = await cancelar(c.id, bebida.id);
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  assert.deepEqual(avisosDespuesDe(desde), [], "cancelar un refresco no saca ticket en cocina");
+
+  desde = ultimoTrabajo();
+  r = await cancelar(c.id, comida.id);
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  const [aviso, ...otros] = avisosDespuesDe(desde);
+  assert.equal(otros.length, 0);
+  assert.deepEqual(aviso.contenido.lineas.map((l) => [l.cantidad, l.nombre]), [[1, platillo.nombre]]);
+  assert.equal(aviso.contenido.completa, true, "a cocina ya no le queda nada de esta comanda");
+});
+
+test("cambio de mesa: el aviso a cocina no menciona las bebidas; si sólo hay bebidas, no hay aviso", async () => {
+  const mixta = await pedir(mesero, menu.mesas[5].id, [
+    { productoId: platillo.id, cantidad: 1 },
+    { productoId: refresco.id, cantidad: 1 },
+  ]);
+  let desde = ultimoTrabajo();
+  let r = await mesero.post("/api/cuentas", { envioId: uuid(), accion: "traspaso.mesa", cuentaId: mixta.cuentaId, mesaId: menu.mesas[6].id });
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  const avisos = avisosDespuesDe(desde).filter((t) => t.comandaId === null);
+  assert.equal(avisos.length, 1);
+  assert.deepEqual(
+    avisos[0].contenido.comandas.flatMap((c) => c.lineas.map((l) => l.nombre)),
+    [platillo.nombre],
+    "sólo la comida",
+  );
+
+  const soloBebida = await pedir(mesero, menu.mesas[5].id, [{ productoId: refresco.id, cantidad: 1 }]);
+  desde = ultimoTrabajo();
+  r = await mesero.post("/api/cuentas", { envioId: uuid(), accion: "traspaso.mesa", cuentaId: soloBebida.cuentaId, mesaId: menu.mesas[0].id });
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  assert.deepEqual(avisosDespuesDe(desde), [], "puras bebidas: cocina no tiene nada que saber");
 });
 
 test("sin impresora de caja aparte: la bebida sale igual, en la única impresora", async () => {

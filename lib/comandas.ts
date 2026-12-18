@@ -306,9 +306,12 @@ function comandasDonde(where: string, ...args: unknown[]): Comanda[] {
   return comandas.map((c) => armar(c, lineas.get(c.id) ?? []));
 }
 
-/** Lo que cocina tiene pendiente: todo lo que no ha marcado como listo (incluye canceladas sin "enterado"). */
+/**
+ * Lo que cocina tiene pendiente: todo lo que no ha marcado como listo (incluye canceladas sin "enterado").
+ * Sin las comandas de puras bebidas: esas no pasan por cocina (van al ticket de caja).
+ */
 export function listarComandasPendientes(): Comanda[] {
-  return comandasDonde(`c.lista_en IS NULL ORDER BY c.creada_en, c.id`);
+  return comandasDonde(`c.lista_en IS NULL ORDER BY c.creada_en, c.id`).filter((c) => c.lineas.some((l) => !l.esBebida));
 }
 
 export function comandaPorId(id: number): Comanda | undefined {
