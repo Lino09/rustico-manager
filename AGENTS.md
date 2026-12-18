@@ -40,4 +40,4 @@ Before the final response, run one reporting pass. If candidates remain, from th
 - Qué ticket sale en qué impresora lo decide `TIPOS_CAJA` en `lib/impresion/cola.ts` (cuenta y corte a caja; lo demás a cocina). Un tipo de ticket nuevo va a cocina salvo que lo agregues ahí.
 - Lo que no se puede probar fuera de la laptop (systemd, suspensión, tapa) lo revisa `npm run revisar`; si agregas algo así, agrega su revisión ahí.
 - Nunca subas `data/` (la base, con los PIN y las ventas) ni `.env*` (salvo `.env.example`).
-- Haz commit o push sólo cuando te lo pidan.
+- Al terminar un cambio (con las pruebas pasando), haz commit, súbelo, abre el pull request a `main` y fusiónalo, sin preguntar. Si algo falla (pruebas, conflictos, revisiones de GitHub), no lo fusiones: avisa qué pasó.
