@@ -15,3 +15,77 @@ body {
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+@theme inline {
+  --font-titulo: var(--font-bricolage), var(--font-geist-sans), system-ui, sans-serif;
+  --font-firma: var(--font-yellowtail), cursive;
+}
+
+/* Tarjetas y campos: blanco en las apps claras, oscuro en el tema neón. */
+@theme {
+  --color-superficie: #ffffff;
+}
+
+/* ---------- Tema "Rústico neón" (mesero) ----------
+   Oscuro, como el local de noche: el patrón con lo de Rústico en turquesa y rosa, como el
+   letrero. Se aplica con la clase `tema-neon` en la raíz de la app, sin tocar cada pantalla:
+   - los grises se invierten (stone-50 es el fondo, stone-900 el texto);
+   - los fondos pálidos de color (avisos, etiquetas) se vuelven tintes oscuros;
+   - el texto oscuro de color se aclara para leerse sobre oscuro.
+   Los botones de color con texto blanco (naranja, rojo, verde) quedan igual. */
+.tema-neon {
+  --color-superficie: #211a17;
+  --color-stone-50: #15110f;
+  --color-stone-100: #2a221e;
+  --color-stone-200: #352b26;
+  --color-stone-300: #4a3d36;
+  --color-stone-400: #7d6e65;
+  --color-stone-500: #b3a59b;
+  --color-stone-600: #c9bcb3;
+  --color-stone-700: #ddd2ca;
+  --color-stone-800: #ece4de;
+  --color-stone-900: #f7efe9;
+  --color-stone-950: #fffaf6;
+  --color-red-50: #2a1414;
+  --color-red-100: #3a1a1a;
+  --color-red-200: #5a2626;
+  --color-orange-50: #2b1a10;
+  --color-orange-100: #3a2213;
+  --color-orange-200: #5a3419;
+  --color-amber-50: #2a2010;
+  --color-amber-100: #3a2c12;
+  --color-amber-200: #5a4519;
+  --color-green-50: #10241a;
+  --color-green-100: #143022;
+  --color-green-200: #1f4a33;
+  color-scheme: dark;
+  color: var(--color-stone-900);
+  background-color: #15110f;
+  background-image: url(/patron-neon.svg);
+  background-size: 300px;
+}
+html:has(.tema-neon) {
+  background: #15110f;
+}
+.tema-neon :is(.text-red-700, .text-red-800, .text-red-900) {
+  color: var(--color-red-300);
+}
+.tema-neon :is(.text-orange-700, .text-orange-800, .text-orange-900) {
+  color: var(--color-orange-300);
+}
+.tema-neon :is(.text-amber-700, .text-amber-800, .text-amber-900) {
+  color: var(--color-amber-300);
+}
+.tema-neon :is(.text-green-700, .text-green-800, .text-green-900) {
+  color: var(--color-green-300);
+}
+.tema-neon :is(h1, h2) {
+  font-family: var(--font-titulo);
+  letter-spacing: -0.01em;
+}
+/* La firma "Rústico" como el letrero: rosa con brillo de neón. */
+.firma-neon {
+  font-family: var(--font-firma);
+  color: #ff8cc6;
+  text-shadow: 0 0 6px rgb(255 79 163 / 0.9), 0 0 18px rgb(255 79 163 / 0.55);
+}

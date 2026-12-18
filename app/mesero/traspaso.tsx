@@ -19,7 +19,7 @@ function Dialogo({ titulo, subtitulo, onCerrar, children }: { titulo: string; su
         aria-modal="true"
         aria-label={titulo}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[92dvh] w-full space-y-4 overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:max-w-lg sm:rounded-3xl"
+        className="max-h-[92dvh] w-full space-y-4 overflow-y-auto rounded-t-3xl bg-superficie p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:max-w-lg sm:rounded-3xl"
       >
         <div>
           <h2 className="text-xl font-bold">{titulo}</h2>
@@ -43,7 +43,7 @@ function Pie({ onCerrar, texto, listo, enviando, onEnviar, error }: { onCerrar: 
         <button type="button" onClick={onCerrar} className="flex-1 rounded-xl py-4 font-semibold ring-1 ring-stone-300">
           Cancelar
         </button>
-        <button type="button" onClick={onEnviar} disabled={!listo || enviando} className="flex-1 rounded-xl bg-stone-900 py-4 font-semibold text-white disabled:bg-stone-300">
+        <button type="button" onClick={onEnviar} disabled={!listo || enviando} className="flex-1 rounded-xl bg-stone-900 py-4 font-semibold text-stone-50 disabled:bg-stone-300">
           {enviando ? "Un momento…" : texto}
         </button>
       </div>
@@ -52,7 +52,7 @@ function Pie({ onCerrar, texto, listo, enviando, onEnviar, error }: { onCerrar: 
 }
 
 const claseOpcion = (activo: boolean) =>
-  `flex w-full items-baseline gap-2 rounded-xl px-3 py-2.5 text-left ring-1 ${activo ? "bg-stone-900 text-white ring-stone-900" : "bg-white ring-stone-200 active:bg-stone-50"}`;
+  `flex w-full items-baseline gap-2 rounded-xl px-3 py-2.5 text-left ring-1 ${activo ? "bg-stone-900 text-stone-50 ring-stone-900" : "bg-superficie ring-stone-200 active:bg-stone-50"}`;
 
 /** Un envío: mismo id en cada reintento (el servidor no lo hace dos veces). */
 function useEnvio(enviar: EnviarTraspaso, onHecho: (texto: string) => void) {
@@ -255,7 +255,7 @@ export function DialogoMesa({
                   type="button"
                   onClick={() => setMesaId(m.id)}
                   aria-pressed={mesaId === m.id}
-                  className={`w-full rounded-xl px-3 py-3 text-left ring-1 ${mesaId === m.id ? "bg-stone-900 text-white ring-stone-900" : ocupada ? "bg-orange-50 ring-orange-200" : "bg-white ring-stone-200"}`}
+                  className={`w-full rounded-xl px-3 py-3 text-left ring-1 ${mesaId === m.id ? "bg-stone-900 text-stone-50 ring-stone-900" : ocupada ? "bg-orange-50 ring-orange-200" : "bg-superficie ring-stone-200"}`}
                 >
                   <span className="block font-semibold">{m.nombre}</span>
                   <span className="block text-xs opacity-75">{ocupada ? "ocupada" : "libre"}</span>
@@ -277,7 +277,7 @@ export function DialogoMesa({
               type="button"
               disabled={enviando}
               onClick={() => void mandar({ accion: "traspaso.juntar", cuentaId: c.id, otraId: cu.id }, `${nombreCuenta(cu)} se juntó con ${nombreCuenta(c)}`)}
-              className="w-full rounded-xl bg-white px-3 py-2 text-left font-semibold ring-1 ring-orange-300 active:bg-orange-100"
+              className="w-full rounded-xl bg-superficie px-3 py-2 text-left font-semibold ring-1 ring-orange-300 active:bg-orange-100"
             >
               Juntar con {nombreCuenta(c)} ({pesos(c.aPagarCentavos)})
             </button>

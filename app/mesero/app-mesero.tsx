@@ -395,7 +395,7 @@ export default function AppMesero() {
           {errorCatalogo ? (
             <>
               <p className="text-stone-600">No se pudo cargar el menú.</p>
-              <button onClick={cargarCatalogo} className="rounded-xl bg-stone-900 px-6 py-3 font-semibold text-white">
+              <button onClick={cargarCatalogo} className="rounded-xl bg-stone-900 px-6 py-3 font-semibold text-stone-50">
                 Reintentar
               </button>
             </>
@@ -421,7 +421,7 @@ export default function AppMesero() {
         <EstadoTicket impresion={impresiones[confirmada.comandaId] ?? confirmada.impresion} impresora={impresora} />
         <button
           onClick={() => setConfirmada(null)}
-          className="mt-6 w-full max-w-xs rounded-2xl bg-white py-4 text-lg font-semibold text-green-700 active:bg-green-50"
+          className="mt-6 w-full max-w-xs rounded-2xl bg-superficie py-4 text-lg font-semibold text-green-700 active:bg-green-50"
         >
           Nueva comanda
         </button>
@@ -477,7 +477,7 @@ export default function AppMesero() {
             )}
           </div>
 
-          <section className="rounded-2xl bg-white p-4 shadow-sm">
+          <section className="rounded-2xl bg-superficie p-4 shadow-sm">
             <h2 className="font-semibold">
               {mesa}
               {envio.cuenta && envio.cuenta.tipo !== "mesa" && (
@@ -503,12 +503,12 @@ export default function AppMesero() {
             <div className="mt-auto flex flex-col gap-3">
               <button
                 onClick={() => void intentarEnvio()}
-                className="rounded-2xl bg-stone-900 py-4 text-lg font-semibold text-white active:bg-stone-700"
+                className="rounded-2xl bg-stone-900 py-4 text-lg font-semibold text-stone-50 active:bg-stone-700"
               >
                 Reintentar ahora
               </button>
               {confirmarDescarte ? (
-                <div className="rounded-2xl border border-red-300 bg-white p-4">
+                <div className="rounded-2xl border border-red-300 bg-superficie p-4">
                   <p className="text-sm text-red-800">
                     Puede que cocina <strong>sí</strong> la haya recibido. Pregunta en cocina antes de volver a pedirla.
                   </p>
@@ -568,19 +568,25 @@ export default function AppMesero() {
     return (
       <main className="flex flex-1 flex-col">
         {barraConexion}
-        <div className="p-4">
-          <div className="mb-3 flex items-center justify-between gap-2 text-sm text-stone-500">
-            <span>
-              Hola, <strong className="text-stone-800">{empleado.nombre}</strong>
+        <header className="border-b-[3px] border-orange-600 bg-stone-50/85 px-4 pb-3 pt-4 backdrop-blur">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2.5">
+              <span className="firma-neon text-4xl leading-none">Rústico</span>
+              <span className="rounded-full bg-orange-400 px-2 py-0.5 text-xs font-bold uppercase tracking-widest text-[#15110f]">Mesero</span>
             </span>
-            <span className="flex items-center gap-3">
-              {puntoConexion}
-              <button onClick={salir} className="-mr-2 min-h-11 rounded-lg px-3 underline active:bg-stone-200">
-                Salir
-              </button>
-            </span>
+            <button onClick={salir} className="min-h-11 rounded-xl px-4 text-sm font-semibold ring-1 ring-stone-300 active:bg-stone-200">
+              Salir
+            </button>
           </div>
-          <h1 className="text-2xl font-bold">Elige la mesa</h1>
+          <p className="mt-2 flex items-center gap-2 text-sm text-stone-600">
+            {puntoConexion}
+            <span>
+              Hola, <strong className="text-stone-900">{empleado.nombre}</strong>
+            </span>
+          </p>
+        </header>
+        <div className="p-4">
+          <h1 className="text-3xl font-extrabold">Elige la mesa</h1>
           {pedido.lineas.length > 0 && (
             <p className="mt-1 text-sm text-stone-500">Tienes {piezas} platillo(s) sin enviar; se quedan en el pedido.</p>
           )}
@@ -588,26 +594,59 @@ export default function AppMesero() {
             {catalogo.mesas.map((m) => {
               const abiertas = cuentasDe(m.id);
               const total = abiertas.reduce((s, c) => s + c.aPagarCentavos, 0);
+              const llevar = esMesaParaLlevar(m);
+              const nombres = abiertas.map((c) => c.nombre).filter(Boolean).join(", ");
+              const abrir = () => {
+                // Para llevar abre siempre su vista: ahí se pide a nombre de quién va, desde el primer pedido.
+                if (abiertas.length || llevar) return setVerMesa(m.id);
+                // Si aún no se sabe si está ocupada (y hay red), se abre la mesa y espera.
+                if (cuentas === null && conectado) {
+                  esperandoMesa.current = m.id;
+                  return setVerMesa(m.id);
+                }
+                elegirMesa(m.id, { tipo: "mesa" });
+              };
+              if (llevar) {
+                // Ancho completo, en rosa como el letrero: con la bolsa y a nombre de quién van los pedidos.
+                return (
+                  <li key={m.id} className="col-span-2 sm:col-span-3">
+                    <button
+                      onClick={abrir}
+                      className="flex w-full items-center gap-3.5 rounded-3xl bg-[#2a1420] px-4 py-3.5 text-left ring-2 ring-pink-400 shadow-[0_0_18px_rgba(244,114,182,0.35)] active:bg-[#3d1a2e]"
+                    >
+                      <span className="grid h-13 w-13 shrink-0 place-items-center rounded-2xl bg-[#3d1a2e] text-pink-300">
+                        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+                          <path d="M3 6h18" />
+                          <path d="M16 10a4 4 0 0 1-8 0" />
+                        </svg>
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-lg font-bold">{m.nombre}</span>
+                        <span className="block truncate text-sm text-pink-200">
+                          {abiertas.length
+                            ? `${abiertas.length} ${abiertas.length === 1 ? "pedido" : "pedidos"}${nombres ? ` · ${nombres}` : ""}`
+                            : "Toca para tomar un pedido"}
+                        </span>
+                      </span>
+                      {abiertas.length > 0 && <span className="text-lg font-bold text-pink-300">{pesos(total)}</span>}
+                    </button>
+                  </li>
+                );
+              }
               return (
                 <li key={m.id}>
                   <button
-                    // Si aún no se sabe si está ocupada (y hay red), se abre la mesa y espera.
-                    onClick={() => {
-                      // Para llevar abre siempre su vista: ahí se pide a nombre de quién va, desde el primer pedido.
-                      if (abiertas.length || esMesaParaLlevar(m)) return setVerMesa(m.id);
-                      if (cuentas === null && conectado) {
-                        esperandoMesa.current = m.id;
-                        return setVerMesa(m.id);
-                      }
-                      elegirMesa(m.id, { tipo: "mesa" });
-                    }}
-                    className={`flex h-20 w-full flex-col items-center justify-center rounded-2xl text-lg font-semibold shadow-sm ring-1 ${
-                      abiertas.length ? "bg-orange-50 ring-2 ring-orange-400 active:bg-orange-100" : "bg-white ring-stone-200 active:bg-stone-100"
+                    onClick={abrir}
+                    className={`flex h-22 w-full flex-col items-center justify-center rounded-3xl text-lg font-semibold ${
+                      abiertas.length
+                        ? "bg-[#10221f] ring-2 ring-teal-400 shadow-[0_0_16px_rgba(45,212,191,0.35)] active:bg-[#163430]"
+                        : "bg-superficie ring-1 ring-stone-300 active:bg-stone-100"
                     }`}
                   >
-                    {m.nombre}
+                    <span className="font-bold">{m.nombre}</span>
                     {abiertas.length > 0 && (
-                      <span className="text-sm font-normal text-orange-800">
+                      <span className="text-sm font-bold text-teal-300">
                         {pesos(total)}
                         {abiertas.length > 1 ? ` · ${abiertas.length} cuentas` : ""}
                       </span>
@@ -663,7 +702,7 @@ export default function AppMesero() {
           onChange={(e) => setBusqueda(e.target.value)}
           placeholder="Buscar platillo…"
           aria-label="Buscar platillo"
-          className="w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-base placeholder:text-stone-400 focus:border-orange-400 focus:outline-none"
+          className="w-full rounded-xl border border-stone-200 bg-superficie px-4 py-3 text-base placeholder:text-stone-400 focus:border-orange-400 focus:outline-none"
         />
         {!busqueda.trim() && catalogo.categorias.length > 0 && (
           <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1" role="tablist" aria-label="Categorías">
@@ -674,7 +713,7 @@ export default function AppMesero() {
                 aria-selected={categoriaId === c.id}
                 onClick={() => setCategoriaId(c.id)}
                 className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-semibold ${
-                  categoriaId === c.id ? "bg-stone-900 text-white" : "bg-white text-stone-700 ring-1 ring-stone-200 active:bg-stone-100"
+                  categoriaId === c.id ? "bg-stone-900 text-stone-50" : "bg-superficie text-stone-700 ring-1 ring-stone-200 active:bg-stone-100"
                 }`}
               >
                 {c.nombre}
@@ -688,7 +727,7 @@ export default function AppMesero() {
               <button
                 onClick={() => tocarProducto(p)}
                 disabled={p.agotado}
-                className="flex w-full items-center justify-between gap-3 rounded-xl bg-white px-4 py-4 text-left shadow-sm ring-1 ring-stone-200 active:bg-orange-50 disabled:bg-stone-100 disabled:text-stone-400 disabled:shadow-none"
+                className="flex w-full items-center justify-between gap-3 rounded-xl bg-superficie px-4 py-4 text-left shadow-sm ring-1 ring-stone-200 active:bg-orange-50 disabled:bg-stone-100 disabled:text-stone-400 disabled:shadow-none"
               >
                 <span className="min-w-0">
                   <span className="block font-medium">{p.nombre}</span>
@@ -721,7 +760,7 @@ export default function AppMesero() {
 
       <div className="pb-28" />
 
-      <footer className="fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t border-stone-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+      <footer className="fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t border-stone-200 bg-superficie p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
         <button
           onClick={() => setVerPedido(true)}
           disabled={pedido.lineas.length === 0}
@@ -778,7 +817,7 @@ export default function AppMesero() {
             {pedido.lineas.map((l) => (
               <li
                 key={l.clave}
-                className={`rounded-xl bg-white p-3 shadow-sm ring-1 ${conProblema(l) ? "ring-2 ring-red-500" : "ring-stone-200"}`}
+                className={`rounded-xl bg-superficie p-3 shadow-sm ring-1 ${conProblema(l) ? "ring-2 ring-red-500" : "ring-stone-200"}`}
               >
                 {yaNoHay(l) ? (
                   <p className="mb-1 text-sm font-semibold text-red-700">Ya no hay. Quítalo para poder enviar.</p>
@@ -841,7 +880,7 @@ export default function AppMesero() {
           </ul>
         )}
             </div>
-            <div className="flex gap-2 border-t border-stone-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+            <div className="flex gap-2 border-t border-stone-200 bg-superficie p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
               <button
                 onClick={() => setVerPedido(false)}
                 className="shrink-0 rounded-2xl px-4 py-4 font-semibold text-stone-800 ring-1 ring-stone-300 active:bg-stone-100"

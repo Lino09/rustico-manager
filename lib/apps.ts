@@ -7,12 +7,13 @@ export type App = "mesero" | "cocina" | "caja" | "admin";
 type Descriptor = {
   corto: string;
   descripcion: string;
-  color: string; // fondo del ícono: barra de estado y pantalla de arranque
+  color: string; // fondo del ícono: pantalla de arranque (y barra de estado si no hay `barra`)
+  barra?: string; // barra de estado del teléfono, si el tema de la app es otro (el neón es oscuro)
   orientacion: MetadataRoute.Manifest["orientation"];
 };
 
 export const APPS: Record<App, Descriptor> = {
-  mesero: { corto: "Mesero", descripcion: "Tomar pedidos en las mesas", color: "#df4a05", orientacion: "portrait" },
+  mesero: { corto: "Mesero", descripcion: "Tomar pedidos en las mesas", color: "#df4a05", barra: "#15110f", orientacion: "portrait" },
   cocina: { corto: "Cocina", descripcion: "Comandas para preparar", color: "#a81012", orientacion: "any" },
   caja: { corto: "Caja", descripcion: "Cobrar y hacer el corte", color: "#026631", orientacion: "any" },
   admin: { corto: "Admin", descripcion: "Menú, mesas, empleados e inventario", color: "#100c0c", orientacion: "any" },
@@ -69,5 +70,5 @@ export function metadataDe(app: App): Metadata {
 }
 
 export function viewportDe(app: App): Viewport {
-  return { themeColor: APPS[app].color };
+  return { themeColor: APPS[app].barra ?? APPS[app].color };
 }
