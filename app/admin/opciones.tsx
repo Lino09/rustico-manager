@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { AdminGrupo, AdminOpcion, EstadoAdmin } from "@/lib/admin";
 import { pesos } from "../mesero/almacen";
+import { normalizar } from "../mesero/menu";
 import { aCentavos, aTextoPesos, BotonConfirmar, Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja, Interruptor, type Hacer } from "./ui";
 
 const regla = (g: { minimo: number; maximo: number }) =>
@@ -19,7 +20,26 @@ export function Opciones({ estado, hacer }: { estado: EstadoAdmin; hacer: Hacer 
   const [grupo, setGrupo] = useState<AdminGrupo | "nuevo" | null>(null);
   const [opcion, setOpcion] = useState<{ grupoId: number; opcion: AdminOpcion | null } | null>(null);
 
+  const [busqueda, setBusqueda] = useState("");
+
   const usadoEn = (gid: number) => estado.productos.filter((p) => p.activo && p.grupos.includes(gid)).map((p) => p.nombre);
+
+  // Busca en el nombre del grupo, en sus opciones y en los platillos que lo usan. Si coincide el
+  // grupo (o un platillo), se ve completo; si sólo coinciden opciones, se ven sólo ésas.
+  const visibles = useMemo(() => {
+    const palabras = normalizar(busqueda).split(/\s+/).filter(Boolean);
+    if (!palabras.length) return estado.grupos.map((g) => ({ grupo: g, opciones: g.opciones, completo: true }));
+    const coincide = (texto: string) => {
+      const t = normalizar(texto);
+      return palabras.every((w) => t.includes(w));
+    };
+    return estado.grupos.flatMap((g) => {
+      const platillos = estado.productos.filter((p) => p.grupos.includes(g.id)).map((p) => p.nombre);
+      if (coincide(`${g.nombre} ${platillos.join(" ")}`)) return [{ grupo: g, opciones: g.opciones, completo: true }];
+      const opciones = g.opciones.filter((o) => coincide(`${g.nombre} ${o.nombre}`));
+      return opciones.length ? [{ grupo: g, opciones, completo: false }] : [];
+    });
+  }, [estado.grupos, estado.productos, busqueda]);
 
   return (
     <section>
@@ -32,8 +52,18 @@ export function Opciones({ estado, hacer }: { estado: EstadoAdmin; hacer: Hacer 
         </button>
       </div>
 
+      <input
+        type="search"
+        value={busqueda}
+        onChange={(e) => setBusqueda(e.target.value)}
+        placeholder="Buscar grupo, opción o platillo…"
+        aria-label="Buscar opciones"
+        className={`${claseInput} mt-3`}
+      />
+      {busqueda.trim() && !visibles.length && <p className="mt-4 text-stone-500">Nada coincide con “{busqueda.trim()}”.</p>}
+
       <ul className="mt-4 space-y-4">
-        {estado.grupos.map((g) => {
+        {visibles.map(({ grupo: g, opciones, completo }) => {
           const usos = usadoEn(g.id);
           const activas = g.opciones.filter((o) => o.activa).length;
           return (
@@ -53,7 +83,7 @@ export function Opciones({ estado, hacer }: { estado: EstadoAdmin; hacer: Hacer 
                 </p>
               )}
               <ul className="mt-2 divide-y divide-stone-100 border-t border-stone-100">
-                {g.opciones.map((o) => (
+                {opciones.map((o) => (
                   <li key={o.id} className="flex items-center gap-3 px-4 py-2">
                     <button onClick={() => setOpcion({ grupoId: g.id, opcion: o })} className="min-w-0 flex-1 py-1 text-left" aria-label={`Editar opción ${o.nombre}`}>
                       <span className={`font-medium ${o.activa ? "" : "text-stone-400 line-through"}`}>{o.nombre}</span>
@@ -69,6 +99,11 @@ export function Opciones({ estado, hacer }: { estado: EstadoAdmin; hacer: Hacer 
                   </li>
                 ))}
               </ul>
+              {!completo && g.opciones.length > opciones.length && (
+                <p className="border-t border-stone-100 px-4 py-2 text-xs text-stone-500">
+                  {g.opciones.length - opciones.length} opción(es) más que no coinciden con la búsqueda.
+                </p>
+              )}
               <button onClick={() => setOpcion({ grupoId: g.id, opcion: null })} className="w-full border-t border-stone-100 px-4 py-3 text-left font-semibold text-orange-700 active:bg-orange-50">
                 + Opción en {g.nombre}
               </button>
