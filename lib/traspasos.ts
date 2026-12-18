@@ -108,7 +108,8 @@ function pendientesDeCocina(comandaIds: number[]): ContenidoTraspaso["comandas"]
     .map((c) => ({
       comandaId: c.origenComandaId ?? c.id,
       lineas: c.lineas
-        .filter((l) => l.cantidad > l.cancelada)
+        // Las bebidas no pasan por cocina: no hay que avisarle de ellas.
+        .filter((l) => l.cantidad > l.cancelada && !l.esBebida)
         .map((l) => ({ cantidad: l.cantidad - l.cancelada, nombre: l.nombre, opciones: l.opciones.map((o) => o.nombre) })),
     }))
     .filter((c) => c.lineas.length);
