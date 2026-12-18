@@ -45,6 +45,9 @@ async function enviarACuentas(cuerpo: Record<string, unknown>): Promise<{ error:
   }
 }
 
+/** Sin bandera en la base: es una mesa como cualquier otra, nombrada así por el restaurante. */
+export const esMesaParaLlevar = (m: Mesa) => m.nombre.trim().toLowerCase() === "para llevar";
+
 function EstadoRonda({ c }: { c: Comanda }) {
   if (c.estado === "cancelada") return <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-800">Cancelada</span>;
   // "Lista" sólo si cocina la marcó; si no (o se dio por servida sola), sólo se sabe cuándo se mandó.
@@ -82,9 +85,9 @@ export function VistaMesa({
   /** Todavía no llegan las cuentas del servidor. */
   cargando?: boolean;
 }) {
-  // Sin bandera en la base: es una mesa como cualquier otra, nombrada así por el restaurante.
-  const esParaLlevar = mesa.nombre.trim().toLowerCase() === "para llevar";
-  const [aparte, setAparte] = useState<string | null>(null);
+  const esParaLlevar = esMesaParaLlevar(mesa);
+  // Para llevar sin pedidos: la pregunta del nombre ya abierta (es lo primero que se hace).
+  const [aparte, setAparte] = useState<string | null>(esParaLlevar && cuentas.length === 0 ? "" : null);
   const [cancelando, setCancelando] = useState<{ comanda: Comanda; linea: LineaComanda | null } | null>(null);
   const [descontando, setDescontando] = useState<Cuenta | null>(null);
   const [moviendo, setMoviendo] = useState<{ que: "pasar" | "mesa" | "juntar"; cuentaId: number } | null>(null);
@@ -146,9 +149,12 @@ export function VistaMesa({
         {cargando && (
           <div className="rounded-2xl bg-white p-4 text-center shadow-sm ring-1 ring-stone-200">
             <p className="text-stone-500">Cargando la cuenta…</p>
-            <button onClick={() => onAgregar(null)} className="mt-2 text-sm text-stone-600 underline">
-              Tomar pedido sin esperar
-            </button>
+            {/* Para llevar no: el pedido va con el nombre, que se pide abajo. */}
+            {!esParaLlevar && (
+              <button onClick={() => onAgregar(null)} className="mt-2 text-sm text-stone-600 underline">
+                Tomar pedido sin esperar
+              </button>
+            )}
           </div>
         )}
         {!cargando && cuentas.length === 0 && !esParaLlevar && (
