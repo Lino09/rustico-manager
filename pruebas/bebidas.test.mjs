@@ -2,12 +2,13 @@
 // no al de cocina (ver TIPOS_CAJA en impresion/cola.ts y contenidoDe en comandas.ts).
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { accionAdmin, asegurarTurno, catalogo, entrar, esperar, impresoraDePrueba, pedir, servidorPropio } from "./ayuda.mjs";
+import { abrirBase, accionAdmin, asegurarTurno, catalogo, entrar, esperar, impresoraDePrueba, pedir, servidorPropio } from "./ayuda.mjs";
 
-let cocina, caja, srv, admin, cajero, mesero, menu, refresco, platillo;
+let cocina, caja, srv, base, admin, cajero, mesero, menu, refresco, platillo;
 before(async () => {
   [cocina, caja] = await Promise.all([impresoraDePrueba(), impresoraDePrueba()]);
   srv = await servidorPropio({ PRINTER_URL: cocina.url, PRINTER_CAJA_URL: caja.url });
+  base = await abrirBase(srv.dbPath);
   [admin, cajero, mesero, menu] = await Promise.all([
     entrar("Admin Prueba", srv.url),
     entrar("Caja Prueba", srv.url),
@@ -44,12 +45,15 @@ before(async () => {
   refresco = e.productos.find((p) => p.codigo === "REFP");
 });
 after(async () => {
+  base?.close();
   await srv?.cerrar();
   await cocina?.apagar();
   await caja?.apagar();
 });
 
 const ticketDe = (imp, id) => imp.trabajos.find((t) => t.includes(`Comanda #${id} `));
+/** Los tipos de ticket que se encolaron para una comanda, en orden ('comanda' = cocina). */
+const encolados = (id) => base.prepare(`SELECT tipo FROM trabajos_impresion WHERE comanda_id = ? ORDER BY id`).all(id).map((t) => t.tipo);
 
 test("una bebida sola: sale en caja marcada BEBIDAS; en cocina no aparece", async () => {
   const c = await pedir(mesero, menu.mesas[0].id, [{ productoId: refresco.id, cantidad: 2 }]);
@@ -58,11 +62,19 @@ test("una bebida sola: sale en caja marcada BEBIDAS; en cocina no aparece", asyn
   assert.match(enCaja, /BEBIDAS/);
   assert.ok(enCaja.includes("2 x Refresco prueba"));
 
-  // La comanda de cocina se manda siempre (seguimiento), aunque no tenga nada que cocinar.
-  await esperar(() => ticketDe(cocina, c.id), 5000, "el ticket en cocina");
-  const enCocina = ticketDe(cocina, c.id);
-  assert.ok(!enCocina.includes("BEBIDAS"), "no se marca como bebidas en cocina");
-  assert.ok(!enCocina.includes("Refresco"), "la bebida no se cocina");
+  // Cocina no tiene nada que hacer: no se le manda una comanda vacía.
+  assert.deepEqual(encolados(c.id), ["bebidas"], "a cocina no le sale una comanda vacía");
+  assert.equal(ticketDe(cocina, c.id), undefined);
+  // El mesero ve el estado del ticket de bebidas (no se queda sin saber si salió).
+  assert.ok(c.impresion, "la comanda de puras bebidas trae estado de impresión");
+});
+
+test("reimprimir una comanda de puras bebidas: sale de nuevo en caja, no en cocina", async () => {
+  const c = await pedir(mesero, menu.mesas[2].id, [{ productoId: refresco.id, cantidad: 1 }]);
+  const r = await mesero.post("/api/comandas/acciones", { accion: "reimprimir", comandaId: c.id });
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  assert.deepEqual(encolados(c.id), ["bebidas", "bebidas"]);
+  await esperar(() => caja.trabajos.filter((t) => t.includes(`Comanda #${c.id} `)).length === 2, 5000, "la reimpresión en caja");
 });
 
 test("comida y bebida en el mismo pedido: cada quien a su impresora, mismo número de comanda", async () => {
@@ -73,6 +85,7 @@ test("comida y bebida en el mismo pedido: cada quien a su impresora, mismo núme
   await esperar(() => ticketDe(cocina, c.id), 5000, "la comida en cocina");
   await esperar(() => ticketDe(caja, c.id), 5000, "la bebida en caja");
 
+  assert.deepEqual(encolados(c.id), ["comanda", "bebidas"]);
   const enCocina = ticketDe(cocina, c.id);
   assert.ok(enCocina.includes(`1 x ${platillo.nombre}`));
   assert.ok(!enCocina.includes("Refresco"), "la bebida no sale en cocina");

@@ -145,6 +145,23 @@ export function contenidoDe(c: Comanda, reimpresion = false, soloBebidas = false
   };
 }
 
+/**
+ * Encola los tickets de una comanda: el de cocina sólo si hay algo que cocinar y el de
+ * bebidas sólo si hay bebidas (un pedido de puras bebidas no saca un papel vacío en cocina).
+ * Devuelve cuántos encoló. Va dentro de la transacción de quien lo llama.
+ */
+export function encolarTickets(c: Comanda, reimpresion = false): number {
+  const insertar = db().prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES (?, ?, ?)`);
+  let n = 0;
+  for (const [tipo, soloBebidas] of [["comanda", false], ["bebidas", true]] as const) {
+    const contenido = contenidoDe(c, reimpresion, soloBebidas);
+    if (!contenido.lineas.length) continue;
+    insertar.run(tipo, c.id, JSON.stringify(contenido));
+    n++;
+  }
+  return n;
+}
+
 // Vive en su propio módulo para que otros (inventario) lo usen sin importar éste.
 export { ErrorDeNegocio };
 
@@ -256,7 +273,8 @@ const SELECT_COMANDA = `
   LEFT JOIN cuentas cu ON cu.id = c.cuenta_id
   LEFT JOIN trabajos_impresion t ON t.id = (
     SELECT id FROM trabajos_impresion
-    WHERE comanda_id = c.id AND tipo = 'comanda' ORDER BY id DESC LIMIT 1
+    -- El de cocina; si la comanda es de puras bebidas no tiene, y se ve el de bebidas.
+    WHERE comanda_id = c.id AND tipo IN ('comanda', 'bebidas') ORDER BY tipo = 'comanda' DESC, id DESC LIMIT 1
   )`;
 
 type FilaComanda = Omit<Comanda, "lineas" | "impresion" | "listaAuto"> & {
@@ -486,16 +504,7 @@ export function crearComanda(
     // Lo que gasta de cada insumo (carne, pan…), en la misma transacción.
     descontarVenta(comandaId, paraInventario, meseroId);
 
-    const comanda = comandaPorEnvioId(e.envioId)!;
-    conexion
-      .prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('comanda', ?, ?)`)
-      .run(comandaId, JSON.stringify(contenidoDe(comanda)));
-    const bebidas = contenidoDe(comanda, false, true);
-    if (bebidas.lineas.length) {
-      conexion
-        .prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('bebidas', ?, ?)`)
-        .run(comandaId, JSON.stringify(bebidas));
-    }
+    encolarTickets(comandaPorEnvioId(e.envioId)!);
 
     // Releer para incluir los trabajos de impresión recién creados.
     return { comanda: comandaPorEnvioId(e.envioId)!, duplicada: false };

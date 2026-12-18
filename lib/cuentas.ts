@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { db } from "./db";
 import { autorizarSupervisor, ROLES_SUPERVISOR, type Empleado } from "./auth";
-import { comandaPorId, comandasDeCuentas, contenidoDe, ErrorDeNegocio, type Comanda } from "./comandas";
+import { comandaPorId, comandasDeCuentas, encolarTickets, ErrorDeNegocio, type Comanda } from "./comandas";
 import { publicar } from "./eventos";
 import { devolverCancelacion } from "./inventario";
 import { despertarColaImpresion } from "./impresion/senal";
@@ -278,14 +278,8 @@ export function ejecutarAccionComanda(a: AccionComanda, yo: Empleado): Comanda {
   if (a.accion === "reimprimir") {
     const c = exigirComanda(a.comandaId);
     if (c.estado === "cancelada") throw new ErrorDeNegocio("Esa comanda está cancelada; no hay nada que reimprimir");
-    conexion
-      .prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('comanda', ?, ?)`)
-      .run(c.id, JSON.stringify(contenidoDe(c, true)));
-    const bebidas = contenidoDe(c, true, true);
-    if (bebidas.lineas.length) {
-      conexion
-        .prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('bebidas', ?, ?)`)
-        .run(c.id, JSON.stringify(bebidas));
+    if (!encolarTickets(c, true)) {
+      throw new ErrorDeNegocio("Ya se canceló todo lo de esa comanda; no hay nada que reimprimir");
     }
   }
 
