@@ -148,23 +148,28 @@ export default function AppAdmin() {
 
   return (
     <main className="flex flex-1 flex-col">
-      <header className="sticky top-0 z-20 border-b border-stone-200 bg-stone-50/95 backdrop-blur">
+      <header className="sticky top-0 z-20 border-b border-stone-200 bg-stone-50/85 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 pt-3">
-          <h1 className="flex-1 text-xl font-bold">Admin</h1>
-          <span className="text-sm text-stone-500">{yo.nombre}</span>
-          <button onClick={() => void salir()} className="-mr-2 min-h-10 rounded-lg px-3 text-sm text-stone-600 underline active:bg-stone-200">
+          <span className="firma-neon text-4xl leading-none" aria-hidden>
+            Rústico
+          </span>
+          <h1 className="flex-1">
+            <span className="rounded-full bg-[#e7e1da] px-2 py-0.5 font-sans text-xs font-bold uppercase tracking-widest text-[#15110f]">Admin</span>
+          </h1>
+          <span className="text-sm text-stone-800">{yo.nombre}</span>
+          <button onClick={() => void salir()} className="min-h-11 rounded-xl px-4 text-sm font-semibold ring-1 ring-stone-300 active:bg-stone-200">
             Salir
           </button>
         </div>
-        <nav className="mx-auto flex max-w-3xl gap-1 overflow-x-auto px-2 pt-2" role="tablist">
+        <nav className="mx-auto flex max-w-3xl gap-1 overflow-x-auto px-2 pt-3" role="tablist">
           {PESTANAS.map((p) => (
             <button
               key={p.id}
               role="tab"
               aria-selected={pestana === p.id}
               onClick={() => setPestana(p.id)}
-              className={`shrink-0 border-b-2 px-3 py-2 font-semibold ${
-                pestana === p.id ? "border-orange-600 text-stone-900" : "border-transparent text-stone-500"
+              className={`shrink-0 rounded-t-xl px-4 py-2.5 font-semibold ${
+                pestana === p.id ? "bg-superficie text-stone-950 shadow-[inset_0_3px_0_#f472b6]" : "text-stone-600 active:bg-stone-100"
               }`}
             >
               {p.nombre}
@@ -185,7 +190,7 @@ export default function AppAdmin() {
           </div>
         )}
         {bloqueados.length > 0 && (
-          <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-amber-100 px-4 py-3 text-amber-950 ring-1 ring-amber-300">
+          <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-amber-100 px-4 py-3 text-amber-900 ring-1 ring-amber-300">
             <p className="min-w-0 flex-1">
               <strong>
                 {bloqueados.map((e) => e.nombre).join(", ")} {bloqueados.length === 1 ? "está bloqueado" : "están bloqueados"}
@@ -245,7 +250,7 @@ export default function AppAdmin() {
         <div
           role={aviso.error ? "alert" : "status"}
           className={`fixed inset-x-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-50 mx-auto max-w-md rounded-2xl px-4 py-3 text-center font-semibold shadow-lg ${
-            aviso.error ? "bg-red-700 text-white" : "bg-stone-900 text-white"
+            aviso.error ? "bg-red-700 text-white" : "bg-stone-900 text-stone-50"
           }`}
         >
           {aviso.texto}
