@@ -1,73 +1,74 @@
-// Mensaje del pie del ticket de la cuenta según la fecha: fechas especiales en México y,
-// el resto del año, una frase al azar. Sin nada del servidor: Admin lo usa para mostrar
-// el calendario y lo que saldría hoy.
+// Mensaje del pie del ticket de la cuenta: en las fechas de la lista, su mensaje; los demás
+// días, una frase al azar. Las dos listas las edita el dueño en Admin → Ticket; aquí están las
+// de fábrica y la lógica para elegir. Sin nada del servidor: Admin lo usa para la vista previa.
 
 /** Largo máximo del mensaje del dueño (unos 4 renglones del ticket). */
 export const MAX_MENSAJE_TICKET = 200;
+/** Largo máximo de una frase (de fecha o al azar): dos renglones del ticket. */
+export const MAX_FRASE = 96;
+export const MAX_EN_LISTA = 60;
+export const MAX_DIAS = 10;
 
-export type FechaEspecial = { cuando: string; mensaje: string; aplica: (m: number, d: number, y: number) => boolean };
+export const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+/** Días de cada mes (febrero con 29: así un 29 de febrero sale los años bisiestos). */
+export const DIAS_DEL_MES = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
-/** Tercer domingo de junio (Día del Padre en México). */
-function diaDelPadre(y: number): number {
-  const primero = new Date(Date.UTC(y, 5, 1)).getUTCDay(); // 0 = domingo
-  return 1 + ((7 - primero) % 7) + 14;
+/**
+ * Una fecha con mensaje, cada año. `dia` > 0 es el día del mes; negativo, el n-ésimo domingo
+ * (-3 = tercer domingo, como el Día del Padre). `dias`: cuántos días seguidos dura (1 = sólo ese).
+ * {r} en el mensaje es el nombre del restaurante.
+ */
+export type FechaTicket = { mes: number; dia: number; dias: number; mensaje: string };
+export type ListasTicket = { fechas: FechaTicket[]; frases: string[] };
+
+export const ORDINAL_DOMINGO = ["primer", "segundo", "tercer", "cuarto"];
+
+/** "1 de enero", "31 de octubre (3 días)", "tercer domingo de junio". */
+export function describirFecha(f: Pick<FechaTicket, "mes" | "dia" | "dias">): string {
+  const base = f.dia > 0 ? `${f.dia} de ${MESES[f.mes - 1]}` : `${ORDINAL_DOMINGO[-f.dia - 1]} domingo de ${MESES[f.mes - 1]}`;
+  return f.dias > 1 ? `${base} (${f.dias} días)` : base;
 }
 
-export const FECHAS_ESPECIALES: FechaEspecial[] = [
-  { cuando: "1 de enero", mensaje: "¡Feliz Año Nuevo! Gracias por empezarlo con nosotros.", aplica: (m, d) => m === 1 && d === 1 },
-  { cuando: "6 de enero", mensaje: "¡Feliz Día de Reyes!", aplica: (m, d) => m === 1 && d === 6 },
-  { cuando: "14 de febrero", mensaje: "¡Feliz Día del Amor y la Amistad!", aplica: (m, d) => m === 2 && d === 14 },
-  { cuando: "30 de abril", mensaje: "¡Feliz Día del Niño!", aplica: (m, d) => m === 4 && d === 30 },
-  { cuando: "10 de mayo", mensaje: "¡Feliz Día de las Madres!", aplica: (m, d) => m === 5 && d === 10 },
-  { cuando: "15 de mayo", mensaje: "¡Feliz Día del Maestro!", aplica: (m, d) => m === 5 && d === 15 },
-  { cuando: "Tercer domingo de junio", mensaje: "¡Feliz Día del Padre!", aplica: (m, d, y) => m === 6 && d === diaDelPadre(y) },
-  { cuando: "15 y 16 de septiembre", mensaje: "¡Viva México! Felices fiestas patrias.", aplica: (m, d) => m === 9 && (d === 15 || d === 16) },
-  { cuando: "31 de octubre al 2 de noviembre", mensaje: "Feliz Día de Muertos. Gracias por acompañarnos.", aplica: (m, d) => (m === 10 && d === 31) || (m === 11 && d <= 2) },
-  { cuando: "24 y 25 de diciembre", mensaje: "¡Feliz Navidad!", aplica: (m, d) => m === 12 && (d === 24 || d === 25) },
-  { cuando: "26 al 30 de diciembre", mensaje: "¡Felices fiestas!", aplica: (m, d) => m === 12 && d >= 26 && d <= 30 },
-  { cuando: "31 de diciembre", mensaje: "¡Gracias por este año! Feliz Año Nuevo.", aplica: (m, d) => m === 12 && d === 31 },
+export const FECHAS_DE_FABRICA: FechaTicket[] = [
+  { mes: 1, dia: 1, dias: 1, mensaje: "¡Feliz Año Nuevo! Gracias por empezarlo con nosotros." },
+  { mes: 1, dia: 6, dias: 1, mensaje: "¡Feliz Día de Reyes!" },
+  { mes: 2, dia: 14, dias: 1, mensaje: "¡Feliz Día del Amor y la Amistad!" },
+  { mes: 4, dia: 30, dias: 1, mensaje: "¡Feliz Día del Niño!" },
+  { mes: 5, dia: 1, dias: 1, mensaje: "¡Hoy {r} cumple años! Gracias por celebrar con nosotros." },
+  { mes: 5, dia: 10, dias: 1, mensaje: "¡Feliz Día de las Madres!" },
+  { mes: 5, dia: 15, dias: 1, mensaje: "¡Feliz Día del Maestro!" },
+  { mes: 6, dia: -3, dias: 1, mensaje: "¡Feliz Día del Padre!" },
+  { mes: 9, dia: 15, dias: 2, mensaje: "¡Viva México! Felices fiestas patrias." },
+  { mes: 10, dia: 31, dias: 3, mensaje: "Feliz Día de Muertos. Gracias por acompañarnos." },
+  { mes: 12, dia: 24, dias: 2, mensaje: "¡Feliz Navidad!" },
+  { mes: 12, dia: 26, dias: 5, mensaje: "¡Felices fiestas!" },
+  { mes: 12, dia: 31, dias: 1, mensaje: "¡Gracias por este año! Feliz Año Nuevo." },
 ];
 
 /**
- * Frases para los días normales; sale una al azar. Las ideas vienen de estudios con meseros
- * y tickets (ver el comentario de cada grupo); {r} es el nombre del restaurante.
+ * De dónde salen las frases de fábrica: estudios con meseros y tickets. Admin lo muestra
+ * como guía para que el dueño escriba las suyas.
  */
-export const FRASES_GENERALES: { tipo: string; porQue: string; frases: string[] }[] = [
+export const IDEAS_PARA_FRASES: { tipo: string; porQue: string; frases: string[] }[] = [
   {
     tipo: "Agradecimiento",
     porQue: "Escribir «gracias» en la cuenta subió las propinas (Rind y Bordia, 1995).",
-    frases: [
-      "¡Gracias por elegir {r}!",
-      "Gracias por dejarnos ser parte de tu día.",
-      "Cocinamos pensando en ti. ¡Gracias por venir!",
-    ],
+    frases: ["¡Gracias por elegir {r}!", "Gracias por dejarnos ser parte de tu día.", "Cocinamos pensando en ti. ¡Gracias por venir!"],
   },
   {
     tipo: "Volver",
     porQue: "Lo último de la visita es lo que más se recuerda (regla del pico y el final, Kahneman).",
-    frases: [
-      "Aquí siempre tienes mesa. ¡Vuelve pronto!",
-      "Nos encantó atenderte. Te esperamos de vuelta.",
-      "Ya eres de la casa. ¡Te esperamos pronto!",
-    ],
+    frases: ["Aquí siempre tienes mesa. ¡Vuelve pronto!", "Nos encantó atenderte. Te esperamos de vuelta.", "Ya eres de la casa. ¡Te esperamos pronto!"],
   },
   {
     tipo: "Compartir",
     porQue: "Una frase de generosidad en la cuenta subió las propinas (Jacob, Guéguen y otros, 2013).",
-    frases: [
-      "La buena comida sabe mejor compartida.",
-      "Las mejores historias se cuentan alrededor de una mesa.",
-      "Gracias por apoyar a un negocio local.",
-    ],
+    frases: ["La buena comida sabe mejor compartida.", "Las mejores historias se cuentan alrededor de una mesa.", "Gracias por apoyar a un negocio local."],
   },
   {
     tipo: "Humor",
     porQue: "Un chiste junto con la cuenta hizo que más clientes dejaran propina (Guéguen, 2002).",
-    frases: [
-      "Dicen que las calorías no cuentan si la pizza se comparte.",
-      "Nuestro chef dice que ya te extraña.",
-      "Sonríe: hoy comiste rico.",
-    ],
+    frases: ["Dicen que las calorías no cuentan si la pizza se comparte.", "Nuestro chef dice que ya te extraña.", "Sonríe: hoy comiste rico."],
   },
   {
     tipo: "Buen deseo",
@@ -80,12 +81,33 @@ export const FRASES_GENERALES: { tipo: string; porQue: string; frases: string[] 
   },
 ];
 
-const FRASES = FRASES_GENERALES.flatMap((g) => g.frases);
+export const FRASES_DE_FABRICA: string[] = IDEAS_PARA_FRASES.flatMap((g) => g.frases);
 
-/** Una frase de días normales. Con `semilla` (el número de cuenta) siempre la misma: al reimprimir no cambia. */
-export function fraseAlAzar(restaurante: string, semilla?: number): string {
-  const i = semilla == null ? Math.floor(Math.random() * FRASES.length) : revolver(semilla);
-  return FRASES[i % FRASES.length].replaceAll("{r}", restaurante);
+/** Lo que hay antes de que el dueño toque nada. */
+export const LISTAS_DE_FABRICA: ListasTicket = { fechas: FECHAS_DE_FABRICA, frases: FRASES_DE_FABRICA };
+
+export const ponerNombre = (frase: string, restaurante: string) => frase.replaceAll("{r}", restaurante);
+
+const DIA_MS = 86_400_000;
+
+/** Primer día de la fecha en ese año (en ms, medianoche UTC). */
+function inicio(f: FechaTicket, y: number): number {
+  if (f.dia > 0) return Date.UTC(y, f.mes - 1, f.dia);
+  const primerDia = new Date(Date.UTC(y, f.mes - 1, 1)).getUTCDay(); // 0 = domingo
+  const primerDomingo = 1 + ((7 - primerDia) % 7);
+  return Date.UTC(y, f.mes - 1, primerDomingo + 7 * (-f.dia - 1));
+}
+
+/** ¿Cae `fecha` ("AAAA-MM-DD") en esta fecha? Mira también la del año anterior (31 dic + 2 días llega al 1 ene). */
+export function caeEn(f: FechaTicket, fecha: string): boolean {
+  const [y, m, d] = fecha.split("-").map(Number);
+  const hoy = Date.UTC(y, m - 1, d);
+  return [y, y - 1].some((anio) => {
+    // Un 29 de febrero sólo cuenta en año bisiesto (si no, Date.UTC lo pasaría al 1 de marzo).
+    if (f.dia === 29 && f.mes === 2 && new Date(Date.UTC(anio, 1, 29)).getUTCMonth() !== 1) return false;
+    const desde = inicio(f, anio);
+    return hoy >= desde && hoy < desde + Math.max(1, f.dias) * DIA_MS;
+  });
 }
 
 /** Número de cuenta → número que parece al azar (para que cuentas seguidas no lleven frases seguidas). */
@@ -96,16 +118,29 @@ function revolver(n: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+/** Una frase de la lista. Con `semilla` (el número de cuenta) siempre la misma: al reimprimir no cambia. */
+export function fraseAlAzar(restaurante: string, frases: string[], semilla?: number): string {
+  // Si el dueño borró todas, queda el agradecimiento.
+  const lista = frases.length ? frases : ["¡Gracias por elegir {r}!"];
+  const i = semilla == null ? Math.floor(Math.random() * lista.length) : revolver(semilla);
+  return ponerNombre(lista[i % lista.length], restaurante);
+}
+
 /**
  * Mensaje del día para el ticket. `fecha` es el día de negocio ("AAAA-MM-DD"): lo que se cobra
- * a la 1 de la mañana del 25 cuenta como 24. Los días normales (o con las fechas apagadas), una
- * frase al azar.
+ * a la 1 de la mañana del 25 cuenta como 24. Si dos fechas se enciman, gana la primera de la
+ * lista. Los días normales (o con las fechas apagadas), una frase al azar.
  */
-export function mensajeDelDia(fecha: string, restaurante: string, conFechas = true, semilla?: number): string {
-  const [y, m, d] = fecha.split("-").map(Number);
+export function mensajeDelDia(
+  fecha: string,
+  restaurante: string,
+  listas: ListasTicket = LISTAS_DE_FABRICA,
+  conFechas = true,
+  semilla?: number,
+): string {
   if (conFechas) {
-    const especial = FECHAS_ESPECIALES.find((f) => f.aplica(m, d, y));
-    if (especial) return especial.mensaje;
+    const especial = listas.fechas.find((f) => caeEn(f, fecha));
+    if (especial) return ponerNombre(especial.mensaje, restaurante);
   }
-  return fraseAlAzar(restaurante, semilla);
+  return fraseAlAzar(restaurante, listas.frases, semilla);
 }
