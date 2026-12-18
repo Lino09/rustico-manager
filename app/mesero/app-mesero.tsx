@@ -16,7 +16,7 @@ import {
 } from "./almacen";
 import { Entrada } from "./entrada";
 import { HojaOpciones } from "./hoja-opciones";
-import { VistaMesa } from "./cuenta";
+import { esMesaParaLlevar, VistaMesa } from "./cuenta";
 import type { Cuenta } from "@/lib/cuentas";
 import { etiquetasDe, faltaPara, indexar, normalizar, precioUnitario } from "./menu";
 import { useConexion } from "./conexion";
@@ -593,7 +593,8 @@ export default function AppMesero() {
                   <button
                     // Si aún no se sabe si está ocupada (y hay red), se abre la mesa y espera.
                     onClick={() => {
-                      if (abiertas.length) return setVerMesa(m.id);
+                      // Para llevar abre siempre su vista: ahí se pide a nombre de quién va, desde el primer pedido.
+                      if (abiertas.length || esMesaParaLlevar(m)) return setVerMesa(m.id);
                       if (cuentas === null && conectado) {
                         esperandoMesa.current = m.id;
                         return setVerMesa(m.id);
