@@ -1,5 +1,5 @@
 // Mensaje del pie del ticket de la cuenta según la fecha: fechas especiales en México y,
-// el resto del año, un agradecimiento. Sin nada del servidor: Admin lo usa para mostrar
+// el resto del año, una frase al azar. Sin nada del servidor: Admin lo usa para mostrar
 // el calendario y lo que saldría hoy.
 
 /** Largo máximo del mensaje del dueño (unos 4 renglones del ticket). */
@@ -28,17 +28,84 @@ export const FECHAS_ESPECIALES: FechaEspecial[] = [
   { cuando: "31 de diciembre", mensaje: "¡Gracias por este año! Feliz Año Nuevo.", aplica: (m, d) => m === 12 && d === 31 },
 ];
 
-export const mensajeGenerico = (restaurante: string) => `¡Gracias por elegir ${restaurante}!`;
+/**
+ * Frases para los días normales; sale una al azar. Las ideas vienen de estudios con meseros
+ * y tickets (ver el comentario de cada grupo); {r} es el nombre del restaurante.
+ */
+export const FRASES_GENERALES: { tipo: string; porQue: string; frases: string[] }[] = [
+  {
+    tipo: "Agradecimiento",
+    porQue: "Escribir «gracias» en la cuenta subió las propinas (Rind y Bordia, 1995).",
+    frases: [
+      "¡Gracias por elegir {r}!",
+      "Gracias por dejarnos ser parte de tu día.",
+      "Cocinamos pensando en ti. ¡Gracias por venir!",
+    ],
+  },
+  {
+    tipo: "Volver",
+    porQue: "Lo último de la visita es lo que más se recuerda (regla del pico y el final, Kahneman).",
+    frases: [
+      "Aquí siempre tienes mesa. ¡Vuelve pronto!",
+      "Nos encantó atenderte. Te esperamos de vuelta.",
+      "Ya eres de la casa. ¡Te esperamos pronto!",
+    ],
+  },
+  {
+    tipo: "Compartir",
+    porQue: "Una frase de generosidad en la cuenta subió las propinas (Jacob, Guéguen y otros, 2013).",
+    frases: [
+      "La buena comida sabe mejor compartida.",
+      "Las mejores historias se cuentan alrededor de una mesa.",
+      "Gracias por apoyar a un negocio local.",
+    ],
+  },
+  {
+    tipo: "Humor",
+    porQue: "Un chiste junto con la cuenta hizo que más clientes dejaran propina (Guéguen, 2002).",
+    frases: [
+      "Dicen que las calorías no cuentan si la pizza se comparte.",
+      "Nuestro chef dice que ya te extraña.",
+      "Sonríe: hoy comiste rico.",
+    ],
+  },
+  {
+    tipo: "Buen deseo",
+    porQue: "Terminar con una emoción positiva mejora el recuerdo de toda la visita.",
+    frases: [
+      "Que el resto de tu día sea tan bueno como la comida.",
+      "Hecho con fuego, paciencia y mucho cariño.",
+      "Si te gustó, cuéntaselo a alguien. Si no, cuéntanoslo a nosotros.",
+    ],
+  },
+];
+
+const FRASES = FRASES_GENERALES.flatMap((g) => g.frases);
+
+/** Una frase de días normales. Con `semilla` (el número de cuenta) siempre la misma: al reimprimir no cambia. */
+export function fraseAlAzar(restaurante: string, semilla?: number): string {
+  const i = semilla == null ? Math.floor(Math.random() * FRASES.length) : revolver(semilla);
+  return FRASES[i % FRASES.length].replaceAll("{r}", restaurante);
+}
+
+/** Número de cuenta → número que parece al azar (para que cuentas seguidas no lleven frases seguidas). */
+function revolver(n: number): number {
+  let h = n >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  return (h ^ (h >>> 16)) >>> 0;
+}
 
 /**
  * Mensaje del día para el ticket. `fecha` es el día de negocio ("AAAA-MM-DD"): lo que se cobra
- * a la 1 de la mañana del 25 cuenta como 24. Sin fechas especiales, siempre el agradecimiento.
+ * a la 1 de la mañana del 25 cuenta como 24. Los días normales (o con las fechas apagadas), una
+ * frase al azar.
  */
-export function mensajeDelDia(fecha: string, restaurante: string, conFechas = true): string {
+export function mensajeDelDia(fecha: string, restaurante: string, conFechas = true, semilla?: number): string {
   const [y, m, d] = fecha.split("-").map(Number);
   if (conFechas) {
     const especial = FECHAS_ESPECIALES.find((f) => f.aplica(m, d, y));
     if (especial) return especial.mensaje;
   }
-  return mensajeGenerico(restaurante);
+  return fraseAlAzar(restaurante, semilla);
 }

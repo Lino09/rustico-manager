@@ -202,7 +202,7 @@ export function contenidoCuenta(c: Cuenta): ContenidoCuenta {
       cambioCentavos: p.recibidoCentavos == null ? 0 : p.recibidoCentavos - p.montoCentavos - p.propinaCentavos,
     })),
     pendienteCentavos: c.pendienteCentavos,
-    mensajes: mensajesDelTicket(NOMBRE_RESTAURANTE),
+    mensajes: mensajesDelTicket(NOMBRE_RESTAURANTE, c.id),
   };
 }
 
