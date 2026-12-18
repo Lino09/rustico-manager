@@ -9,7 +9,6 @@ import {
   diaDeNegocio,
   diasEntre,
   esFecha,
-  fechaHoraLocal,
   fechasDePeriodo,
   HORA_INICIO_DIA,
   horaLocal,
@@ -18,7 +17,7 @@ import {
   sumarDias,
   type Periodo,
 } from "./fechas";
-import type { Reporte, TipoCsv, TurnoListado } from "./reportes-tipos";
+import type { Reporte, TurnoListado } from "./reportes-tipos";
 
 /** Un reporte abarca a lo más un año. */
 export const MAX_DIAS = 366;
@@ -153,67 +152,34 @@ export type DatosCierre = {
   /** Día de negocio en que se abrió el turno. */
   dia: string;
   ticketPromedioCentavos: number | null;
-  cancelaciones: {
-    creadaEn: string;
-    mesa: string;
-    cuenta: string | null;
-    que: string;
-    cantidad: number | null;
-    motivo: string;
-    pidio: string;
-    autorizo: string;
-    montoCentavos: number;
-    preparada: number | null;
-  }[];
-  anulados: { creadoEn: string; mesa: string; metodo: MetodoPago; montoCentavos: number; motivo: string | null; anulo: string | null }[];
+  cuentas: FilaCuenta[];
+  descuentos: FilaDescuento[];
+  cancelaciones: FilaCancelacion[];
+  anulados: FilaAnulado[];
+  porHora: Reporte["porHora"];
   platillos: Reporte["platillos"];
   meseros: Reporte["meseros"];
   pocoInventario: Reporte["pocoInventario"];
 };
 
 export function datosCierre(turnoId: number): DatosCierre {
-  const c = db();
   const resumen = resumenTurno(turnoId, false);
   const { turno } = resumen;
   if (!turno.cerradoEn) throw new ErrorDeNegocio("El turno sigue abierto: el reporte se descarga al cerrarlo", 409);
-
-  const cancelaciones = c
-    .prepare(
-      `SELECT x.creada_en AS creadaEn, m.nombre AS mesa, cu.nombre AS cuenta,
-              coalesce(l.nombre_producto, 'Ronda completa') AS que, x.cantidad, x.motivo,
-              e.nombre AS pidio, a.nombre AS autorizo, x.monto_centavos AS montoCentavos, x.preparada
-       FROM cancelaciones x
-       JOIN comandas co ON co.id = x.comanda_id
-       JOIN mesas m ON m.id = co.mesa_id
-       LEFT JOIN cuentas cu ON cu.id = co.cuenta_id
-       LEFT JOIN comanda_lineas l ON l.id = x.linea_id
-       JOIN empleados e ON e.id = x.empleado_id
-       JOIN empleados a ON a.id = x.autorizo_id
-       WHERE x.creada_en >= ? AND x.creada_en <= ?
-       ORDER BY x.creada_en, x.id`,
-    )
-    .all(turno.abiertoEn, turno.cerradoEn) as DatosCierre["cancelaciones"];
-  const anulados = c
-    .prepare(
-      `SELECT p.creado_en AS creadoEn, m.nombre AS mesa, p.metodo, p.monto_centavos AS montoCentavos,
-              p.anulado_motivo AS motivo, a.nombre AS anulo
-       FROM pagos p
-       JOIN cuentas cu ON cu.id = p.cuenta_id
-       JOIN mesas m ON m.id = cu.mesa_id
-       LEFT JOIN empleados a ON a.id = p.anulado_por
-       WHERE p.turno_id = ? AND p.anulado = 1
-       ORDER BY p.creado_en, p.id`,
-    )
-    .all(turnoId) as DatosCierre["anulados"];
-
+  // Hasta el cierre, incluido.
+  const finIso = new Date(Date.parse(turno.cerradoEn) + 1).toISOString();
+  const cerradas = listarCuentasCerradas(turno.abiertoEn, turno.cerradoEn);
   // Lo que se pidió mientras estuvo abierto el turno.
-  const lineas = lineasPedidas(turno.abiertoEn, turno.cerradoEn);
+  const lineas = lineasPedidas(turno.abiertoEn, finIso);
   return {
     resumen,
     dia: diaDeNegocio(turno.abiertoEn),
     ticketPromedioCentavos: resumen.cuentasCobradas ? Math.round(resumen.ventasCentavos / resumen.cuentasCobradas) : null,
-    cancelaciones,
-    anulados,
+    cuentas: filasCuentas(cerradas),
+    descuentos: filasDescuentos(cerradas),
+    cancelaciones: filasCancelaciones(turno.abiertoEn, finIso),
+    anulados: filasAnulados({ turnoId }),
+    porHora: porHoraDe(lineas),
     platillos: platillosDe(lineas),
     meseros: meserosDe(lineas),
     pocoInventario: insumosBajos(),
@@ -308,141 +274,206 @@ function suma<T>(xs: T[], f: (x: T) => number): number {
   return xs.reduce((s, x) => s + f(x), 0);
 }
 
-// ---------- Hojas de cálculo (CSV) ----------
+// ---------- Detalle para los PDF ----------
 
-type Celda = string | number | null | undefined;
+/** Cada cuenta cerrada, para revisar una por una. */
+export type FilaCuenta = {
+  id: number;
+  cerradaEn: string;
+  mesa: string;
+  nombre: string | null;
+  mesero: string | null;
+  totalCentavos: number;
+  descuentoCentavos: number;
+  aPagarCentavos: number;
+  propinaCentavos: number;
+  /** "Efectivo", "Tarjeta + Efectivo", "Cortesía"… */
+  pago: string;
+};
+export type FilaDescuento = {
+  creadoEn: string;
+  cuentaId: number;
+  mesa: string;
+  tipo: string;
+  descripcion: string;
+  motivo: string;
+  montoCentavos: number;
+  pidio: string;
+  autorizo: string;
+};
+export type FilaCancelacion = {
+  creadaEn: string;
+  mesa: string;
+  cuenta: string | null;
+  que: string;
+  cantidad: number | null;
+  motivo: string;
+  pidio: string;
+  autorizo: string;
+  montoCentavos: number;
+  preparada: number | null;
+};
+export type FilaAnulado = { creadoEn: string; mesa: string; metodo: MetodoPago; montoCentavos: number; motivo: string | null; anulo: string | null };
+export type FilaMovimiento = { creadoEn: string; turnoId: number; tipo: "entrada" | "salida"; montoCentavos: number; motivo: string; quien: string; deCompra: number };
+export type FilaCorte = {
+  id: number;
+  abiertoEn: string;
+  abiertoPor: string;
+  cerradoEn: string | null;
+  cerradoPor: string | null;
+  fondoCentavos: number;
+  ventasCentavos: number;
+  propinasCentavos: number;
+  esperadoCentavos: number;
+  contadoCentavos: number | null;
+  diferenciaCentavos: number | null;
+  cuentas: number;
+  notas: string | null;
+};
 
-/** Texto que empieza con = + − @ se escribe con ' para que Excel no lo tome como fórmula. */
-function celda(v: Celda): string {
-  if (v == null) return "";
-  if (typeof v === "number") return String(v);
-  const s = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
-  return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+const NOMBRE_TIPO_DESCUENTO = { porcentaje: "Porcentaje", monto: "Monto fijo", cortesia: "Cortesía" } as const;
+
+/** Las cuentas cerradas, de la primera a la última. */
+function filasCuentas(cerradas: Cuenta[]): FilaCuenta[] {
+  return [...cerradas].reverse().map((cu) => {
+    const metodos = METODOS_PAGO.filter((m) => cu.pagos.some((p) => p.metodo === m && p.montoCentavos > 0)).map((m) => NOMBRE_METODO[m]);
+    return {
+      id: cu.id,
+      cerradaEn: cu.cerradaEn!,
+      mesa: cu.mesa,
+      nombre: cu.nombre,
+      mesero: cu.mesero,
+      totalCentavos: cu.totalCentavos,
+      descuentoCentavos: cu.descuentoCentavos,
+      aPagarCentavos: cu.aPagarCentavos,
+      propinaCentavos: suma(cu.pagos, (p) => p.propinaCentavos),
+      pago: metodos.length ? metodos.join(" + ") : cu.aPagarCentavos === 0 && cu.totalCentavos > 0 ? "Cortesía" : "—",
+    };
+  });
 }
 
-/** Con BOM para que Excel abra bien acentos y ñ. */
-function hoja(encabezados: string[], filas: Celda[][]): string {
-  return "﻿" + [encabezados, ...filas].map((f) => f.map(celda).join(",")).join("\r\n") + "\r\n";
+function filasDescuentos(cerradas: Cuenta[]): FilaDescuento[] {
+  return cerradas
+    .flatMap((cu) =>
+      cu.descuentos
+        .filter((d) => d.montoCentavos > 0)
+        .map((d) => ({
+          creadoEn: d.creadoEn,
+          cuentaId: cu.id,
+          mesa: cu.nombre ? `${cu.mesa} · ${cu.nombre}` : cu.mesa,
+          tipo: NOMBRE_TIPO_DESCUENTO[d.tipo],
+          descripcion: d.descripcion,
+          motivo: d.motivo,
+          montoCentavos: d.montoCentavos,
+          pidio: d.empleado,
+          autorizo: d.autorizo,
+        })),
+    )
+    .sort((a, b) => a.creadoEn.localeCompare(b.creadoEn));
 }
 
-const $ = (centavos: number | null) => (centavos == null ? null : centavos / 100);
-const siNo = (b: unknown) => (b ? "sí" : "no");
-const NOMBRE_TIPO_DESCUENTO = { porcentaje: "Porcentaje", monto: "Monto", cortesia: "Cortesía" } as const;
-
-export function nombreArchivoCsv(tipo: TipoCsv, desde: string, hasta: string): string {
-  return `rustico-${tipo}-${desde}${desde === hasta ? "" : `_a_${hasta}`}.csv`;
+/** Cancelaciones hechas en [desdeIso, hastaIso). */
+function filasCancelaciones(desdeIso: string, hastaIso: string): FilaCancelacion[] {
+  return db()
+    .prepare(
+      `SELECT x.creada_en AS creadaEn, m.nombre AS mesa, cu.nombre AS cuenta,
+              coalesce(l.nombre_producto, 'Ronda completa') AS que, x.cantidad, x.motivo,
+              e.nombre AS pidio, a.nombre AS autorizo, x.monto_centavos AS montoCentavos, x.preparada
+       FROM cancelaciones x
+       JOIN comandas co ON co.id = x.comanda_id
+       JOIN mesas m ON m.id = co.mesa_id
+       LEFT JOIN cuentas cu ON cu.id = co.cuenta_id
+       LEFT JOIN comanda_lineas l ON l.id = x.linea_id
+       JOIN empleados e ON e.id = x.empleado_id
+       JOIN empleados a ON a.id = x.autorizo_id
+       WHERE x.creada_en >= ? AND x.creada_en < ?
+       ORDER BY x.creada_en, x.id`,
+    )
+    .all(desdeIso, hastaIso) as FilaCancelacion[];
 }
 
-export function hojaCsv(tipo: TipoCsv, desde: string, hasta: string): string {
-  const c = db();
+/** Pagos anulados: los de un turno, o los registrados en [desdeIso, hastaIso). */
+function filasAnulados(donde: { turnoId: number } | { desdeIso: string; hastaIso: string }): FilaAnulado[] {
+  const porTurno = "turnoId" in donde;
+  return db()
+    .prepare(
+      `SELECT p.creado_en AS creadoEn, m.nombre AS mesa, p.metodo, p.monto_centavos AS montoCentavos,
+              p.anulado_motivo AS motivo, a.nombre AS anulo
+       FROM pagos p
+       JOIN cuentas cu ON cu.id = p.cuenta_id
+       JOIN mesas m ON m.id = cu.mesa_id
+       LEFT JOIN empleados a ON a.id = p.anulado_por
+       WHERE p.anulado = 1 AND ${porTurno ? "p.turno_id = ?" : "p.creado_en >= ? AND p.creado_en < ?"}
+       ORDER BY p.creado_en, p.id`,
+    )
+    .all(...(porTurno ? [donde.turnoId] : [donde.desdeIso, donde.hastaIso])) as FilaAnulado[];
+}
+
+/** Entradas y salidas de efectivo vigentes (sin las anuladas) en [desdeIso, hastaIso). */
+function filasMovimientos(desdeIso: string, hastaIso: string): FilaMovimiento[] {
+  return db()
+    .prepare(
+      `SELECT mc.creado_en AS creadoEn, mc.turno_id AS turnoId, mc.tipo, mc.monto_centavos AS montoCentavos, mc.motivo,
+              e.nombre AS quien, mc.movimiento_inventario_id IS NOT NULL AS deCompra
+       FROM movimientos_caja mc JOIN empleados e ON e.id = mc.empleado_id
+       WHERE mc.anulado = 0 AND mc.creado_en >= ? AND mc.creado_en < ? ORDER BY mc.creado_en, mc.id`,
+    )
+    .all(desdeIso, hastaIso) as FilaMovimiento[];
+}
+
+function filasCortes(desdeIso: string, hastaIso: string): FilaCorte[] {
+  return turnosDe(desdeIso, hastaIso)
+    .reverse()
+    .map((t) => {
+      const r = resumenTurno(t.id, false);
+      return {
+        id: t.id,
+        abiertoEn: t.abiertoEn,
+        abiertoPor: t.abiertoPor,
+        cerradoEn: t.cerradoEn,
+        cerradoPor: t.cerradoPor,
+        fondoCentavos: r.turno.fondoCentavos,
+        ventasCentavos: r.ventasCentavos,
+        propinasCentavos: r.propinasCentavos,
+        esperadoCentavos: r.efectivoEsperadoCentavos,
+        contadoCentavos: r.turno.efectivoContadoCentavos,
+        diferenciaCentavos: t.cerradoEn ? r.diferenciaCentavos : null,
+        cuentas: r.cuentasCobradas,
+        notas: r.turno.notas,
+      };
+    });
+}
+
+// ---------- Reporte de un periodo (PDF) ----------
+
+/** La lista de cuentas una por una sólo va en periodos cortos: en un mes serían cientos de páginas. */
+export const DIAS_CON_CUENTAS = 7;
+
+export type DatosPeriodo = {
+  reporte: Reporte;
+  /** null si el periodo es de más de DIAS_CON_CUENTAS días. */
+  cuentas: FilaCuenta[] | null;
+  descuentos: FilaDescuento[];
+  cancelaciones: FilaCancelacion[];
+  anulados: FilaAnulado[];
+  movimientos: FilaMovimiento[];
+  cortes: FilaCorte[];
+};
+
+export function datosPeriodo(desde: string, hasta: string): DatosPeriodo {
   const { desdeIso, hastaIso, hastaIncl } = rango(desde, hasta);
-  const cerradas = (): Cuenta[] => listarCuentasCerradas(desdeIso, hastaIncl).reverse();
+  const cerradas = listarCuentasCerradas(desdeIso, hastaIncl);
+  return {
+    reporte: reporte(desde, hasta),
+    cuentas: diasEntre(desde, hasta) < DIAS_CON_CUENTAS ? filasCuentas(cerradas) : null,
+    descuentos: filasDescuentos(cerradas),
+    cancelaciones: filasCancelaciones(desdeIso, hastaIso),
+    anulados: filasAnulados({ desdeIso, hastaIso }),
+    movimientos: filasMovimientos(desdeIso, hastaIso),
+    cortes: filasCortes(desdeIso, hastaIso),
+  };
+}
 
-  switch (tipo) {
-    case "pagos": {
-      const filas = c
-        .prepare(
-          `SELECT p.id, p.creado_en AS creadoEn, p.turno_id AS turnoId, p.cuenta_id AS cuentaId, m.nombre AS mesa, cu.nombre AS aparte,
-                  p.metodo, p.monto_centavos AS monto, p.propina_centavos AS propina, p.recibido_centavos AS recibido,
-                  e.nombre AS cobro, p.anulado, an.nombre AS anulo, p.anulado_motivo AS motivo
-           FROM pagos p JOIN cuentas cu ON cu.id = p.cuenta_id JOIN mesas m ON m.id = cu.mesa_id
-           JOIN empleados e ON e.id = p.empleado_id LEFT JOIN empleados an ON an.id = p.anulado_por
-           WHERE p.creado_en >= ? AND p.creado_en < ? ORDER BY p.id`,
-        )
-        .all(desdeIso, hastaIso) as {
-        id: number; creadoEn: string; turnoId: number; cuentaId: number; mesa: string; aparte: string | null; metodo: MetodoPago;
-        monto: number; propina: number; recibido: number | null; cobro: string; anulado: number; anulo: string | null; motivo: string | null;
-      }[];
-      return hoja(
-        ["Pago", "Fecha", "Turno", "Cuenta", "Mesa", "Cuenta aparte", "Método", "Monto", "Propina", "Recibido", "Cobró", "Anulado", "Anuló", "Motivo de anulación"],
-        filas.map((p) => [p.id, fechaHoraLocal(p.creadoEn), p.turnoId, p.cuentaId, p.mesa, p.aparte, NOMBRE_METODO[p.metodo], $(p.monto), $(p.propina), $(p.recibido), p.cobro, siNo(p.anulado), p.anulo, p.motivo]),
-      );
-    }
-
-    case "cuentas":
-      return hoja(
-        ["Cuenta", "Mesa", "Cuenta aparte", "Abierta", "Cerrada", "Mesero", "Rondas", "Subtotal", "Descuentos", "Total", "Pagado", "Propina", "Efectivo", "Tarjeta", "Transferencia"],
-        cerradas().map((cu) => {
-          const porMetodo = (m: MetodoPago) => $(suma(cu.pagos.filter((p) => p.metodo === m), (p) => p.montoCentavos));
-          return [
-            cu.id, cu.mesa, cu.nombre, fechaHoraLocal(cu.abiertaEn), fechaHoraLocal(cu.cerradaEn), cu.mesero,
-            cu.comandas.filter((x) => x.estado !== "cancelada").length,
-            $(cu.totalCentavos), $(cu.descuentoCentavos), $(cu.aPagarCentavos), $(cu.pagadoCentavos), $(suma(cu.pagos, (p) => p.propinaCentavos)),
-            porMetodo("efectivo"), porMetodo("tarjeta"), porMetodo("transferencia"),
-          ];
-        }),
-      );
-
-    case "platillos":
-      return hoja(
-        ["Platillo", "Categoría", "Cantidad", "Importe"],
-        platillosDe(lineasPedidas(desdeIso, hastaIso)).map((p) => [p.nombre, p.categoria, p.cantidad, $(p.importeCentavos)]),
-      );
-
-    case "descuentos":
-      return hoja(
-        ["Fecha", "Cuenta", "Mesa", "Tipo", "Detalle", "Motivo", "Monto", "Pidió", "Autorizó"],
-        cerradas().flatMap((cu) =>
-          cu.descuentos
-            .filter((d) => d.montoCentavos > 0)
-            .map((d) => [fechaHoraLocal(d.creadoEn), cu.id, cu.mesa, NOMBRE_TIPO_DESCUENTO[d.tipo], d.descripcion, d.motivo, $(d.montoCentavos), d.empleado, d.autorizo]),
-        ),
-      );
-
-    case "cancelaciones": {
-      const filas = c
-        .prepare(
-          `SELECT ca.creada_en AS creadaEn, ca.comanda_id AS comandaId, m.nombre AS mesa, l.nombre_producto AS platillo,
-                  ca.cantidad, ca.monto_centavos AS monto, ca.motivo, e.nombre AS pidio, a.nombre AS autorizo
-           FROM cancelaciones ca JOIN comandas co ON co.id = ca.comanda_id JOIN mesas m ON m.id = co.mesa_id
-           LEFT JOIN comanda_lineas l ON l.id = ca.linea_id
-           JOIN empleados e ON e.id = ca.empleado_id JOIN empleados a ON a.id = ca.autorizo_id
-           WHERE ca.creada_en >= ? AND ca.creada_en < ? ORDER BY ca.id`,
-        )
-        .all(desdeIso, hastaIso) as {
-        creadaEn: string; comandaId: number; mesa: string; platillo: string | null; cantidad: number; monto: number; motivo: string; pidio: string; autorizo: string;
-      }[];
-      return hoja(
-        ["Fecha", "Comanda", "Mesa", "Platillo", "Cantidad", "Monto", "Motivo", "Pidió", "Autorizó"],
-        filas.map((x) => [fechaHoraLocal(x.creadaEn), x.comandaId, x.mesa, x.platillo ?? "Comanda completa", x.cantidad, $(x.monto), x.motivo, x.pidio, x.autorizo]),
-      );
-    }
-
-    case "efectivo": {
-      const filas = c
-        .prepare(
-          `SELECT mc.creado_en AS creadoEn, mc.turno_id AS turnoId, mc.tipo, mc.monto_centavos AS monto, mc.motivo,
-                  e.nombre AS quien, mc.movimiento_inventario_id IS NOT NULL AS deCompra, mc.anulado, an.nombre AS anulo
-           FROM movimientos_caja mc JOIN empleados e ON e.id = mc.empleado_id LEFT JOIN empleados an ON an.id = mc.anulado_por
-           WHERE mc.creado_en >= ? AND mc.creado_en < ? ORDER BY mc.id`,
-        )
-        .all(desdeIso, hastaIso) as {
-        creadoEn: string; turnoId: number; tipo: "entrada" | "salida"; monto: number; motivo: string; quien: string; deCompra: number; anulado: number; anulo: string | null;
-      }[];
-      return hoja(
-        ["Fecha", "Turno", "Tipo", "Monto", "Motivo", "Quién", "Compra de inventario", "Anulado", "Anuló"],
-        filas.map((x) => [fechaHoraLocal(x.creadoEn), x.turnoId, x.tipo === "salida" ? "Salida" : "Entrada", $(x.monto), x.motivo, x.quien, siNo(x.deCompra), siNo(x.anulado), x.anulo]),
-      );
-    }
-
-    case "cortes":
-      return hoja(
-        [
-          "Turno", "Abierto", "Abrió", "Cerrado", "Cerró", "Fondo", "Ventas efectivo", "Ventas tarjeta", "Ventas transferencia", "Total ventas",
-          "Propinas", "Entradas", "Salidas", "Debe haber", "Contado", "Diferencia", "Cuentas cobradas", "Descuentos", "Cortesías", "Cancelaciones", "Notas",
-        ],
-        turnosDe(desdeIso, hastaIso)
-          .reverse()
-          .map((t) => {
-            const r = resumenTurno(t.id, false);
-            const metodo = (m: MetodoPago) => $(r.porMetodo.find((x) => x.metodo === m)!.montoCentavos);
-            return [
-              t.id, fechaHoraLocal(r.turno.abiertoEn), r.turno.abiertoPor, fechaHoraLocal(r.turno.cerradoEn), r.turno.cerradoPor, $(r.turno.fondoCentavos),
-              metodo("efectivo"), metodo("tarjeta"), metodo("transferencia"), $(r.ventasCentavos), $(r.propinasCentavos), $(r.entradasCentavos), $(r.salidasCentavos),
-              $(r.efectivoEsperadoCentavos), $(r.turno.efectivoContadoCentavos), $(r.diferenciaCentavos), r.cuentasCobradas,
-              $(r.descuentos.descuentoCentavos), $(r.descuentos.cortesiaCentavos), $(r.cancelaciones.montoCentavos), r.turno.notas,
-            ];
-          }),
-      );
-  }
+export function nombreArchivoPeriodo(desde: string, hasta: string): string {
+  return `reporte-${desde}${desde === hasta ? "" : `_a_${hasta}`}.pdf`;
 }

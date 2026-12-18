@@ -66,7 +66,7 @@ export function diaDeNegocio(instante: number | string): string {
 /** Hora local (0–23) de un instante. */
 export const horaLocal = (instante: string) => partesLocales(Date.parse(instante)).h;
 
-/** "2026-12-02 21:05" en hora local, para hojas de cálculo. */
+/** "2026-12-02 21:05" en hora local. */
 export function fechaHoraLocal(instante: string | null): string {
   if (!instante) return "";
   const p = partesLocales(Date.parse(instante));

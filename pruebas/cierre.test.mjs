@@ -66,7 +66,7 @@ test("quien cerró baja el PDF con el corte, lo vendido y lo cancelado", async (
   const texto = textoDe(pdf.bytes);
   const [a, b] = menu.sencillos;
   for (const esperado of [
-    "Reporte del cierre",
+    "REPORTE DEL CIERRE",
     `Turno #${turnoId}`,
     "Caja Prueba",
     "Falta $10.00",

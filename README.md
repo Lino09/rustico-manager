@@ -81,7 +81,7 @@ Admin abre en **Reportes**: ventas de hoy, ayer, los últimos 7 días, el mes o 
 - Descuentos, cortesías, cancelaciones y pagos anulados.
 - Ventas por día, a qué hora se pide, platillos más pedidos, lo que pidió cada mesero y los insumos que están en su mínimo.
 - **Cortes de caja**: cada turno con lo que vendió y si cuadró; al tocarlo se ve el corte completo y se puede reimprimir.
-- **Descargar para Excel** (CSV): pagos, cuentas, platillos vendidos, descuentos, cancelaciones, entradas y salidas de efectivo, y cortes.
+- **Descargar PDF** del periodo: cifras, cómo pagaron, cortes de caja, ventas por día (por mes si son más de dos meses) y por hora, todos los platillos, meseros, lo que no se cobró con su detalle (descuentos, cancelaciones, pagos anulados), entradas y salidas de efectivo, cada cuenta cobrada (en periodos de hasta 7 días) e insumos en su mínimo. Al cerrar un turno se baja además el PDF del cierre.
 
 El día del restaurante empieza a las 5:00 (`RESTAURANTE_INICIO_DIA` en `.env.production`): lo que se cobra a la 1 de la mañana cuenta para el día anterior.
 
