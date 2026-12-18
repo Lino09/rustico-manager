@@ -3,7 +3,10 @@ import { z } from "zod";
 import { db } from "./db";
 import { hashPin, PIN_VALIDO, type Empleado, type Rol } from "./auth";
 import { ErrorDeNegocio } from "./comandas";
+import { NOMBRE_RESTAURANTE } from "./cuentas";
+import { diaDeNegocio } from "./fechas";
 import { publicar } from "./eventos";
+import { ajustesTicket, guardarAjustesTicket, MAX_MENSAJE_TICKET, type AjustesTicket } from "./ajustes";
 
 // ---------- Lo que ve la pantalla de admin (todo, incluso lo desactivado) ----------
 
@@ -32,6 +35,8 @@ export type EstadoAdmin = {
   grupos: AdminGrupo[];
   mesas: AdminMesa[];
   empleados: AdminEmpleado[];
+  /** hoy: día de negocio, para que Admin muestre qué mensaje saldría. */
+  ticket: AjustesTicket & { hoy: string; restaurante: string };
 };
 
 const bool = (n: unknown) => n === 1;
@@ -93,7 +98,7 @@ export function estadoAdmin(): EstadoAdmin {
       .all() as { id: number; nombre: string; rol: Rol; activo: number; bloqueadoHasta: string | null }[]
   ).map(({ bloqueadoHasta, ...e }) => ({ ...e, activo: bool(e.activo), bloqueado: !!bloqueadoHasta && bloqueadoHasta > ahora }));
 
-  return { categorias, productos, grupos, mesas, empleados };
+  return { categorias, productos, grupos, mesas, empleados, ticket: { ...ajustesTicket(), hoy: diaDeNegocio(Date.now()), restaurante: NOMBRE_RESTAURANTE } };
 }
 
 // ---------- Acciones ----------
@@ -145,6 +150,11 @@ export const AccionSchema = z.discriminatedUnion("accion", [
   }),
   z.object({ accion: z.literal("empleado.activo"), id, activo: z.boolean() }),
   z.object({ accion: z.literal("empleado.desbloquear"), id }),
+  z.object({
+    accion: z.literal("ticket.guardar"),
+    mensaje: z.string().max(MAX_MENSAJE_TICKET, `El mensaje puede tener hasta ${MAX_MENSAJE_TICKET} letras`),
+    fechasEspeciales: z.boolean(),
+  }),
 ]);
 export type Accion = z.infer<typeof AccionSchema>;
 
@@ -381,6 +391,9 @@ function aplicar(a: Accion, yo: Empleado) {
       c.prepare(`UPDATE empleados SET fallos = 0, bloqueado_hasta = NULL WHERE id = ?`).run(a.id);
       return;
     }
+    case "ticket.guardar":
+      guardarAjustesTicket({ mensaje: a.mensaje.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n"), fechasEspeciales: a.fechasEspeciales });
+      return;
   }
 }
 
@@ -397,5 +410,5 @@ export function ejecutarAccion(a: Accion, yo: Empleado) {
     }
     throw e;
   }
-  if (!a.accion.startsWith("empleado.")) publicar({ tipo: "catalogo" });
+  if (!a.accion.startsWith("empleado.") && !a.accion.startsWith("ticket.")) publicar({ tipo: "catalogo" });
 }

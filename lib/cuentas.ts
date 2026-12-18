@@ -7,6 +7,7 @@ import { publicar } from "./eventos";
 import { devolverCancelacion } from "./inventario";
 import { despertarColaImpresion } from "./impresion/senal";
 import type { ContenidoCuenta } from "./impresion/plantillas";
+import { mensajesDelTicket } from "./ajustes";
 import type { Pago } from "./caja-tipos";
 import { calcularDescuentos, type Descuento, type FilaDescuento, type LineaDescontable } from "./descuentos-calculo";
 
@@ -201,6 +202,7 @@ export function contenidoCuenta(c: Cuenta): ContenidoCuenta {
       cambioCentavos: p.recibidoCentavos == null ? 0 : p.recibidoCentavos - p.montoCentavos - p.propinaCentavos,
     })),
     pendienteCentavos: c.pendienteCentavos,
+    mensajes: mensajesDelTicket(NOMBRE_RESTAURANTE),
   };
 }
 
