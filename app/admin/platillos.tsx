@@ -78,7 +78,7 @@ export function Platillos({ estado, hacer }: { estado: EstadoAdmin; hacer: Hacer
               aria-selected={filtro === c.id}
               onClick={() => setFiltro(c.id)}
               className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${
-                filtro === c.id ? "bg-stone-900 text-white" : "bg-white text-stone-700 ring-1 ring-stone-200 active:bg-stone-100"
+                filtro === c.id ? "bg-stone-900 text-stone-50" : "bg-superficie text-stone-700 ring-1 ring-stone-200 active:bg-stone-100"
               }`}
             >
               {c.nombre}
@@ -98,7 +98,7 @@ export function Platillos({ estado, hacer }: { estado: EstadoAdmin; hacer: Hacer
                   {(p.categoriaId != null && categoria.get(p.categoriaId)?.nombre) || "Sin categoría"}
                 </h3>
               )}
-              <div className={`flex items-center gap-3 rounded-xl bg-white px-3 py-2 shadow-sm ring-1 ${p.agotado ? "ring-red-200" : "ring-stone-200"}`}>
+              <div className={`flex items-center gap-3 rounded-xl bg-superficie px-3 py-2 shadow-sm ring-1 ${p.agotado ? "ring-red-200" : "ring-stone-200"}`}>
                 <button onClick={() => setEditando(p)} className="min-w-0 flex-1 py-1 text-left" aria-label={`Editar ${p.nombre}`}>
                   <span className={`block font-semibold ${p.activo ? "" : "text-stone-400 line-through"}`}>{p.nombre}</span>
                   <span className="block text-xs text-stone-500">

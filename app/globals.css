@@ -95,3 +95,12 @@ html:has(.tema-neon) {
   color: #5eead4;
   text-shadow: 0 0 12px rgb(45 212 191 / 0.45);
 }
+
+/* Admin usa azul cielo en algunos interruptores: también en tono oscuro. */
+.tema-neon {
+  --color-sky-100: #10202a;
+  --color-sky-200: #15303d;
+}
+.tema-neon .text-sky-800 {
+  color: #7dd3fc;
+}

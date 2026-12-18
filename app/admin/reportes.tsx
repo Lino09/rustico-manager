@@ -30,7 +30,7 @@ const plural = (n: number, uno: string, varios = `${uno}s`) => `${n} ${n === 1 ?
 
 function Tarjeta({ titulo, children, etiqueta }: { titulo: string; children: ReactNode; etiqueta?: string }) {
   return (
-    <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-stone-200" aria-label={etiqueta ?? titulo}>
+    <section className="rounded-2xl bg-superficie p-4 shadow-sm ring-1 ring-stone-200" aria-label={etiqueta ?? titulo}>
       <h3 className="mb-2 text-sm font-bold tracking-wide text-stone-500 uppercase">{titulo}</h3>
       {children}
     </section>
@@ -39,7 +39,7 @@ function Tarjeta({ titulo, children, etiqueta }: { titulo: string; children: Rea
 
 function Cifra({ etiqueta, valor, detalle }: { etiqueta: string; valor: string; detalle?: string }) {
   return (
-    <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-stone-200">
+    <div className="rounded-2xl bg-superficie p-4 shadow-sm ring-1 ring-stone-200">
       <div className="text-sm font-semibold text-stone-500">{etiqueta}</div>
       <div className="mt-1 text-2xl font-bold tabular-nums">{valor}</div>
       {detalle && <div className="mt-0.5 text-xs text-stone-500">{detalle}</div>}
@@ -134,7 +134,7 @@ export function Reportes({ avisar, onSinSesion }: { avisar: (t: string, error?: 
               setOtras(false);
               setSel({ periodo: p });
             }}
-            className="rounded-full px-4 py-2 text-sm font-semibold ring-1 ring-stone-300 aria-pressed:bg-stone-900 aria-pressed:text-white aria-pressed:ring-stone-900"
+            className="rounded-full px-4 py-2 text-sm font-semibold ring-1 ring-stone-300 aria-pressed:bg-stone-900 aria-pressed:text-stone-50 aria-pressed:ring-stone-900"
           >
             {NOMBRE_PERIODO[p]}
           </button>
@@ -143,14 +143,14 @@ export function Reportes({ avisar, onSinSesion }: { avisar: (t: string, error?: 
           aria-pressed={!("periodo" in sel)}
           aria-expanded={otras}
           onClick={() => (otras ? setOtras(false) : abrirOtras())}
-          className="rounded-full px-4 py-2 text-sm font-semibold ring-1 ring-stone-300 aria-pressed:bg-stone-900 aria-pressed:text-white aria-pressed:ring-stone-900"
+          className="rounded-full px-4 py-2 text-sm font-semibold ring-1 ring-stone-300 aria-pressed:bg-stone-900 aria-pressed:text-stone-50 aria-pressed:ring-stone-900"
         >
           Otras fechas
         </button>
       </div>
 
       {otras && (
-        <div className="flex flex-wrap items-end gap-3 rounded-2xl bg-white p-4 ring-1 ring-stone-200">
+        <div className="flex flex-wrap items-end gap-3 rounded-2xl bg-superficie p-4 ring-1 ring-stone-200">
           <label className="block">
             <span className="mb-1 block text-sm font-semibold text-stone-700">Desde</span>
             <input type="date" value={desdeTxt} max={r?.hoy} onChange={(e) => setDesdeTxt(e.target.value)} className={claseInput} />

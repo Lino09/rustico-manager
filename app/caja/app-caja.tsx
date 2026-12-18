@@ -205,7 +205,7 @@ export default function AppCaja() {
         <p
           role={aviso.error ? "alert" : "status"}
           className={`fixed inset-x-4 bottom-6 z-50 mx-auto max-w-md rounded-xl px-4 py-3 text-center font-semibold shadow-lg ${
-            aviso.error ? "bg-red-700 text-stone-50" : "bg-stone-900 text-stone-50"
+            aviso.error ? "bg-red-700 text-white" : "bg-stone-900 text-stone-50"
           }`}
         >
           {aviso.texto}

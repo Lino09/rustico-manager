@@ -37,7 +37,7 @@ export function Opciones({ estado, hacer }: { estado: EstadoAdmin; hacer: Hacer 
           const usos = usadoEn(g.id);
           const activas = g.opciones.filter((o) => o.activa).length;
           return (
-            <li key={g.id} className="rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+            <li key={g.id} className="rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
               <button onClick={() => setGrupo(g)} className="w-full px-4 pt-3 text-left" aria-label={`Editar grupo ${g.nombre}`}>
                 <span className="flex items-baseline justify-between gap-2">
                   <span className="text-lg font-bold">{g.nombre}</span>
@@ -145,7 +145,7 @@ function FormGrupo({ grupo, hacer, onCerrar }: { grupo: AdminGrupo | null; hacer
               onClick={() => (setMinimo(p.minimo), setMaximo(p.maximo))}
               aria-pressed={minimo === p.minimo && maximo === p.maximo}
               className={`rounded-full px-4 py-2 text-sm font-semibold ring-1 ${
-                minimo === p.minimo && maximo === p.maximo ? "bg-stone-900 text-white ring-stone-900" : "ring-stone-300 active:bg-stone-100"
+                minimo === p.minimo && maximo === p.maximo ? "bg-stone-900 text-stone-50 ring-stone-900" : "ring-stone-300 active:bg-stone-100"
               }`}
             >
               {p.texto}

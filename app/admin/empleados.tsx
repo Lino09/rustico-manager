@@ -25,7 +25,7 @@ export function Empleados({ estado, yo, hacer }: { estado: EstadoAdmin; yo: Empl
           + Empleado
         </button>
       </div>
-      <ul className="mt-4 divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+      <ul className="mt-4 divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
         {estado.empleados.map((e) => (
           <li key={e.id}>
             <button onClick={() => setEditando(e)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-stone-50" aria-label={`Editar ${e.nombre}`}>
@@ -109,7 +109,7 @@ function FormEmpleado({
       }
     >
       {empleado?.bloqueado && (
-        <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950 ring-1 ring-amber-200">
+        <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
           <p>
             <strong>Bloqueado:</strong> se equivocaron de PIN 5 veces seguidas con su nombre. Si fue {empleado.nombre}, desbloquéalo. Si no, alguien
             está intentando entrar: mejor ponle un PIN nuevo abajo (eso también lo desbloquea).
@@ -136,10 +136,10 @@ function FormEmpleado({
               role="radio"
               aria-checked={rol === r.rol}
               onClick={() => setRol(r.rol)}
-              className={`rounded-xl px-3 py-2 text-left ring-1 ${rol === r.rol ? "bg-stone-900 text-white ring-stone-900" : "ring-stone-300 active:bg-stone-100"}`}
+              className={`rounded-xl px-3 py-2 text-left ring-1 ${rol === r.rol ? "bg-stone-900 text-stone-50 ring-stone-900" : "ring-stone-300 active:bg-stone-100"}`}
             >
               <span className="block font-semibold">{r.nombre}</span>
-              <span className={`block text-xs ${rol === r.rol ? "text-white/75" : "text-stone-500"}`}>{r.ayuda}</span>
+              <span className={`block text-xs ${rol === r.rol ? "text-stone-50/75" : "text-stone-500"}`}>{r.ayuda}</span>
             </button>
           ))}
         </div>

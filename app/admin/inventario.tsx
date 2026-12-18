@@ -97,7 +97,7 @@ export function Inventario({ avisar, onSinSesion }: { avisar: (t: string, error?
             key={id}
             onClick={() => setSeccion(id)}
             aria-pressed={seccion === id}
-            className={`rounded-full px-4 py-2 text-sm font-semibold ${seccion === id ? "bg-stone-900 text-white" : "bg-white text-stone-700 ring-1 ring-stone-300"}`}
+            className={`rounded-full px-4 py-2 text-sm font-semibold ${seccion === id ? "bg-stone-900 text-stone-50" : "bg-superficie text-stone-700 ring-1 ring-stone-300"}`}
           >
             {nombre}
           </button>
@@ -123,7 +123,7 @@ function Insumos({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
   return (
     <div className="space-y-3">
       {pocos.length > 0 && (
-        <div role="status" className="rounded-2xl bg-amber-100 px-4 py-3 text-amber-950">
+        <div role="status" className="rounded-2xl bg-amber-100 px-4 py-3 text-amber-900">
           <p className="font-bold">Queda poco</p>
           <ul className="mt-1 text-sm">
             {pocos.map((i) => (
@@ -143,7 +143,7 @@ function Insumos({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
       {estado.insumos.length === 0 ? (
         <p className="py-6 text-center text-stone-500">Todavía no hay insumos. Empieza por lo caro o lo que se acaba: carnes, pan, quesos, papas, bebidas.</p>
       ) : (
-        <ul className="divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+        <ul className="divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
           {estado.insumos.map((i) => (
             <li key={i.id}>
               <button onClick={() => setAbierto(i)} className={`flex w-full items-center gap-3 px-4 py-3 text-left active:bg-stone-50 ${i.activo ? "" : "opacity-50"}`}>
@@ -357,7 +357,7 @@ function HojaInsumo({ insumo, hacer, onCerrar }: { insumo: Insumo | null; hacer:
                 type="button"
                 onClick={() => setUnidad(u)}
                 aria-pressed={unidad === u}
-                className={`rounded-xl px-2 py-3 text-sm font-semibold ${unidad === u ? "bg-stone-900 text-white" : "bg-white ring-1 ring-stone-300"}`}
+                className={`rounded-xl px-2 py-3 text-sm font-semibold ${unidad === u ? "bg-stone-900 text-stone-50" : "bg-superficie ring-1 ring-stone-300"}`}
               >
                 {NOMBRE_UNIDAD[u]}
               </button>
@@ -454,7 +454,7 @@ function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
         Sólo platillos sin receta ({sinReceta})
       </label>
 
-      <ul className="divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+      <ul className="divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
         {productos.map((p) => {
           const margen = p.precioCentavos - p.costoCentavos;
           return (
@@ -488,7 +488,7 @@ function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
       </ul>
 
       <h3 className="pt-3 font-bold">Opciones que cambian la receta</h3>
-      <ul className="divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+      <ul className="divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
         {opciones.map((o) => (
           <li key={o.opcionId}>
             <button
@@ -673,7 +673,7 @@ export function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hace
         <p className="py-6 text-center text-stone-500">No hay insumos que contar.</p>
       ) : (
         <>
-          <ul className="divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+          <ul className="divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
             {activos.map((i) => (
               <li key={i.id} className="flex items-center gap-3 px-4 py-2">
                 {/* Sin "el sistema dice": se cuenta a ciegas, si no se copia el número. */}
@@ -708,7 +708,7 @@ export function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hace
       )}
 
       {c && (
-        <section aria-label="Último conteo" className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-stone-200">
+        <section aria-label="Último conteo" className="rounded-2xl bg-superficie p-4 shadow-sm ring-1 ring-stone-200">
           <h3 className="font-bold">Último conteo</h3>
           <p className="text-sm text-stone-500">
             {new Date(c.creadoEn).toLocaleString("es-MX", { dateStyle: "medium", timeStyle: "short" })}
