@@ -225,6 +225,8 @@ export type ContenidoCuenta = {
   totalCentavos: number;
   pagos: { metodo: MetodoPago; montoCentavos: number; propinaCentavos: number; cambioCentavos: number }[];
   pendienteCentavos: number;
+  /** Pie del ticket: el mensaje del día y el del dueño (tickets viejos no lo traen). */
+  mensajes?: string[];
 };
 
 function esContenidoCuenta(x: unknown): x is ContenidoCuenta {
@@ -276,7 +278,13 @@ export function plantillaCuenta(c: ContenidoCuenta, posibleDuplicado: boolean): 
       { t: "espacio" },
     );
   }
-  bloques.push({ t: "texto", texto: "¡Gracias por su visita!", centrado: true });
+  const mensajes = c.mensajes?.filter((m) => m.trim()) ?? [];
+  if (!mensajes.length) bloques.push({ t: "texto", texto: "¡Gracias por su visita!", centrado: true });
+  mensajes.forEach((m, i) => {
+    if (i > 0) bloques.push({ t: "espacio" });
+    // El primero (el del día) en negritas; el del dueño, normal y con sus saltos de línea.
+    bloques.push({ t: "texto", texto: m, centrado: true, negrita: i === 0 });
+  });
   return bloques;
 }
 

@@ -18,7 +18,7 @@ after(async () => {
 });
 
 const comandaEn = (imp, id) => imp.trabajos.some((t) => t.includes(`Comanda #${id} `));
-const cuentasEn = (imp) => imp.trabajos.filter((t) => t.includes("Gracias por su visita")).length;
+const cuentasEn = (imp) => imp.trabajos.filter((t) => /Cuenta #\d+ /.test(t)).length;
 const salud = async () => (await fetch(`${srv.url}/api/salud`)).json();
 
 test("comandas salen en cocina; la cuenta, en caja, y el mesero sabe que tiene que ir por ella", async () => {
