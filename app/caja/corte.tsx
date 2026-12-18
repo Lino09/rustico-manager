@@ -17,7 +17,7 @@ function Fila({ izq, der, fuerte = false, clase = "" }: { izq: string; der: stri
 
 function Bloque({ titulo, children }: { titulo: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-stone-200" aria-label={titulo}>
+    <section className="rounded-2xl bg-superficie p-4 shadow-sm ring-1 ring-stone-200" aria-label={titulo}>
       <h3 className="mb-1 text-sm font-bold tracking-wide text-stone-500 uppercase">{titulo}</h3>
       <dl className="divide-y divide-stone-100">{children}</dl>
     </section>
@@ -52,7 +52,7 @@ export function ResumenVista({ r }: { r: ResumenTurno }) {
         <Fila izq="Propinas pagadas" der={`−${pesos(r.propinasCentavos)}`} />
         {r.entradasCentavos > 0 && <Fila izq="Entradas de efectivo" der={pesos(r.entradasCentavos)} />}
         {r.salidasCentavos > 0 && <Fila izq="Salidas de efectivo" der={`−${pesos(r.salidasCentavos)}`} />}
-        <Fila izq="Debe haber" der={pesos(r.efectivoEsperadoCentavos)} fuerte />
+        <Fila izq="Debe haber" der={pesos(r.efectivoEsperadoCentavos)} fuerte clase="text-lg brillo-turquesa" />
         {r.turno.efectivoContadoCentavos != null && d != null && (
           <>
             <Fila izq="Contado" der={pesos(r.turno.efectivoContadoCentavos)} fuerte />
@@ -121,7 +121,7 @@ export function Corte({ resumen: r, hacer, avisar }: { resumen: ResumenTurno; ha
     <div className="mt-4 space-y-4">
       <ResumenVista r={r} />
 
-      <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200" aria-label="Hacer corte">
+      <section className="rounded-2xl bg-superficie p-5 shadow-sm ring-1 ring-stone-200" aria-label="Hacer corte">
         <h2 className="text-xl font-bold">Hacer corte</h2>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-stone-700">
           <li>
@@ -140,7 +140,7 @@ export function Corte({ resumen: r, hacer, avisar }: { resumen: ResumenTurno; ha
               value={personas}
               onChange={(e) => setPersonas(e.target.value.replace(/\D/g, "").slice(0, 2))}
               placeholder="0"
-              className="h-11 w-16 rounded-lg border border-stone-300 px-2 text-center text-base"
+              className="h-11 w-16 rounded-lg border border-stone-300 bg-superficie px-2 text-center text-base"
             />
             <span className="text-stone-700">personas</span>
             {porPersona != null && (

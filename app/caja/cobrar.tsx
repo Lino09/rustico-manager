@@ -6,7 +6,7 @@ import type { ResultadoPago } from "@/lib/caja";
 import { METODOS_PAGO, NOMBRE_METODO, type MetodoPago } from "@/lib/caja-tipos";
 import { nuevoUuid, pesos } from "../mesero/almacen";
 import { aCentavos, aTextoPesos, Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja } from "../admin/ui";
-import type { HacerCaja } from "./app-caja";
+import { claseBotonCobrar, type HacerCaja } from "./app-caja";
 
 const PORCENTAJES = [0, 10, 15, 20] as const;
 /** Billetes con los que suelen pagar: se ofrecen los que alcanzan. */
@@ -141,7 +141,7 @@ export function Cobrar({
       titulo={titulo}
       onCerrar={onCerrar}
       pie={
-        <button onClick={() => void cobrar()} disabled={!!problema || enviando || !actual} className={`${claseBotonPrincipal} w-full text-lg`}>
+        <button onClick={() => void cobrar()} disabled={!!problema || enviando || !actual} className={`${claseBotonCobrar} w-full text-lg`}>
           {enviando ? "Cobrando…" : `Cobrar ${pesos(aPagar)}`}
         </button>
       }
@@ -166,7 +166,7 @@ export function Cobrar({
               type="button"
               onClick={() => setMetodo(m)}
               aria-pressed={metodo === m}
-              className={`rounded-xl py-3 font-semibold ${metodo === m ? "bg-stone-900 text-white" : "bg-white ring-1 ring-stone-300 active:bg-stone-100"}`}
+              className={`rounded-xl py-3 font-semibold ${metodo === m ? "bg-stone-900 text-stone-50" : "bg-superficie ring-1 ring-stone-300 active:bg-stone-100"}`}
             >
               {NOMBRE_METODO[m]}
             </button>
@@ -204,7 +204,7 @@ export function Cobrar({
               type="button"
               onClick={() => setPct(p)}
               aria-pressed={pct === p}
-              className={`rounded-xl py-3 text-sm font-semibold ${pct === p ? "bg-stone-900 text-white" : "bg-white ring-1 ring-stone-300 active:bg-stone-100"}`}
+              className={`rounded-xl py-3 text-sm font-semibold ${pct === p ? "bg-stone-900 text-stone-50" : "bg-superficie ring-1 ring-stone-300 active:bg-stone-100"}`}
             >
               {p === 0 ? "Sin" : `${p}%`}
             </button>
@@ -213,7 +213,7 @@ export function Cobrar({
             type="button"
             onClick={() => setPct("otra")}
             aria-pressed={pct === "otra"}
-            className={`rounded-xl py-3 text-sm font-semibold ${pct === "otra" ? "bg-stone-900 text-white" : "bg-white ring-1 ring-stone-300 active:bg-stone-100"}`}
+            className={`rounded-xl py-3 text-sm font-semibold ${pct === "otra" ? "bg-stone-900 text-stone-50" : "bg-superficie ring-1 ring-stone-300 active:bg-stone-100"}`}
           >
             Otra
           </button>

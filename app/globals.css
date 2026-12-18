@@ -89,3 +89,9 @@ html:has(.tema-neon) {
   color: #ff8cc6;
   text-shadow: 0 0 6px rgb(255 79 163 / 0.9), 0 0 18px rgb(255 79 163 / 0.55);
 }
+
+/* Cifras importantes en Caja ("Debe haber"): turquesa con un poco de brillo. */
+.tema-neon .brillo-turquesa dd {
+  color: #5eead4;
+  text-shadow: 0 0 12px rgb(45 212 191 / 0.45);
+}

@@ -17,7 +17,7 @@ export function Efectivo({ resumen: r, hacer, avisar }: { resumen: ResumenTurno;
 
   return (
     <div className="mt-4 space-y-4">
-      <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200" aria-label="Efectivo en el cajón">
+      <section className="rounded-2xl bg-superficie p-5 shadow-sm ring-1 ring-stone-200" aria-label="Efectivo en el cajón">
         <p className="text-stone-600">En el cajón debe haber ahora</p>
         <p className="text-4xl font-bold tabular-nums">{pesos(ahora)}</p>
         {r.propinasCentavos > 0 && <p className="mt-1 text-sm text-stone-500">Incluye {pesos(r.propinasCentavos)} de propinas, que se reparten en el corte.</p>}
@@ -44,7 +44,7 @@ export function Efectivo({ resumen: r, hacer, avisar }: { resumen: ResumenTurno;
         )}
       </section>
 
-      <section className="rounded-2xl bg-white shadow-sm ring-1 ring-stone-200" aria-label="Movimientos de efectivo">
+      <section className="rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200" aria-label="Movimientos de efectivo">
         <h2 className="px-4 pt-4 text-sm font-bold tracking-wide text-stone-500 uppercase">Entradas y salidas del turno</h2>
         {r.movimientos.length === 0 ? (
           <p className="px-4 py-4 text-stone-500">Todavía no se saca ni se mete dinero en este turno.</p>
@@ -121,7 +121,7 @@ function FormMovimiento({ tipo, hacer, onCerrar, onHecho }: { tipo: Tipo; hacer:
               type="button"
               onClick={() => setMotivo(m)}
               aria-pressed={motivo === m}
-              className={`min-h-10 rounded-full px-3 text-sm ring-1 ${motivo === m ? "bg-stone-900 text-white ring-stone-900" : "bg-white ring-stone-300"}`}
+              className={`min-h-10 rounded-full px-3 text-sm ring-1 ${motivo === m ? "bg-stone-900 text-stone-50 ring-stone-900" : "bg-superficie ring-stone-300"}`}
             >
               {m}
             </button>

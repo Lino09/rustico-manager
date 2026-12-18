@@ -16,6 +16,9 @@ import { Cobrar } from "./cobrar";
 import { Corte, ResumenVista } from "./corte";
 import { Efectivo } from "./efectivo";
 
+/** Cobrar va en verde, el color de Caja. */
+export const claseBotonCobrar = "rounded-xl bg-green-700 px-5 py-3 font-semibold text-white active:bg-green-800 disabled:bg-stone-300";
+
 export const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** Respuesta de una acción: el JSON completo si salió bien, o el error. */
@@ -167,16 +170,21 @@ export default function AppCaja() {
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-10">
-      <header className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-stone-200 bg-stone-50/95 px-4 py-3 backdrop-blur">
-        <h1 className="text-2xl font-bold">Caja</h1>
-        <span className={`flex items-center gap-1.5 text-sm ${conectado ? "text-green-700" : "text-red-700"}`}>
+      <header className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-b-[3px] border-green-500 bg-stone-50/85 px-4 py-3 backdrop-blur sm:px-6">
+        <span className="flex items-center gap-2.5">
+          <span className="firma-neon text-4xl leading-none" aria-hidden>
+            Rústico
+          </span>
+          <h1 className="rounded-full bg-green-400 px-2 py-0.5 font-sans text-xs font-bold uppercase tracking-widest text-[#15110f]">Caja</h1>
+        </span>
+        <span className={`flex items-center gap-1.5 text-sm ${conectado ? "text-green-400" : "text-red-400"}`}>
           <span className={`h-2.5 w-2.5 rounded-full ${conectado ? "bg-green-500" : "animate-pulse bg-red-500"}`} />
           {conectado ? "En vivo" : "Reconectando…"}
         </span>
         {estado.turno && <span className="hidden text-sm text-stone-600 sm:inline">Turno desde {hora(estado.turno.abiertoEn)}</span>}
         <span className="ml-auto flex items-center gap-3">
-          <span className="text-sm text-stone-600">{yo.nombre}</span>
-          <button onClick={() => void salir()} className="min-h-10 rounded-lg px-3 text-sm text-stone-600 ring-1 ring-stone-300 active:bg-stone-100">
+          <span className="text-sm text-stone-800">{yo.nombre}</span>
+          <button onClick={() => void salir()} className="min-h-11 rounded-xl px-4 text-sm font-semibold ring-1 ring-stone-300 active:bg-stone-200">
             Salir
           </button>
         </span>
@@ -197,7 +205,7 @@ export default function AppCaja() {
         <p
           role={aviso.error ? "alert" : "status"}
           className={`fixed inset-x-4 bottom-6 z-50 mx-auto max-w-md rounded-xl px-4 py-3 text-center font-semibold shadow-lg ${
-            aviso.error ? "bg-red-700 text-white" : "bg-stone-900 text-white"
+            aviso.error ? "bg-red-700 text-stone-50" : "bg-stone-900 text-stone-50"
           }`}
         >
           {aviso.texto}
@@ -221,7 +229,7 @@ export default function AppCaja() {
                 key={id}
                 onClick={() => setPestana(id)}
                 aria-pressed={pestana === id}
-                className={`shrink-0 rounded-full px-4 py-2 font-semibold ${pestana === id ? "bg-stone-900 text-white" : "bg-white text-stone-700 ring-1 ring-stone-300"}`}
+                className={`shrink-0 rounded-full px-4 py-2 font-semibold ${pestana === id ? "bg-stone-900 text-stone-50" : "bg-superficie text-stone-700 ring-1 ring-stone-300"}`}
               >
                 {nombre}
               </button>
@@ -240,13 +248,14 @@ export default function AppCaja() {
                       <button
                         onClick={() => setDetalle(cu.id)}
                         aria-label={`Cuenta ${nombreCuenta(cu)}`}
-                        className="flex w-full flex-col rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-stone-200 active:bg-stone-100"
+                        className="flex w-full flex-col rounded-2xl bg-superficie p-4 text-left shadow-sm ring-1 ring-stone-200 active:bg-stone-100"
                       >
-                        <span className="flex w-full items-baseline gap-2">
-                          <span className="flex-1 text-lg font-bold">{nombreCuenta(cu)}</span>
-                          <span className="text-xl font-bold">{pesos(falta)}</span>
+                        <span className="flex w-full items-center gap-3">
+                          <Insignia cuenta={cu} />
+                          <span className="min-w-0 flex-1 text-lg font-bold">{nombreCuenta(cu)}</span>
+                          <span className="text-xl font-bold tabular-nums">{pesos(falta)}</span>
                         </span>
-                        <span className="text-sm text-stone-500">
+                        <span className="mt-1 text-sm text-stone-500">
                           {cu.mesero ?? "—"} · desde {hora(cu.abiertaEn)} · {cu.comandas.length} ronda{cu.comandas.length === 1 ? "" : "s"}
                         </span>
                         {cu.pagadoCentavos > 0 && (
@@ -313,7 +322,7 @@ function SinTurno({ estado, hacer, avisar }: { estado: EstadoCaja; hacer: HacerC
   return (
     <div className="mt-6 space-y-6">
       <form
-        className="mx-auto max-w-md rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200"
+        className="mx-auto max-w-md rounded-2xl bg-superficie p-5 shadow-sm ring-1 ring-stone-200"
         onSubmit={async (e) => {
           e.preventDefault();
           if (fondoCentavos == null) return;
@@ -344,7 +353,7 @@ function SinTurno({ estado, hacer, avisar }: { estado: EstadoCaja; hacer: HacerC
       )}
 
       {ultimo && (
-        <section className="scroll-mt-24 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-stone-200" aria-label="Último corte">
+        <section className="scroll-mt-24 rounded-2xl bg-superficie p-5 shadow-sm ring-1 ring-stone-200" aria-label="Último corte">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <h2 className="flex-1 text-lg font-bold">
               Último corte · turno #{ultimo.turno.id}
@@ -376,7 +385,7 @@ function SinTurno({ estado, hacer, avisar }: { estado: EstadoCaja; hacer: HacerC
 function Cobradas({ cuentas, onAbrir }: { cuentas: Cuenta[]; onAbrir: (id: number) => void }) {
   if (cuentas.length === 0) return <p className="mt-16 text-center text-lg text-stone-500">Todavía no se cobra ninguna cuenta en este turno</p>;
   return (
-    <ul className="mt-4 divide-y divide-stone-100 rounded-2xl bg-white shadow-sm ring-1 ring-stone-200">
+    <ul className="mt-4 divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
       {cuentas.map((cu) => {
         const propina = cu.pagos.reduce((s, p) => s + p.propinaCentavos, 0);
         const metodos = [...new Set(cu.pagos.map((p) => NOMBRE_METODO[p.metodo]))].join(" + ") || "Sin pago (cortesía)";
@@ -476,7 +485,7 @@ function DetalleCuenta({
             {cobrada ? "Reimprimir comprobante" : "Imprimir cuenta"}
           </button>
           {cobrada ? null : falta > 0 ? (
-            <button onClick={onCobrar} disabled={!hayTurno} className={`${claseBotonPrincipal} flex-1`}>
+            <button onClick={onCobrar} disabled={!hayTurno} className={`${claseBotonCobrar} flex-1`}>
               Cobrar {pesos(falta)}
             </button>
           ) : (
@@ -602,3 +611,26 @@ function DetalleCuenta({
   );
 }
 
+
+// ---------- Insignia de la cuenta: número de mesa en turquesa, bolsa rosa para llevar ----------
+
+function Insignia({ cuenta }: { cuenta: Cuenta }) {
+  const llevar = cuenta.mesa.trim().toLowerCase() === "para llevar";
+  if (llevar)
+    return (
+      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#3d1a2e] text-pink-300" aria-hidden>
+        <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+          <path d="M3 6h18" />
+          <path d="M16 10a4 4 0 0 1-8 0" />
+        </svg>
+      </span>
+    );
+  // "Mesa 4" → "4"; "Barra" → "B".
+  const numero = cuenta.mesa.match(/\d+/)?.[0] ?? cuenta.mesa.trim().charAt(0).toUpperCase();
+  return (
+    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#10221f] font-titulo text-lg font-extrabold text-teal-300" aria-hidden>
+      {numero}
+    </span>
+  );
+}

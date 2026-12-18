@@ -28,7 +28,7 @@ export function AvisoImpresora({
   }
   if (!impresora.configurada) {
     return (
-      <div role="alert" className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-950 ring-1 ring-amber-300">
+      <div role="alert" className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-300">
         <strong className="block">No hay impresora conectada.</strong>
         Las comandas sólo aparecen en la pantalla de cocina. Si cocina no la está viendo, hay que avisarle de viva voz.
         {detalle && (
