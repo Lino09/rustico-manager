@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { AccionInventario, EstadoInventario, Insumo, ItemReceta, Movimiento, Unidad } from "@/lib/inventario";
+import type { AccionInventario, EstadoInventario, Insumo, ItemReceta, Movimiento, Unidad, Zona } from "@/lib/inventario";
 import { pesos } from "../mesero/almacen";
-import { Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja, Interruptor } from "./ui";
+import { Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja, Interruptor, ListaOrdenable } from "./ui";
 
 // Existencias, compras, mínimos y conteos van en la unidad "grande" (como se compra y se
 // cuenta: kg, L, piezas); las recetas en la base (como se sirve: g, ml, piezas).
@@ -113,10 +113,77 @@ export function Inventario({ avisar, onSinSesion }: { avisar: (t: string, error?
   );
 }
 
+// ---------- Zonas ----------
+
+/** Los insumos por zona, en el orden del recorrido; "Sin zona" al final. */
+function porZona<T extends { zonaId: number | null }>(insumos: T[], zonas: Zona[]): { zona: Zona | null; insumos: T[] }[] {
+  const conZona = new Set(zonas.map((z) => z.id));
+  const grupos: { zona: Zona | null; insumos: T[] }[] = zonas.map((zona) => ({ zona, insumos: insumos.filter((i) => i.zonaId === zona.id) }));
+  grupos.push({ zona: null, insumos: insumos.filter((i) => i.zonaId == null || !conZona.has(i.zonaId)) });
+  return grupos.filter((g) => g.insumos.length > 0);
+}
+
+/** Sin zonas dadas de alta no se pone título: la lista se ve como antes. */
+function TituloZona({ zona, hayZonas, detalle }: { zona: Zona | null; hayZonas: boolean; detalle?: string }) {
+  if (!hayZonas) return null;
+  return (
+    <h3 className="mt-4 mb-1 flex items-baseline gap-2 px-1 text-sm font-bold tracking-wide text-stone-700 uppercase">
+      <span className="flex-1">{zona?.nombre ?? "Sin zona"}</span>
+      {detalle && <span className="text-xs font-normal tracking-normal text-stone-500 normal-case">{detalle}</span>}
+    </h3>
+  );
+}
+
+function HojaZonas({ estado, hacer, onCerrar }: { estado: EstadoInventario; hacer: Hacer; onCerrar: () => void }) {
+  const cuantos = (id: number) => estado.insumos.filter((i) => i.zonaId === id && i.activo).length;
+  return (
+    <Hoja titulo="Zonas del inventario" onCerrar={onCerrar}>
+      <p className="mb-3 text-sm text-stone-600">
+        Dónde se guarda cada cosa (carnes frías, pan, fruta y verdura…). En el conteo los insumos salen por zona y en este orden: ponlas como se recorren.
+      </p>
+      <ListaOrdenable
+        items={estado.zonas}
+        nombreNuevo="Nueva zona"
+        placeholder="Nueva zona (p. ej. Carnes frías)"
+        detalle={(id) => {
+          const n = cuantos(id);
+          return n ? `${n} insumo${n === 1 ? "" : "s"}` : "vacía";
+        }}
+        onGuardar={(id, nombre) => hacer({ accion: "zona.guardar", id, nombre })}
+        onActiva={(id, activa) => void hacer({ accion: "zona.activa", id, activa })}
+        onMover={(id, hacia) => void hacer({ accion: "zona.mover", id, hacia })}
+      />
+    </Hoja>
+  );
+}
+
+function ElegirZona({ zonas, valor, onCambio }: { zonas: Zona[]; valor: number | null; onCambio: (id: number | null) => void }) {
+  const opciones = [...zonas.filter((z) => z.activa || z.id === valor).map((z) => ({ id: z.id as number | null, nombre: z.nombre })), { id: null, nombre: "Sin zona" }];
+  return (
+    <fieldset>
+      <legend className="mb-1 text-sm font-semibold text-stone-700">¿En qué zona está?</legend>
+      <div className="flex flex-wrap gap-2">
+        {opciones.map((o) => (
+          <button
+            key={o.id ?? "ninguna"}
+            type="button"
+            onClick={() => onCambio(o.id)}
+            aria-pressed={valor === o.id}
+            className={`min-h-11 rounded-xl px-3 text-sm font-semibold ${valor === o.id ? "bg-stone-900 text-stone-50" : "bg-superficie ring-1 ring-stone-300"}`}
+          >
+            {o.nombre}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 // ---------- Insumos ----------
 
 function Insumos({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) {
   const [abierto, setAbierto] = useState<Insumo | "nuevo" | null>(null);
+  const [zonas, setZonas] = useState(false);
   const pocos = estado.insumos.filter(bajo);
   const actual = abierto === "nuevo" || abierto == null ? abierto : (estado.insumos.find((i) => i.id === abierto.id) ?? null);
 
@@ -137,35 +204,45 @@ function Insumos({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
       <p className="text-sm text-stone-600">
         Lo que se compra y se gasta. Cada platillo descuenta lo de su receta al enviarse a cocina; si se cancela antes de que cocina lo termine, se devuelve. Toca un insumo para registrar una compra, merma o ver su historial.
       </p>
-      <button onClick={() => setAbierto("nuevo")} className={`${claseBotonPrincipal} w-full`}>
-        + Nuevo insumo
-      </button>
+      <div className="flex gap-2">
+        <button onClick={() => setAbierto("nuevo")} className={`${claseBotonPrincipal} flex-1`}>
+          + Nuevo insumo
+        </button>
+        <button onClick={() => setZonas(true)} className={claseBotonSecundario}>
+          Zonas{estado.zonas.length ? ` (${estado.zonas.filter((z) => z.activa).length})` : ""}
+        </button>
+      </div>
       {estado.insumos.length === 0 ? (
         <p className="py-6 text-center text-stone-500">Todavía no hay insumos. Empieza por lo caro o lo que se acaba: carnes, pan, quesos, papas, bebidas.</p>
       ) : (
-        <ul className="divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
-          {estado.insumos.map((i) => (
-            <li key={i.id}>
-              <button onClick={() => setAbierto(i)} className={`flex w-full items-center gap-3 px-4 py-3 text-left active:bg-stone-50 ${i.activo ? "" : "opacity-50"}`}>
-                <span className="min-w-0 flex-1">
-                  <span className="block font-semibold">
-                    {i.nombre}
-                    {!i.activo && <span className="ml-2 text-xs font-normal">(no se lleva)</span>}
-                  </span>
-                  <span className="block text-xs text-stone-500">
-                    {i.minimo > 0 ? `mínimo ${enGrande(i.minimo, i.unidad)} · ` : ""}
-                    usado en 7 días: {enGrande(i.usado7d, i.unidad)}
-                    {i.enRecetas === 0 && <span className="text-amber-700"> · no está en ninguna receta</span>}
-                  </span>
-                </span>
-                <span className={`text-right font-bold tabular-nums ${bajo(i) ? "text-red-700" : i.stock < 0 ? "text-red-700" : ""}`}>{enGrande(i.stock, i.unidad)}</span>
-                <span aria-hidden="true" className="text-stone-400">
-                  ›
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        porZona(estado.insumos, estado.zonas).map((g) => (
+          <section key={g.zona?.id ?? "sin-zona"} aria-label={g.zona?.nombre ?? "Sin zona"}>
+            <TituloZona zona={g.zona} hayZonas={estado.zonas.length > 0} />
+            <ul className="divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
+              {g.insumos.map((i) => (
+                <li key={i.id}>
+                  <button onClick={() => setAbierto(i)} className={`flex w-full items-center gap-3 px-4 py-3 text-left active:bg-stone-50 ${i.activo ? "" : "opacity-50"}`}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold">
+                        {i.nombre}
+                        {!i.activo && <span className="ml-2 text-xs font-normal">(no se lleva)</span>}
+                      </span>
+                      <span className="block text-xs text-stone-500">
+                        {i.minimo > 0 ? `mínimo ${enGrande(i.minimo, i.unidad)} · ` : ""}
+                        usado en 7 días: {enGrande(i.usado7d, i.unidad)}
+                        {i.enRecetas === 0 && <span className="text-amber-700"> · no está en ninguna receta</span>}
+                      </span>
+                    </span>
+                    <span className={`text-right font-bold tabular-nums ${bajo(i) ? "text-red-700" : i.stock < 0 ? "text-red-700" : ""}`}>{enGrande(i.stock, i.unidad)}</span>
+                    <span aria-hidden="true" className="text-stone-400">
+                      ›
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))
       )}
       {actual && (
         <HojaInsumo
@@ -173,10 +250,12 @@ function Insumos({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
           // (si no, al guardar se sobrescribiría con el viejo).
           key={actual === "nuevo" ? "nuevo" : `${actual.id}:${actual.costoUnitarioCentavos}`}
           insumo={actual === "nuevo" ? null : actual}
+          zonas={estado.zonas}
           hacer={hacer}
           onCerrar={() => setAbierto(null)}
         />
       )}
+      {zonas && <HojaZonas estado={estado} hacer={hacer} onCerrar={() => setZonas(false)} />}
     </div>
   );
 }
@@ -189,10 +268,11 @@ const NOMBRE_MOV: Record<Movimiento["tipo"], string> = {
   conteo: "Conteo",
 };
 
-function HojaInsumo({ insumo, hacer, onCerrar }: { insumo: Insumo | null; hacer: Hacer; onCerrar: () => void }) {
+function HojaInsumo({ insumo, zonas, hacer, onCerrar }: { insumo: Insumo | null; zonas: Zona[]; hacer: Hacer; onCerrar: () => void }) {
   const [modo, setModo] = useState<"datos" | "compra" | "merma">("datos");
   const [nombre, setNombre] = useState(insumo?.nombre ?? "");
   const [unidad, setUnidad] = useState<Unidad>(insumo?.unidad ?? "g");
+  const [zonaId, setZonaId] = useState<number | null>(insumo ? insumo.zonaId : null);
   const g = GRANDE[unidad];
   const [minimo, setMinimo] = useState(insumo && insumo.minimo ? num(insumo.minimo / g.factor, 3).replace(/,/g, "") : "");
   const [costo, setCosto] = useState(
@@ -228,6 +308,7 @@ function HojaInsumo({ insumo, hacer, onCerrar }: { insumo: Insumo | null; hacer:
       ...(insumo && insumo.unidad === unidad ? {} : { unidad }),
       minimo: minimoNum! * g.factor,
       costoUnitarioCentavos: costoNum == null ? null : (costoNum * 100) / g.factor,
+      zonaId,
     });
     if (ok) onCerrar();
   };
@@ -343,6 +424,7 @@ function HojaInsumo({ insumo, hacer, onCerrar }: { insumo: Insumo | null; hacer:
       <Campo etiqueta="Nombre">
         <input value={nombre} maxLength={60} onChange={(e) => setNombre(e.target.value)} placeholder="Carne de res molida, Pan de hamburguesa…" className={claseInput} />
       </Campo>
+      {zonas.length > 0 && <ElegirZona zonas={zonas} valor={zonaId} onCambio={setZonaId} />}
       <fieldset>
         <legend className="mb-1 text-sm font-semibold text-stone-700">¿Cómo se mide?</legend>
         <ElegirUnidad valor={unidad} onCambio={setUnidad} />
@@ -713,37 +795,46 @@ export function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hace
         <p className="py-6 text-center text-stone-500">No hay insumos que contar.</p>
       ) : (
         <>
-          <ul className="divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
-            {activos.map((i) => (
-              <li key={i.id} className="flex items-center gap-3 px-4 py-2">
-                {/* Sin "el sistema dice": se cuenta a ciegas, si no se copia el número. */}
-                <label htmlFor={`conteo-${i.id}`} className="min-w-0 flex-1 font-semibold">
-                  {i.nombre}
-                </label>
-                <input
-                  id={`conteo-${i.id}`}
-                  inputMode="decimal"
-                  value={texto(i.id)}
-                  onChange={(e) => {
-                    const resto = { ...valores };
-                    if (e.target.value.trim() === "") delete resto[i.id];
-                    else resto[i.id] = { texto: e.target.value, en: new Date().toISOString() };
-                    cambiar({ valores: resto, nota });
-                  }}
-                  placeholder="—"
-                  className={`${claseInput} w-24! shrink-0 text-right`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setUnidadDe(i)}
-                  aria-label={`Cambiar unidad: ${i.nombre} (${GRANDE[i.unidad].nombre})`}
-                  className="min-h-10 w-10 shrink-0 text-left text-sm text-stone-600 underline decoration-dotted underline-offset-4"
-                >
-                  {GRANDE[i.unidad].nombre}
-                </button>
-              </li>
-            ))}
-          </ul>
+          {porZona(activos, estado.zonas).map((g) => (
+            <section key={g.zona?.id ?? "sin-zona"} aria-label={`Contar: ${g.zona?.nombre ?? "Sin zona"}`}>
+              <TituloZona
+                zona={g.zona}
+                hayZonas={estado.zonas.length > 0}
+                detalle={`${g.insumos.filter((i) => texto(i.id).trim() !== "").length} de ${g.insumos.length}`}
+              />
+              <ul className="divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
+                {g.insumos.map((i) => (
+                    <li key={i.id} className="flex items-center gap-3 px-4 py-2">
+                      {/* Sin "el sistema dice": se cuenta a ciegas, si no se copia el número. */}
+                      <label htmlFor={`conteo-${i.id}`} className="min-w-0 flex-1 font-semibold">
+                        {i.nombre}
+                      </label>
+                      <input
+                        id={`conteo-${i.id}`}
+                        inputMode="decimal"
+                        value={texto(i.id)}
+                        onChange={(e) => {
+                          const resto = { ...valores };
+                          if (e.target.value.trim() === "") delete resto[i.id];
+                          else resto[i.id] = { texto: e.target.value, en: new Date().toISOString() };
+                          cambiar({ valores: resto, nota });
+                        }}
+                        placeholder="—"
+                        className={`${claseInput} w-24! shrink-0 text-right`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setUnidadDe(i)}
+                        aria-label={`Cambiar unidad: ${i.nombre} (${GRANDE[i.unidad].nombre})`}
+                        className="min-h-10 w-10 shrink-0 text-left text-sm text-stone-600 underline decoration-dotted underline-offset-4"
+                      >
+                        {GRANDE[i.unidad].nombre}
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ))}
           <Campo etiqueta="Nota (opcional)">
             <input value={nota} maxLength={200} onChange={(e) => cambiar({ valores, nota: e.target.value })} placeholder="Conteo semanal, cierre de mes…" className={claseInput} />
           </Campo>

@@ -169,3 +169,53 @@ test("cocina puede corregir la unidad; los meseros no", async () => {
   assert.equal((await cocina.post("/api/inventario", { accion: "insumo.unidad", id: 999_999, unidad: "g" })).status, 404);
   await accion({ accion: "insumo.activo", id: aceite, activo: false });
 });
+
+// Zonas (carnes frías, pan…): el conteo sale agrupado y en el orden en que se recorren.
+test("zonas: alta, orden, renombrar, asignar insumos y no ocultar una con insumos", async () => {
+  let e = await accion({ accion: "zona.guardar", nombre: "Carnes frias prueba" });
+  e = await accion({ accion: "zona.guardar", nombre: "Pan prueba zona" });
+  const nombres = (est) => est.zonas.map((z) => z.nombre).filter((n) => n.endsWith("prueba") || n.endsWith("zona"));
+  assert.deepEqual(nombres(e), ["Carnes frias prueba", "Pan prueba zona"], "las nuevas van al final");
+  const carnes = e.zonas.find((z) => z.nombre === "Carnes frias prueba").id;
+  const pan = e.zonas.find((z) => z.nombre === "Pan prueba zona").id;
+
+  const repetida = await admin.post("/api/inventario", { accion: "zona.guardar", nombre: "carnes FRIAS prueba" });
+  assert.equal(repetida.status, 409);
+  assert.match(repetida.j.error, /Ya hay una zona/);
+
+  e = await accion({ accion: "zona.mover", id: pan, hacia: -1 });
+  assert.deepEqual(nombres(e), ["Pan prueba zona", "Carnes frias prueba"]);
+  e = await accion({ accion: "zona.guardar", id: pan, nombre: "Panaderia prueba" });
+  assert.equal(e.zonas.find((z) => z.id === pan).nombre, "Panaderia prueba");
+
+  // Un insumo nuevo ya en su zona; uno viejo se cambia; sin el campo (pantalla vieja) se queda donde estaba.
+  e = await accion({ accion: "insumo.guardar", nombre: "Jamon prueba zona", unidad: "g", minimo: 0, zonaId: carnes });
+  const jamon = e.insumos.find((i) => i.nombre === "Jamon prueba zona");
+  assert.equal(jamon.zonaId, carnes);
+  e = await accion({ accion: "insumo.guardar", id: jamon.id, nombre: "Jamon prueba zona", minimo: 100 });
+  assert.equal(e.insumos.find((i) => i.id === jamon.id).zonaId, carnes, "sin zonaId no se mueve");
+
+  const ocultar = await admin.post("/api/inventario", { accion: "zona.activa", id: carnes, activa: false });
+  assert.equal(ocultar.status, 409);
+  assert.match(ocultar.j.error, /tiene 1 insumo; pásalos a otra/);
+
+  e = await accion({ accion: "insumo.guardar", id: jamon.id, nombre: "Jamon prueba zona", minimo: 100, zonaId: null });
+  assert.equal(e.insumos.find((i) => i.id === jamon.id).zonaId, null);
+  e = await accion({ accion: "zona.activa", id: carnes, activa: false });
+  assert.equal(e.zonas.find((z) => z.id === carnes).activa, false);
+
+  const noExiste = await admin.post("/api/inventario", { accion: "insumo.guardar", id: jamon.id, nombre: "Jamon prueba zona", minimo: 0, zonaId: 999_999 });
+  assert.equal(noExiste.status, 404);
+  await accion({ accion: "insumo.activo", id: jamon.id, activo: false });
+});
+
+test("cocina ve las zonas en el conteo pero no las cambia", async () => {
+  const alta = await accionAdmin(admin, { accion: "empleado.guardar", nombre: "Cocina Prueba Zonas", rol: "cocina", pin: "444422" });
+  const id = alta.empleados.find((e) => e.nombre === "Cocina Prueba Zonas" && e.activo).id;
+  const { cliente: cocina } = await iniciarSesion(id, "444422");
+  const { j } = await cocina.get("/api/inventario");
+  assert.ok(j.estado.zonas.some((z) => z.nombre === "Panaderia prueba"));
+  assert.ok(j.estado.insumos.every((i) => "zonaId" in i));
+  assert.equal((await cocina.post("/api/inventario", { accion: "zona.guardar", nombre: "Otra" })).status, 403);
+  assert.equal((await cocina.post("/api/inventario", { accion: "zona.mover", id: j.estado.zonas[0].id, hacia: 1 })).status, 403);
+});

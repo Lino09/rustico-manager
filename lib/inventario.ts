@@ -28,7 +28,11 @@ export type Insumo = {
   usado7d: number;
   /** En cuántas recetas (platillos u opciones) aparece. */
   enRecetas: number;
+  /** Dónde está (carnes frías, pan…); null = sin zona. */
+  zonaId: number | null;
 };
+/** Una zona del almacén o la cocina; en el conteo los insumos van por zona, en este orden. */
+export type Zona = { id: number; nombre: string; activa: boolean };
 export type ItemReceta = { insumoId: number; cantidad: number };
 export type RecetaProducto = {
   productoId: number;
@@ -71,6 +75,7 @@ export type FilaConteo = {
 };
 export type Conteo = { lote: string; creadoEn: string; empleado: string | null; nota: string | null; filas: FilaConteo[] };
 export type EstadoInventario = {
+  zonas: Zona[];
   insumos: Insumo[];
   productos: RecetaProducto[];
   opciones: RecetaOpcion[];
@@ -204,7 +209,7 @@ export function estadoInventario(): EstadoInventario {
   const insumos = (
     c
       .prepare(
-        `SELECT i.id, i.nombre, i.unidad, i.stock, i.minimo, i.costo_unitario_centavos AS costoUnitarioCentavos, i.activo,
+        `SELECT i.id, i.nombre, i.unidad, i.stock, i.minimo, i.costo_unitario_centavos AS costoUnitarioCentavos, i.activo, i.zona_id AS zonaId,
                 coalesce((SELECT -sum(m.cantidad) FROM movimientos_inventario m
                           WHERE m.insumo_id = i.id AND m.tipo IN ('venta', 'devolucion') AND m.creado_en >= ?), 0) AS usado7d,
                 (SELECT count(*) FROM recetas r WHERE r.insumo_id = i.id) AS enRecetas
@@ -256,7 +261,10 @@ export function estadoInventario(): EstadoInventario {
       .all() as { opcionId: number; grupo: string; nombre: string; activa: number }[]
   ).map((o) => ({ ...o, activa: o.activa === 1, items: itemsDe("opcionId", o.opcionId) }));
 
-  return { insumos, productos, opciones, ultimoConteo: ultimoConteo(porId) };
+  const zonas = (
+    c.prepare(`SELECT id, nombre, activa FROM zonas_inventario ORDER BY orden, nombre`).all() as (Omit<Zona, "activa"> & { activa: number })[]
+  ).map((z) => ({ ...z, activa: z.activa === 1 }));
+  return { zonas, insumos, productos, opciones, ultimoConteo: ultimoConteo(porId) };
 }
 
 /**
@@ -264,8 +272,9 @@ export function estadoInventario(): EstadoInventario {
  * necesita para decir cuánto queda de cada cosa. También para que no viaje dinero al navegador.
  */
 export function estadoConteoCocina(): EstadoInventario {
-  const { insumos, ultimoConteo } = estadoInventario();
+  const { zonas, insumos, ultimoConteo } = estadoInventario();
   return {
+    zonas,
     insumos: insumos.map((i) => ({ ...i, costoUnitarioCentavos: null })),
     productos: [],
     opciones: [],
@@ -333,8 +342,13 @@ export const AccionInventarioSchema = z.discriminatedUnion("accion", [
     unidad: z.enum(UNIDADES).optional(),
     minimo: z.number().finite().min(0).max(10_000_000),
     costoUnitarioCentavos: z.number().finite().min(0).max(100_000_000).nullable().optional(),
+    /** null = sin zona; sin el campo (pantallas viejas) se queda donde estaba. */
+    zonaId: id.nullable().optional(),
   }),
   z.object({ accion: z.literal("insumo.activo"), id, activo: z.boolean() }),
+  z.object({ accion: z.literal("zona.guardar"), id: id.optional(), nombre: z.string().trim().min(1, "Falta el nombre").max(40) }),
+  z.object({ accion: z.literal("zona.activa"), id, activa: z.boolean() }),
+  z.object({ accion: z.literal("zona.mover"), id, hacia: z.union([z.literal(-1), z.literal(1)]) }),
   /** Corregir cómo se mide (también desde cocina). Ver cambiarUnidad. */
   z.object({ accion: z.literal("insumo.unidad"), id, unidad: z.enum(UNIDADES) }),
   z.object({
@@ -407,13 +421,19 @@ function cambiarUnidad(insumoId: number, nueva: Unidad) {
   );
 }
 
+function exigirZona(zonaId: number) {
+  if (!db().prepare(`SELECT 1 FROM zonas_inventario WHERE id = ?`).get(zonaId)) throw new ErrorDeNegocio("Esa zona ya no existe; recarga la pantalla", 404);
+}
+
 export function ejecutarAccionInventario(a: AccionInventario, yo: Empleado) {
   const c = db();
   let tocoCaja: boolean | void;
   try {
     tocoCaja = c.transaction(() => aplicar(a, yo)).immediate();
   } catch (e) {
-    if ((e as { code?: string }).code === "SQLITE_CONSTRAINT_UNIQUE") throw new ErrorDeNegocio("Ya hay un insumo con ese nombre", 409);
+    if ((e as { code?: string }).code === "SQLITE_CONSTRAINT_UNIQUE") {
+      throw new ErrorDeNegocio(a.accion === "zona.guardar" ? "Ya hay una zona con ese nombre" : "Ya hay un insumo con ese nombre", 409);
+    }
     throw e;
   }
   if (tocoCaja) publicar({ tipo: "turno" }); // la pantalla de caja recalcula lo que debe haber
@@ -426,15 +446,21 @@ function aplicar(a: AccionInventario, yo: Empleado): boolean | void {
     case "insumo.guardar":
       if (a.id == null) {
         if (!a.unidad) throw new ErrorDeNegocio("Elige la unidad (g, ml o pieza)");
-        c.prepare(`INSERT INTO insumos (nombre, unidad, minimo, costo_unitario_centavos) VALUES (?, ?, ?, ?)`).run(
+        if (a.zonaId != null) exigirZona(a.zonaId);
+        c.prepare(`INSERT INTO insumos (nombre, unidad, minimo, costo_unitario_centavos, zona_id) VALUES (?, ?, ?, ?, ?)`).run(
           a.nombre,
           a.unidad,
           a.minimo,
           a.costoUnitarioCentavos ?? null,
+          a.zonaId ?? null,
         );
       } else {
         exigirInsumo(a.id);
         if (a.unidad) cambiarUnidad(a.id, a.unidad);
+        if (a.zonaId !== undefined) {
+          if (a.zonaId !== null) exigirZona(a.zonaId);
+          c.prepare(`UPDATE insumos SET zona_id = ? WHERE id = ?`).run(a.zonaId, a.id);
+        }
         c.prepare(`UPDATE insumos SET nombre = ?, minimo = ?, costo_unitario_centavos = ? WHERE id = ?`).run(
           a.nombre,
           a.minimo,
@@ -443,6 +469,37 @@ function aplicar(a: AccionInventario, yo: Empleado): boolean | void {
         );
       }
       return;
+
+    case "zona.guardar":
+      if (a.id == null) {
+        const { n } = c.prepare(`SELECT coalesce(max(orden) + 1, 0) AS n FROM zonas_inventario`).get() as { n: number };
+        c.prepare(`INSERT INTO zonas_inventario (nombre, orden) VALUES (?, ?)`).run(a.nombre, n);
+      } else {
+        exigirZona(a.id);
+        c.prepare(`UPDATE zonas_inventario SET nombre = ? WHERE id = ?`).run(a.nombre, a.id);
+      }
+      return;
+
+    case "zona.activa": {
+      exigirZona(a.id);
+      const { n } = c.prepare(`SELECT count(*) AS n FROM insumos WHERE zona_id = ? AND activo = 1`).get(a.id) as { n: number };
+      // Si se ocultara con insumos, quedarían en una zona que ya no se ve.
+      if (!a.activa && n > 0) throw new ErrorDeNegocio(`Esa zona tiene ${n} insumo${n === 1 ? "" : "s"}; pásalos a otra antes de ocultarla`, 409);
+      c.prepare(`UPDATE zonas_inventario SET activa = ? WHERE id = ?`).run(a.activa ? 1 : 0, a.id);
+      return;
+    }
+
+    case "zona.mover": {
+      const ids = (c.prepare(`SELECT id FROM zonas_inventario ORDER BY orden, nombre`).all() as { id: number }[]).map((f) => f.id);
+      const i = ids.indexOf(a.id);
+      if (i < 0) throw new ErrorDeNegocio("Esa zona ya no existe; recarga la pantalla", 404);
+      const j = i + a.hacia;
+      if (j < 0 || j >= ids.length) return;
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      const poner = c.prepare(`UPDATE zonas_inventario SET orden = ? WHERE id = ?`);
+      ids.forEach((x, n) => poner.run(n, x));
+      return;
+    }
 
     case "insumo.unidad":
       exigirInsumo(a.id);
