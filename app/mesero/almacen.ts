@@ -12,7 +12,8 @@ export type Producto = {
   /** Grupos de opciones a elegir (tamaño, salsa…), en orden. */
   grupos: number[];
 };
-export type Categoria = { id: number; nombre: string };
+/** esBebida: no cuenta para estimar cuántas personas son (catálogos viejos no lo traen). */
+export type Categoria = { id: number; nombre: string; esBebida?: boolean };
 export type Opcion = { id: number; nombre: string; precioExtraCentavos: number };
 export type GrupoOpciones = { id: number; nombre: string; minimo: number; maximo: number; opciones: Opcion[] };
 export type Mesa = { id: number; nombre: string };
@@ -35,7 +36,8 @@ export type DestinoCuenta =
   | { tipo: "mesa" }
   | { tipo: "existente"; id: number; nombre?: string | null; ronda?: number }
   | { tipo: "nueva"; nombre: string };
-export type Pedido = { mesaId: number | null; lineas: LineaPedido[]; cuenta?: DestinoCuenta };
+/** personas: lo que puso el mesero; sin tocar, se calcula de los platillos (sin bebidas). */
+export type Pedido = { mesaId: number | null; lineas: LineaPedido[]; cuenta?: DestinoCuenta; personas?: number };
 
 /** Un envío que salió del teléfono pero que el servidor aún no confirma. */
 export type EnvioPendiente = {
@@ -43,6 +45,8 @@ export type EnvioPendiente = {
   mesaId: number;
   cuenta?: DestinoCuenta;
   lineas: { productoId: number; cantidad: number; notas?: string; opciones?: number[]; etiquetas?: string[] }[];
+  /** Sólo en la primera ronda de una cuenta. */
+  personas?: number;
   creadoEn: number;
 };
 

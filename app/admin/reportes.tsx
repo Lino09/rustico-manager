@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { NOMBRE_METODO, type ResumenTurno } from "@/lib/caja-tipos";
+import { NOMBRE_METODO, porPersona, type ResumenTurno } from "@/lib/caja-tipos";
 import { NOMBRE_PERIODO, type Periodo, type Reporte, type TurnoListado } from "@/lib/reportes-tipos";
 import { pesos } from "../mesero/almacen";
 import { ResumenVista } from "../caja/corte";
@@ -208,8 +208,12 @@ export function Reportes({ avisar, onSinSesion }: { avisar: (t: string, error?: 
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Cifra etiqueta="Ventas" valor={pesos(r.ventasCentavos)} detalle="cobrado, sin propinas" />
-            <Cifra etiqueta="Cuentas" valor={String(r.cuentas)} detalle="cerradas" />
-            <Cifra etiqueta="Ticket promedio" valor={r.ticketPromedioCentavos == null ? "—" : pesos(r.ticketPromedioCentavos)} detalle="por cuenta" />
+            <Cifra etiqueta="Cuentas" valor={String(r.cuentas)} detalle={r.personas.personas ? `cerradas · ${plural(r.personas.personas, "persona")}` : "cerradas"} />
+            <Cifra
+              etiqueta="Ticket promedio"
+              valor={r.ticketPromedioCentavos == null ? "—" : pesos(r.ticketPromedioCentavos)}
+              detalle={r.personas.personas ? `por cuenta · ${pesos(porPersona(r.personas)!)} por persona` : "por cuenta"}
+            />
             <Cifra etiqueta="Propinas" valor={pesos(r.propinasCentavos)} />
           </div>
 

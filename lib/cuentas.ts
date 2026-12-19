@@ -27,6 +27,8 @@ export type Cuenta = {
   cerradaEn: string | null;
   /** Quien la abrió (a quien le toca la propina). */
   mesero: string | null;
+  /** Cuántas personas son (null = no se sabe). */
+  personas: number | null;
   /** Suma de las rondas, sin lo cancelado ni los descuentos. */
   totalCentavos: number;
   /** Descuentos y cortesías vigentes, con lo que descuenta cada uno ahora. */
@@ -47,7 +49,7 @@ type FilaCuenta = Omit<Cuenta, "comandas" | "totalCentavos" | "descuentos" | "de
 function cuentasDonde(where: string, ...args: unknown[]): Cuenta[] {
   const filas = db()
     .prepare(
-      `SELECT cu.id, cu.mesa_id AS mesaId, m.nombre AS mesa, cu.nombre, cu.estado, cu.abierta_en AS abiertaEn, cu.cerrada_en AS cerradaEn, e.nombre AS mesero
+      `SELECT cu.id, cu.mesa_id AS mesaId, m.nombre AS mesa, cu.nombre, cu.estado, cu.abierta_en AS abiertaEn, cu.cerrada_en AS cerradaEn, e.nombre AS mesero, cu.personas
        FROM cuentas cu JOIN mesas m ON m.id = cu.mesa_id LEFT JOIN empleados e ON e.id = cu.abierta_por
        WHERE ${where}`,
     )

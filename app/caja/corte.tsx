@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { NOMBRE_METODO, type ResumenTurno } from "@/lib/caja-tipos";
+import { NOMBRE_METODO, porPersona, type ResumenTurno } from "@/lib/caja-tipos";
 import { pesos } from "../mesero/almacen";
 import { aCentavos, BotonConfirmar, Campo, claseInput } from "../admin/ui";
 import type { HacerCaja } from "./app-caja";
@@ -36,6 +36,13 @@ export function ResumenVista({ r }: { r: ResumenTurno }) {
         ))}
         <Fila izq="Total ventas" der={pesos(r.ventasCentavos)} fuerte />
         <Fila izq="Cuentas cobradas" der={String(r.cuentasCobradas)} />
+        {r.cuentasCobradas > 0 && <Fila izq="Ticket promedio" der={pesos(Math.round(r.ventasCentavos / r.cuentasCobradas))} />}
+        {!!r.personas?.personas && (
+          <>
+            <Fila izq="Personas" der={String(r.personas.personas)} />
+            <Fila izq="Gasto por persona" der={pesos(porPersona(r.personas)!)} />
+          </>
+        )}
       </Bloque>
 
       <Bloque titulo="Propinas">

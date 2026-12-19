@@ -2,8 +2,9 @@ import "server-only";
 import { db } from "./db";
 import { ErrorDeNegocio } from "./errores";
 import { listarCuentasAbiertas, listarCuentasCerradas, type Cuenta } from "./cuentas";
-import { resumenDescuentos, resumenTurno, turnoAbierto } from "./caja";
+import { resumenDescuentos, resumenPersonas, resumenTurno, turnoAbierto } from "./caja";
 import { efectivoEsperado } from "./efectivo";
+import { insumosEnMinimo } from "./inventario";
 import { METODOS_PAGO, NOMBRE_METODO, type MetodoPago, type ResumenTurno } from "./caja-tipos";
 import {
   diaDeNegocio,
@@ -182,17 +183,8 @@ export function datosCierre(turnoId: number): DatosCierre {
     porHora: porHoraDe(lineas),
     platillos: platillosDe(lineas),
     meseros: meserosDe(lineas),
-    pocoInventario: insumosBajos(),
+    pocoInventario: insumosEnMinimo(),
   };
-}
-
-function insumosBajos(): Reporte["pocoInventario"] {
-  return db()
-    .prepare(
-      `SELECT id, nombre, unidad, stock, minimo FROM insumos
-       WHERE activo = 1 AND minimo > 0 AND stock <= minimo ORDER BY stock / minimo, nombre`,
-    )
-    .all() as Reporte["pocoInventario"];
 }
 
 // ---------- Reporte ----------
@@ -258,6 +250,7 @@ export function reporte(desde: string, hasta: string): Reporte {
     cuentas: conPago.length,
     ticketPromedioCentavos: conPago.length ? Math.round(suma(conPago, (cu) => cu.aPagarCentavos) / conPago.length) : null,
     descuentos: resumenDescuentos(cerradas),
+    personas: resumenPersonas(conPago),
     cancelaciones,
     anulados,
     porDia,
@@ -266,7 +259,7 @@ export function reporte(desde: string, hasta: string): Reporte {
     meseros: meserosDe(lineas),
     turnos: turnosDe(desdeIso, hastaIso),
     enCurso,
-    pocoInventario: insumosBajos(),
+    pocoInventario: insumosEnMinimo(),
   };
 }
 

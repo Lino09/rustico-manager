@@ -11,7 +11,8 @@ import { publicar } from "./eventos";
 import { despertarColaImpresion } from "./impresion/senal";
 import { respaldar } from "./db/respaldo.mjs";
 import type { ContenidoCorte } from "./impresion/plantillas";
-import { METODOS_PAGO, type ResumenTurno, type Turno } from "./caja-tipos";
+import { METODOS_PAGO, type ResumenPersonas, type ResumenTurno, type Turno } from "./caja-tipos";
+import { insumosEnMinimo } from "./inventario";
 
 const ahora = () => new Date().toISOString();
 const pesos = (c: number) => (c / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
@@ -44,6 +45,8 @@ export const AccionCajaSchema = z.discriminatedUnion("accion", [
   /** Cerrar sin cobrar: sólo si no falta nada (p. ej. se canceló todo). */
   z.object({ accion: z.literal("cuenta.cerrar"), cuentaId: id }),
   z.object({ accion: z.literal("cuenta.imprimir"), cuentaId: id }),
+  /** Corregir cuántas personas son (null = no se sabe). */
+  z.object({ accion: z.literal("cuenta.personas"), cuentaId: id, personas: z.number().int().min(1).max(99).nullable() }),
   z.object({ accion: z.literal("corte.reimprimir"), turnoId: id }),
   /** Caja y admin dan descuentos sin pedir PIN a nadie (queda su nombre). */
   z.object({ accion: z.literal("descuento.dar"), ...CamposDescuento }),
@@ -136,12 +139,24 @@ export function resumenTurno(turnoId: number, conAbiertas = true): ResumenTurno 
     efectivoEsperadoCentavos,
     diferenciaCentavos: turno.efectivoContadoCentavos == null ? null : turno.efectivoContadoCentavos - efectivoEsperadoCentavos,
     cancelaciones,
-    descuentos: resumenDescuentos(listarCuentasCerradas(turno.abiertoEn, turno.cerradoEn)),
+    ...(() => {
+      const cerradas = listarCuentasCerradas(turno.abiertoEn, turno.cerradoEn);
+      return { descuentos: resumenDescuentos(cerradas), personas: resumenPersonas(cerradas.filter((c) => c.aPagarCentavos > 0)) };
+    })(),
     anulados,
     abiertas: abiertasLista && {
       cuentas: abiertasLista.length,
       pendienteCentavos: abiertasLista.reduce((s, c) => s + c.pendienteCentavos, 0),
     },
+  };
+}
+
+export function resumenPersonas(cuentas: Cuenta[]): ResumenPersonas {
+  const con = cuentas.filter((c) => c.personas);
+  return {
+    personas: con.reduce((s, c) => s + c.personas!, 0),
+    cuentas: con.length,
+    consumoCentavos: con.reduce((s, c) => s + c.aPagarCentavos, 0),
   };
 }
 
@@ -276,6 +291,13 @@ export function ejecutarAccionCaja(a: AccionCaja, yo: Empleado): Record<string, 
       imprimirCuenta(a.cuentaId);
       return {};
 
+    case "cuenta.personas": {
+      const r = conexion.prepare(`UPDATE cuentas SET personas = ? WHERE id = ?`).run(a.personas, a.cuentaId);
+      if (!r.changes) throw new ErrorDeNegocio("Esa cuenta no existe", 404);
+      publicar({ tipo: "cuenta.actualizada", cuentaId: a.cuentaId });
+      return {};
+    }
+
     case "descuento.dar": {
       darDescuento(a, yo);
       return {};
@@ -387,6 +409,11 @@ function anularPago(a: Extract<AccionCaja, { accion: "pago.anular" }>, yo: Emple
 }
 
 function encolarCorte(turnoId: number, conAbiertas = true) {
-  const contenido: ContenidoCorte = { restaurante: NOMBRE_RESTAURANTE, impresoEn: ahora(), ...resumenTurno(turnoId, conAbiertas) };
+  const contenido: ContenidoCorte = {
+    restaurante: NOMBRE_RESTAURANTE,
+    impresoEn: ahora(),
+    ...resumenTurno(turnoId, conAbiertas),
+    pocoInventario: insumosEnMinimo(),
+  };
   db().prepare(`INSERT INTO trabajos_impresion (tipo, comanda_id, contenido) VALUES ('corte', NULL, ?)`).run(JSON.stringify(contenido));
 }

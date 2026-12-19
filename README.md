@@ -61,7 +61,9 @@ Platillo sin receta = no descuenta nada (se puede ir armando poco a poco).
 
 - **Descuentos y cortesías**: un porcentaje a la cuenta, un monto fijo o un platillo gratis, siempre con motivo. Caja y admin los dan directo; un mesero, con el PIN de caja o admin. Sólo caja o admin los quitan, y sólo mientras la cuenta siga abierta. Una cortesía sigue descontando inventario. La comida del personal se pide en una mesa (p. ej. una mesa "Personal" dada de alta en Admin → Mesas), se le da 100 % con motivo "Personal" y se cierra sin cobrar.
 - **Sacar o meter dinero** (pestaña Efectivo): pago a proveedor, gas, adelanto, más cambio… con motivo. No deja sacar más de lo que debe haber en el cajón.
-- **Corte**: "Debe haber" ya resta las salidas y suma las entradas; el ticket las lista, junto con los descuentos y cortesías agrupados por motivo.
+- **Corte**: "Debe haber" ya resta las salidas y suma las entradas; el ticket las lista, junto con los descuentos y cortesías agrupados por motivo, el ticket promedio, las personas y el gasto por persona, y al final los insumos que están en su mínimo ("SE ESTA ACABANDO").
+- **Personas**: opcional. Al mandar la primera ronda se propone con los platillos pedidos sin contar bebidas; el mesero lo cambia en "Ver pedido" ("—" si no sabe) y caja lo corrige en la cuenta. Sale en el corte y en los reportes como gasto por persona.
+- **Esperar**: en cada platillo del pedido, "+ Esperar" agrega "- esperar" al final de la nota para que cocina lo prepare cuando el mesero avise.
 
 ## Mover cuentas
 
