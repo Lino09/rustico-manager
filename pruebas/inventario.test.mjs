@@ -104,3 +104,68 @@ test("cocina sólo ve y hace el conteo, sin costos ni recetas; otros puestos no 
   assert.equal(sinAcceso.status, 403);
   assert.match(sinAcceso.j.error, /Sólo un administrador/);
 });
+
+// Cambiar la unidad de un insumo ya creado: lo capturado en la unidad grande (kg, L, pz) conserva su
+// número, las recetas (g, ml, pz) también. g, ml y pieza no se convierten entre sí.
+const cerca = (a, b, que) => assert.ok(Math.abs(a - b) < 1e-6, `${que}: ${a} ≠ ${b}`);
+test("cambiar la unidad: lo que se ve queda igual y el historial cuadra", async () => {
+  const otro = menu.sencillos[3];
+  let e = await accion({ accion: "insumo.guardar", nombre: "Pan prueba unidad", unidad: "g", minimo: 5000 });
+  const pan = e.insumos.find((i) => i.nombre === "Pan prueba unidad").id;
+  await accion({ accion: "compra", insumoId: pan, cantidad: 50_000, costoTotalCentavos: 25_000 }); // "50 kg" a $250
+  await accion({ accion: "receta.guardar", productoId: otro.id, items: [{ insumoId: pan, cantidad: 1 }] }); // "1 g"
+  await pedir(mesero, menu.mesas[5].id, [{ productoId: otro.id, cantidad: 1 }]);
+
+  // Era por pieza: "50 kg" eran 50 piezas y "1 g" en la receta era 1 pan.
+  e = await accion({ accion: "insumo.guardar", id: pan, nombre: "Pan prueba unidad", unidad: "pieza", minimo: 5, costoUnitarioCentavos: 500 });
+  let i = e.insumos.find((x) => x.id === pan);
+  assert.equal(i.unidad, "pieza");
+  cerca(i.stock, 49.999, "lo que había en kg queda en piezas");
+  assert.equal(i.minimo, 5);
+  assert.equal(i.costoUnitarioCentavos, 500);
+
+  const { j } = await admin.get(`/api/inventario?movimientos=${pan}`);
+  const compra = j.movimientos.find((m) => m.tipo === "compra");
+  cerca(compra.cantidad, 50, "la compra del historial");
+  cerca(compra.saldo, 50, "el saldo del historial");
+
+  // La receta se quedó en 1: ahora es 1 pieza por platillo.
+  await pedir(mesero, menu.mesas[5].id, [{ productoId: otro.id, cantidad: 1 }]);
+  i = (await admin.get("/api/inventario")).j.estado.insumos.find((x) => x.id === pan);
+  cerca(i.stock, 48.999, "la venta descuenta 1 pieza");
+
+  // El costo convertido sin dar uno: de vuelta a g, el costo por kg es el mismo número que por pieza.
+  e = await accion({ accion: "insumo.unidad", id: pan, unidad: "g" });
+  i = e.insumos.find((x) => x.id === pan);
+  cerca(i.stock, 48_999, "de piezas a g");
+  assert.equal(i.minimo, 5000);
+  cerca(i.costoUnitarioCentavos, 0.5, "costo por g");
+
+  // g ↔ ml tienen el mismo factor: sólo cambia el nombre.
+  e = await accion({ accion: "insumo.unidad", id: pan, unidad: "ml" });
+  i = e.insumos.find((x) => x.id === pan);
+  assert.equal(i.unidad, "ml");
+  cerca(i.stock, 48_999, "de g a ml");
+  await accion({ accion: "receta.guardar", productoId: otro.id, items: [] });
+  await accion({ accion: "insumo.activo", id: pan, activo: false });
+});
+
+test("cocina puede corregir la unidad; los meseros no", async () => {
+  const alta = await accionAdmin(admin, { accion: "empleado.guardar", nombre: "Cocina Prueba Unidad", rol: "cocina", pin: "444411" });
+  const id = alta.empleados.find((e) => e.nombre === "Cocina Prueba Unidad" && e.activo).id;
+  const { cliente: cocina } = await iniciarSesion(id, "444411");
+  const e = await accion({ accion: "insumo.guardar", nombre: "Aceite prueba unidad", unidad: "g", minimo: 2000 });
+  const aceite = e.insumos.find((i) => i.nombre === "Aceite prueba unidad").id;
+
+  const r = await cocina.post("/api/inventario", { accion: "insumo.unidad", id: aceite, unidad: "ml" });
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  const i = r.j.estado.insumos.find((x) => x.id === aceite);
+  assert.equal(i.unidad, "ml");
+  assert.equal(i.minimo, 2000);
+  assert.equal(i.costoUnitarioCentavos, null, "cocina sigue sin ver costos");
+
+  assert.equal((await cocina.post("/api/inventario", { accion: "insumo.guardar", id: aceite, nombre: "Otro", minimo: 0 })).status, 403);
+  assert.equal((await mesero.post("/api/inventario", { accion: "insumo.unidad", id: aceite, unidad: "g" })).status, 403);
+  assert.equal((await cocina.post("/api/inventario", { accion: "insumo.unidad", id: 999_999, unidad: "g" })).status, 404);
+  await accion({ accion: "insumo.activo", id: aceite, activo: false });
+});

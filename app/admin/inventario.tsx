@@ -225,7 +225,7 @@ function HojaInsumo({ insumo, hacer, onCerrar }: { insumo: Insumo | null; hacer:
       accion: "insumo.guardar",
       id: insumo?.id,
       nombre,
-      ...(insumo ? {} : { unidad }),
+      ...(insumo && insumo.unidad === unidad ? {} : { unidad }),
       minimo: minimoNum! * g.factor,
       costoUnitarioCentavos: costoNum == null ? null : (costoNum * 100) / g.factor,
     });
@@ -343,29 +343,15 @@ function HojaInsumo({ insumo, hacer, onCerrar }: { insumo: Insumo | null; hacer:
       <Campo etiqueta="Nombre">
         <input value={nombre} maxLength={60} onChange={(e) => setNombre(e.target.value)} placeholder="Carne de res molida, Pan de hamburguesa…" className={claseInput} />
       </Campo>
-      {insumo ? (
-        <p className="text-sm text-stone-600">
-          Se mide en {GRANDE[insumo.unidad].nombre} (recetas en {BASE[insumo.unidad]}).
-        </p>
-      ) : (
-        <fieldset>
-          <legend className="mb-1 text-sm font-semibold text-stone-700">¿Cómo se mide?</legend>
-          <div className="grid grid-cols-3 gap-2">
-            {(["g", "ml", "pieza"] as Unidad[]).map((u) => (
-              <button
-                key={u}
-                type="button"
-                onClick={() => setUnidad(u)}
-                aria-pressed={unidad === u}
-                className={`rounded-xl px-2 py-3 text-sm font-semibold ${unidad === u ? "bg-stone-900 text-stone-50" : "bg-superficie ring-1 ring-stone-300"}`}
-              >
-                {NOMBRE_UNIDAD[u]}
-              </button>
-            ))}
-          </div>
-          <p className="mt-1 text-xs text-stone-500">No se puede cambiar después.</p>
-        </fieldset>
-      )}
+      <fieldset>
+        <legend className="mb-1 text-sm font-semibold text-stone-700">¿Cómo se mide?</legend>
+        <ElegirUnidad valor={unidad} onCambio={setUnidad} />
+        {insumo && insumo.unidad !== unidad ? (
+          <AvisoCambioUnidad insumo={insumo} nueva={unidad} />
+        ) : (
+          insumo && <p className="mt-1 text-xs text-stone-500">Se lleva en {GRANDE[unidad].nombre}; las recetas en {BASE[unidad]}.</p>
+        )}
+      </fieldset>
       <Campo etiqueta={`Avisar cuando queden menos de (${g.nombre})`}>
         <input inputMode="decimal" value={minimo} onChange={(e) => setMinimo(e.target.value)} placeholder="0 = no avisar" className={claseInput} />
       </Campo>
@@ -633,6 +619,59 @@ function guardarBorrador(b: BorradorConteo) {
   }
 }
 
+function ElegirUnidad({ valor, onCambio }: { valor: Unidad; onCambio: (u: Unidad) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {(["g", "ml", "pieza"] as Unidad[]).map((u) => (
+        <button
+          key={u}
+          type="button"
+          onClick={() => onCambio(u)}
+          aria-pressed={valor === u}
+          className={`rounded-xl px-2 py-3 text-sm font-semibold ${valor === u ? "bg-stone-900 text-stone-50" : "bg-superficie ring-1 ring-stone-300"}`}
+        >
+          {NOMBRE_UNIDAD[u]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Lo que pasa al cambiar la unidad (ver cambiarUnidad en lib/inventario.ts). */
+function AvisoCambioUnidad({ insumo, nueva }: { insumo: Insumo; nueva: Unidad }) {
+  const antes = GRANDE[insumo.unidad].nombre;
+  const despues = GRANDE[nueva].nombre;
+  const mismoNumero = num(insumo.stock / GRANDE[insumo.unidad].factor, 3);
+  return (
+    <p className="mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
+      Lo que hay queda igual pero en {despues} ({mismoNumero} {antes} → {mismoNumero} {despues}), igual el mínimo y el costo. Las recetas se quedan con su número (
+      {BASE[insumo.unidad]} → {BASE[nueva]}): revísalas. Después haz un conteo para que la existencia quede bien.
+    </p>
+  );
+}
+
+/** Desde el conteo (admin y cocina): corregir la unidad sin abrir todo el insumo. */
+function HojaUnidad({ insumo, hacer, onCerrar }: { insumo: Insumo; hacer: Hacer; onCerrar: () => void }) {
+  const [unidad, setUnidad] = useState<Unidad>(insumo.unidad);
+  const guardar = async () => {
+    if (await hacer({ accion: "insumo.unidad", id: insumo.id, unidad })) onCerrar();
+  };
+  return (
+    <Hoja
+      titulo={`¿Cómo se mide ${insumo.nombre}?`}
+      onCerrar={onCerrar}
+      pie={
+        <button onClick={() => void guardar()} disabled={unidad === insumo.unidad} className={`${claseBotonPrincipal} w-full`}>
+          Cambiar unidad
+        </button>
+      }
+    >
+      <ElegirUnidad valor={unidad} onCambio={setUnidad} />
+      {unidad !== insumo.unidad && <AvisoCambioUnidad insumo={insumo} nueva={unidad} />}
+    </Hoja>
+  );
+}
+
 export function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) {
   const activos = estado.insumos.filter((i) => i.activo);
   // Esta sección sólo se ve en el navegador (el estado llega por fetch), así que se puede leer el borrador al iniciar.
@@ -648,6 +687,7 @@ export function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hace
     const n = leerNumero(texto(i.id));
     return n == null || n < 0;
   });
+  const [unidadDe, setUnidadDe] = useState<Insumo | null>(null);
   const c = estado.ultimoConteo;
   const faltante = c ? c.filas.reduce((s, f) => s + (f.valorCentavos != null && f.valorCentavos < 0 ? f.valorCentavos : 0), 0) : 0;
 
@@ -693,7 +733,14 @@ export function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hace
                   placeholder="—"
                   className={`${claseInput} w-24! shrink-0 text-right`}
                 />
-                <span className="w-6 text-sm text-stone-600">{GRANDE[i.unidad].nombre}</span>
+                <button
+                  type="button"
+                  onClick={() => setUnidadDe(i)}
+                  aria-label={`Cambiar unidad: ${i.nombre} (${GRANDE[i.unidad].nombre})`}
+                  className="min-h-10 w-10 shrink-0 text-left text-sm text-stone-600 underline decoration-dotted underline-offset-4"
+                >
+                  {GRANDE[i.unidad].nombre}
+                </button>
               </li>
             ))}
           </ul>
@@ -706,6 +753,8 @@ export function ConteoFisico({ estado, hacer }: { estado: EstadoInventario; hace
           </button>
         </>
       )}
+
+      {unidadDe && <HojaUnidad key={unidadDe.id} insumo={unidadDe} hacer={hacer} onCerrar={() => setUnidadDe(null)} />}
 
       {c && (
         <section aria-label="Último conteo" className="rounded-2xl bg-superficie p-4 shadow-sm ring-1 ring-stone-200">

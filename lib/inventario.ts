@@ -329,12 +329,14 @@ export const AccionInventarioSchema = z.discriminatedUnion("accion", [
     accion: z.literal("insumo.guardar"),
     id: id.optional(),
     nombre: z.string().trim().min(1, "Falta el nombre").max(60),
-    /** Sólo al crear: cambiarla después descompondría las recetas y el historial. */
+    /** Al crear, obligatoria. Al editar, si cambia se convierte como en `insumo.unidad`. */
     unidad: z.enum(UNIDADES).optional(),
     minimo: z.number().finite().min(0).max(10_000_000),
     costoUnitarioCentavos: z.number().finite().min(0).max(100_000_000).nullable().optional(),
   }),
   z.object({ accion: z.literal("insumo.activo"), id, activo: z.boolean() }),
+  /** Corregir cómo se mide (también desde cocina). Ver cambiarUnidad. */
+  z.object({ accion: z.literal("insumo.unidad"), id, unidad: z.enum(UNIDADES) }),
   z.object({
     accion: z.literal("receta.guardar"),
     productoId: id.optional(),
@@ -380,6 +382,31 @@ function exigirInsumo(insumoId: number): { unidad: Unidad; activo: number } {
   return i;
 }
 
+/**
+ * Cambia la unidad de un insumo (se dio de alta como peso y era por pieza, por ejemplo).
+ * g, ml y pieza no se convierten entre sí, así que se conserva lo que la gente escribió:
+ * - existencia, mínimo, costo, compras, mermas y conteos se capturan en la unidad grande
+ *   (kg, L, pz): "50 kg" pasa a "50 pz", y el costo por kg pasa a ser el costo por pieza;
+ * - las recetas se capturan en la base (g, ml, pz): "1 g" pasa a "1 pz", no se tocan.
+ * Lo vendido antes del cambio salió con la unidad equivocada: después conviene un conteo.
+ */
+const FACTOR_GRANDE: Record<Unidad, number> = { g: 1000, ml: 1000, pieza: 1 };
+function cambiarUnidad(insumoId: number, nueva: Unidad) {
+  const c = db();
+  const { unidad } = exigirInsumo(insumoId);
+  if (unidad === nueva) return;
+  const k = FACTOR_GRANDE[nueva] / FACTOR_GRANDE[unidad];
+  c.prepare(
+    `UPDATE insumos SET unidad = ?, stock = stock * ?, minimo = minimo * ?, costo_unitario_centavos = costo_unitario_centavos / ? WHERE id = ?`,
+  ).run(nueva, k, k, k, insumoId);
+  c.prepare(`UPDATE movimientos_inventario SET cantidad = cantidad * ?, saldo = saldo * ?, contado = contado * ? WHERE insumo_id = ?`).run(
+    k,
+    k,
+    k,
+    insumoId,
+  );
+}
+
 export function ejecutarAccionInventario(a: AccionInventario, yo: Empleado) {
   const c = db();
   let tocoCaja: boolean | void;
@@ -407,6 +434,7 @@ function aplicar(a: AccionInventario, yo: Empleado): boolean | void {
         );
       } else {
         exigirInsumo(a.id);
+        if (a.unidad) cambiarUnidad(a.id, a.unidad);
         c.prepare(`UPDATE insumos SET nombre = ?, minimo = ?, costo_unitario_centavos = ? WHERE id = ?`).run(
           a.nombre,
           a.minimo,
@@ -414,6 +442,11 @@ function aplicar(a: AccionInventario, yo: Empleado): boolean | void {
           a.id,
         );
       }
+      return;
+
+    case "insumo.unidad":
+      exigirInsumo(a.id);
+      cambiarUnidad(a.id, a.unidad);
       return;
 
     case "insumo.activo":

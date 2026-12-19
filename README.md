@@ -51,7 +51,7 @@ Después:
 
 En Admin → Inventario:
 
-- **Insumos**: lo que se compra (carne en g, refresco en pieza, aceite en ml). Cada compra suma al stock y actualiza el costo; la merma (lo que se tira) se registra con una nota. Si una compra se pagó con dinero del cajón, se marca así y queda como salida de efectivo del turno de caja.
+- **Insumos**: lo que se compra (carne en g, refresco en pieza, aceite en ml). Cada compra suma al stock y actualiza el costo; la merma (lo que se tira) se registra con una nota. La unidad (peso, volumen o piezas) se puede corregir después, en el insumo o tocándola en el conteo (también desde cocina): lo que hay, el mínimo y el costo conservan su número ("48 kg" pasa a "48 pz") y las recetas también ("1 g" pasa a "1 pz"); conviene revisar las recetas y hacer un conteo. Si una compra se pagó con dinero del cajón, se marca así y queda como salida de efectivo del turno de caja.
 - **Recetas**: cuánto de cada insumo lleva un platillo, y también las opciones (p. ej. "con arrachera" agrega 120 g de arrachera). Cada venta descuenta todo de las mismas existencias, así un insumo que comparten varios platillos se va gastando entre todos. Si se cancela antes de que cocina marque listo, se devuelve; después, no (ya se preparó).
 - **Conteo**: se captura lo que hay de verdad; el sistema ajusta el stock y muestra cuánto faltó y cuánto vale.
 
