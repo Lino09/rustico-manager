@@ -217,6 +217,17 @@ export default function AppMesero() {
   }, [conectado, hayEmpleado, cargarCuentas]);
   const cuentasDe = (mesaId: number) => (cuentas ?? []).filter((c) => c.mesaId === mesaId);
 
+  // Personas: sólo en la primera ronda de una cuenta. Sin tocar, son los platillos que no son bebida.
+  const categoriasBebida = new Set((catalogo?.categorias ?? []).filter((c) => c.esBebida).map((c) => c.id));
+  const personasAuto = pedido.lineas.reduce(
+    (s, l) => s + (categoriasBebida.has(productoPorId.get(l.productoId)?.categoriaId ?? -1) ? 0 : l.cantidad),
+    0,
+  );
+  const personas = Math.min(99, pedido.personas ?? personasAuto);
+  const destino = pedido.cuenta?.tipo ?? "mesa";
+  const esPrimeraRonda =
+    destino === "nueva" || (destino === "mesa" && pedido.mesaId != null && cuentas !== null && cuentasDe(pedido.mesaId).length === 0);
+
   // Avisos de "lista para servir" de las rondas que tomó este mesero.
   const [listas, setListas] = useState<{ id: number; texto: string }[]>([]);
 
@@ -268,7 +279,13 @@ export default function AppMesero() {
       const r = await fetch("/api/comandas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ envioId: e.envioId, mesaId: e.mesaId, cuenta: destinoParaServidor(e.cuenta), lineas: e.lineas }),
+        body: JSON.stringify({
+          envioId: e.envioId,
+          mesaId: e.mesaId,
+          cuenta: destinoParaServidor(e.cuenta),
+          lineas: e.lineas,
+          ...(e.personas != null ? { personas: e.personas } : {}),
+        }),
         signal: AbortSignal.timeout(TIMEOUT_ENVIO_MS),
       });
       if (r.status === 200 || r.status === 201) {
@@ -352,6 +369,7 @@ export default function AppMesero() {
         ...(l.notas.trim() ? { notas: l.notas.trim() } : {}),
         ...(l.opciones.length ? { opciones: l.opciones, etiquetas: etiquetasDe(l.opciones, indice, l.etiquetas) } : {}),
       })),
+      ...(esPrimeraRonda ? { personas } : {}),
       creadoEn: Date.now(),
     };
     almacen.guardarEnvio(e); // primero al teléfono, luego a la red
@@ -810,6 +828,34 @@ export default function AppMesero() {
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-4">
+        {esPrimeraRonda && pedido.lineas.length > 0 && (
+          <div className="mb-3 flex items-center gap-2 rounded-xl bg-superficie p-3 shadow-sm ring-1 ring-stone-200">
+            <span className="flex-1">
+              <span className="font-medium">Personas</span>
+              <span className="block text-xs text-stone-500">
+                {pedido.personas == null ? "Opcional · según los platillos, sin bebidas" : "Opcional"}
+              </span>
+            </span>
+            <button
+              onClick={() => setPedido((p) => ({ ...p, personas: Math.max(0, personas - 1) }))}
+              disabled={personas === 0}
+              className="h-11 w-11 rounded-lg bg-stone-100 text-xl active:bg-stone-200 disabled:opacity-40"
+              aria-label="Una persona menos"
+            >
+              −
+            </button>
+            <span className="w-8 text-center text-lg font-semibold" aria-label="Personas">
+              {personas || "—"}
+            </span>
+            <button
+              onClick={() => setPedido((p) => ({ ...p, personas: Math.min(99, personas + 1) }))}
+              className="h-11 w-11 rounded-lg bg-stone-100 text-xl active:bg-stone-200"
+              aria-label="Una persona más"
+            >
+              +
+            </button>
+          </div>
+        )}
         {pedido.lineas.length === 0 ? (
           <p className="py-6 text-center text-stone-500">El pedido está vacío. Toca un platillo del menú para agregarlo.</p>
         ) : (
@@ -870,11 +916,22 @@ export default function AppMesero() {
                   placeholder="Nota para cocina (sin cebolla, término…)"
                   className="mt-2 w-full rounded-lg border border-stone-300 bg-stone-50 px-3 py-2.5 text-base placeholder:text-stone-500 focus:border-orange-500 focus:outline-none"
                 />
-                {l.cantidad > 1 && (
-                  <button onClick={() => separar(l.clave)} className="mt-1 min-h-10 text-sm text-stone-600 underline">
-                    Separar uno (para otra nota)
-                  </button>
-                )}
+                <div className="mt-1 flex flex-wrap items-center gap-x-4">
+                  {!conEsperar(l.notas) && (
+                    <button
+                      onClick={() => cambiarLinea(l.clave, (x) => ({ ...x, notas: agregarEsperar(x.notas) }))}
+                      className="min-h-10 text-sm font-semibold text-orange-700 underline"
+                      aria-label={`Que cocina espere: ${nombreDe(l.productoId, l.nombre)}`}
+                    >
+                      + Esperar
+                    </button>
+                  )}
+                  {l.cantidad > 1 && (
+                    <button onClick={() => separar(l.clave)} className="min-h-10 text-sm text-stone-600 underline">
+                      Separar uno (para otra nota)
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
@@ -928,6 +985,10 @@ export default function AppMesero() {
     </main>
   );
 }
+
+/** "Esperar" al final de la nota: cocina lo prepara cuando el mesero avise. */
+const conEsperar = (notas: string) => /esperar\s*$/i.test(notas.trim());
+const agregarEsperar = (notas: string) => (notas.trim() ? `${notas.trim()} - esperar` : "esperar").slice(0, 200);
 
 /** Sólo lo que el servidor necesita saber del destino. */
 function destinoParaServidor(d: DestinoCuenta | undefined) {

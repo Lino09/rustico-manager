@@ -1,5 +1,5 @@
 // Tipos de los reportes de ventas, compartidos entre servidor y pantalla de admin.
-import type { MetodoPago, ResumenTurno } from "./caja-tipos";
+import type { MetodoPago, ResumenPersonas, ResumenTurno } from "./caja-tipos";
 import type { Periodo } from "./fechas";
 
 export type { Periodo };
@@ -43,6 +43,8 @@ export type Reporte = {
   /** Promedio de lo que pagó cada una de esas cuentas, ya con descuentos. */
   ticketPromedioCentavos: number | null;
   descuentos: ResumenTurno["descuentos"];
+  /** Personas de las cuentas cobradas que lo tienen anotado. */
+  personas: ResumenPersonas;
   cancelaciones: { cantidad: number; montoCentavos: number };
   anulados: { cantidad: number; montoCentavos: number };
 

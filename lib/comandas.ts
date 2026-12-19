@@ -28,6 +28,11 @@ export const NuevaComandaSchema = z.object({
   mesaId: z.number().int().positive(),
   // Envíos guardados en teléfonos antes de que existieran las cuentas no lo traen.
   cuenta: DestinoCuentaSchema.default({ tipo: "mesa" }),
+  /**
+   * Cuántas personas son (sólo cuenta en la primera ronda de una cuenta). Si no viene, se toma
+   * el número de platillos de esa ronda sin contar bebidas. 0 = el mesero no sabe: se queda sin dato.
+   */
+  personas: z.number().int().min(0).max(99).optional(),
   lineas: z
     .array(
       z.object({
@@ -57,7 +62,8 @@ export type Producto = {
   /** Ids de los grupos de opciones que hay que elegir, en orden. */
   grupos: number[];
 };
-export type Categoria = { id: number; nombre: string };
+/** esBebida: sus platillos no cuentan para estimar cuántas personas son. */
+export type Categoria = { id: number; nombre: string; esBebida: boolean };
 export type Opcion = { id: number; nombre: string; precioExtraCentavos: number };
 export type GrupoOpciones = { id: number; nombre: string; minimo: number; maximo: number; opciones: Opcion[] };
 export type Menu = { categorias: Categoria[]; grupos: GrupoOpciones[]; productos: Producto[] };
@@ -173,11 +179,12 @@ export function listarMenu(): Menu {
   const categorias = conexion
     // Sin categorías vacías: un botón que no lleva a nada sólo confunde al mesero.
     .prepare(
-      `SELECT id, nombre FROM categorias c
+      `SELECT id, nombre, es_bebida AS esBebida FROM categorias c
        WHERE activa = 1 AND EXISTS (SELECT 1 FROM productos p WHERE p.categoria_id = c.id AND p.activo = 1)
        ORDER BY orden, nombre`,
     )
-    .all() as Categoria[];
+    .all()
+    .map((c) => ({ ...(c as Categoria), esBebida: (c as { esBebida: number }).esBebida === 1 }));
   const productos = (
     conexion
       .prepare(
@@ -477,10 +484,11 @@ export function crearComanda(
     const ids = [...new Set(e.lineas.map((l) => l.productoId))];
     const productos = conexion
       .prepare(
-        `SELECT id, nombre, precio_centavos AS precioCentavos FROM productos
-         WHERE activo = 1 AND agotado = 0 AND id IN (SELECT value FROM json_each(?))`,
+        `SELECT p.id, p.nombre, p.precio_centavos AS precioCentavos, coalesce(c.es_bebida, 0) AS esBebida
+         FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id
+         WHERE p.activo = 1 AND p.agotado = 0 AND p.id IN (SELECT value FROM json_each(?))`,
       )
-      .all(JSON.stringify(ids)) as { id: number; nombre: string; precioCentavos: number }[];
+      .all(JSON.stringify(ids)) as { id: number; nombre: string; precioCentavos: number; esBebida: number }[];
     const porId = new Map(productos.map((p) => [p.id, p]));
     const faltantes = ids.filter((id) => !porId.has(id));
     if (faltantes.length) {
@@ -524,6 +532,16 @@ export function crearComanda(
     });
     // Lo que gasta de cada insumo (carne, pan…), en la misma transacción.
     descontarVenta(comandaId, paraInventario, meseroId);
+
+    // Primera ronda de la cuenta: cuántas personas son (lo que dijo el mesero o los platillos sin bebidas).
+    const { previas } = conexion.prepare(`SELECT count(*) AS previas FROM comandas WHERE cuenta_id = ? AND id != ?`).get(cuentaId, comandaId) as {
+      previas: number;
+    };
+    if (previas === 0) {
+      const comida = e.lineas.reduce((s, l) => s + (porId.get(l.productoId)!.esBebida ? 0 : l.cantidad), 0);
+      const personas = Math.min(99, e.personas ?? comida);
+      if (personas > 0) conexion.prepare(`UPDATE cuentas SET personas = ? WHERE id = ? AND personas IS NULL`).run(personas, cuentaId);
+    }
 
     encolarTickets(comandaPorEnvioId(e.envioId)!);
 

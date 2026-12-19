@@ -290,12 +290,20 @@ export function plantillaCuenta(c: ContenidoCuenta, posibleDuplicado: boolean): 
 
 // ---------- Corte de caja ----------
 
-export type ContenidoCorte = ResumenTurno & { restaurante: string; impresoEn: string };
+export type ContenidoCorte = ResumenTurno & {
+  restaurante: string;
+  impresoEn: string;
+  /** Insumos en su mínimo al imprimir (cortes viejos no lo traen). */
+  pocoInventario?: { nombre: string; unidad: string; stock: number; minimo: number }[];
+};
 
 function esContenidoCorte(x: unknown): x is ContenidoCorte {
   const c = x as ContenidoCorte;
   return typeof c === "object" && c !== null && typeof c.turno?.id === "number" && Array.isArray(c.porMetodo);
 }
+
+/** 1500 o 2.5, sin ceros de más. */
+const cantidad = (n: number) => (Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { maximumFractionDigits: 1 }));
 
 export function plantillaCorte(c: ContenidoCorte, posibleDuplicado: boolean): Bloque[] {
   const t = c.turno;
@@ -316,6 +324,13 @@ export function plantillaCorte(c: ContenidoCorte, posibleDuplicado: boolean): Bl
     { t: "fila", izq: "Total ventas", der: pesos(c.ventasCentavos), negrita: true },
     { t: "fila", izq: "Cuentas cobradas", der: String(c.cuentasCobradas) },
   );
+  if (c.cuentasCobradas) bloques.push({ t: "fila", izq: "Ticket promedio", der: pesos(Math.round(c.ventasCentavos / c.cuentasCobradas)) });
+  // Cortes guardados antes de que existiera no lo traen.
+  if (c.personas?.personas) {
+    const p = c.personas;
+    bloques.push({ t: "fila", izq: `Personas${p.cuentas < c.cuentasCobradas ? ` (en ${p.cuentas} cuenta${p.cuentas === 1 ? "" : "s"})` : ""}`, der: String(p.personas) });
+    bloques.push({ t: "fila", izq: "Gasto por persona", der: pesos(Math.round(p.consumoCentavos / p.personas)) });
+  }
 
   bloques.push({ t: "linea" }, { t: "texto", texto: "PROPINAS", negrita: true });
   for (const m of c.porMetodo) bloques.push({ t: "fila", izq: NOMBRE_METODO[m.metodo], der: pesos(m.propinaCentavos) });
@@ -375,6 +390,11 @@ export function plantillaCorte(c: ContenidoCorte, posibleDuplicado: boolean): Bl
     });
   }
   if (t.notas) bloques.push({ t: "texto", texto: `Notas: ${t.notas}` });
+  if (c.pocoInventario?.length) {
+    bloques.push({ t: "linea" }, { t: "texto", texto: "SE ESTA ACABANDO", negrita: true });
+    for (const i of c.pocoInventario) bloques.push({ t: "fila", izq: i.nombre, der: `${cantidad(i.stock)} / ${cantidad(i.minimo)} ${i.unidad}` });
+    bloques.push({ t: "texto", texto: "(hay / mínimo)", centrado: true });
+  }
   bloques.push({ t: "linea" }, { t: "espacio" }, { t: "texto", texto: "Firma: ______________________" });
   return bloques;
 }

@@ -504,6 +504,26 @@ function DetalleCuenta({
       <p className="text-sm text-stone-500">
         {cu.mesero ?? "—"} · abierta {hora(cu.abiertaEn)} · cuenta #{cu.id}
       </p>
+      <div className="flex items-center gap-2 text-sm">
+        <span className="flex-1 text-stone-700">
+          Personas: <strong className="text-base">{cu.personas ?? "—"}</strong>
+        </span>
+        <button
+          onClick={() => cu.personas && void hacerYAvisar({ accion: "cuenta.personas", cuentaId: cu.id, personas: cu.personas > 1 ? cu.personas - 1 : null }, "Personas corregidas")}
+          disabled={!cu.personas}
+          className="h-10 w-10 rounded-lg bg-stone-100 text-xl disabled:opacity-40"
+          aria-label="Una persona menos"
+        >
+          −
+        </button>
+        <button
+          onClick={() => void hacerYAvisar({ accion: "cuenta.personas", cuentaId: cu.id, personas: Math.min(99, (cu.personas ?? 0) + 1) }, "Personas corregidas")}
+          className="h-10 w-10 rounded-lg bg-stone-100 text-xl"
+          aria-label="Una persona más"
+        >
+          +
+        </button>
+      </div>
       {cobrada && (
         <p className="rounded-xl bg-green-100 px-3 py-2 text-sm font-semibold text-green-900">
           Cobrada{cu.cerradaEn ? ` a las ${hora(cu.cerradaEn)}` : ""}. Si se cobró mal, anula el pago: la cuenta se reabre para cobrarla bien.

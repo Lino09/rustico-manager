@@ -70,6 +70,11 @@ export type ResumenTurno = {
   /** Contado − esperado (negativo = falta). null mientras no se cuenta. */
   diferenciaCentavos: number | null;
   cancelaciones: { cantidad: number; montoCentavos: number };
+  /**
+   * Personas de las cuentas cobradas que lo tienen anotado, y lo que pagaron esas cuentas
+   * (para el gasto por persona). Cortes guardados antes de que existiera no lo traen.
+   */
+  personas?: ResumenPersonas;
   /** Descuentos y cortesías de las cuentas que se cerraron en el turno. */
   descuentos: {
     cuentas: number;
@@ -84,3 +89,14 @@ export type ResumenTurno = {
    */
   abiertas: { cuentas: number; pendienteCentavos: number } | null;
 };
+
+/** Cuántas personas comieron y cuánto pagaron sus cuentas. */
+export type ResumenPersonas = {
+  personas: number;
+  /** Cuentas que tienen anotado cuántas personas eran. */
+  cuentas: number;
+  consumoCentavos: number;
+};
+
+/** Gasto por persona, o null si no hay dato. */
+export const porPersona = (p: ResumenPersonas | undefined) => (p && p.personas ? Math.round(p.consumoCentavos / p.personas) : null);

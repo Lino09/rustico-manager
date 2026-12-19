@@ -17,6 +17,7 @@ import {
   VERDE,
 } from "./pdf-base";
 import * as s from "./pdf-secciones";
+import { porPersona } from "./caja-tipos";
 import type { DatosPeriodo } from "./reportes";
 
 /** Más días que esto y las ventas se agrupan por mes. */
@@ -47,10 +48,16 @@ export function pdfPeriodo(d: DatosPeriodo): Promise<Buffer> {
   // ---- Cifras ----
   const transcurridos = Math.max(1, diasEntre(r.desde, r.hasta < r.hoy ? r.hasta : r.hoy) + 1);
   const noCobrado = r.descuentos.descuentoCentavos + r.descuentos.cortesiaCentavos;
+  const P = r.personas;
   h.cifras([
     { titulo: "Ventas", valor: pesos(r.ventasCentavos), detalle: unDia ? "sin propinas" : `${pesos(Math.round(r.ventasCentavos / transcurridos))} al día` },
     { titulo: "Propinas", valor: pesos(r.propinasCentavos), detalle: "fondo común" },
     { titulo: "Cuentas", valor: numero(r.cuentas), detalle: r.ticketPromedioCentavos == null ? undefined : `promedio ${pesos(r.ticketPromedioCentavos)}` },
+    {
+      titulo: "Personas",
+      valor: P.personas ? numero(P.personas) : "—",
+      detalle: P.personas ? `${pesos(porPersona(P)!)} por persona` : "sin dato",
+    },
     { titulo: "Descuentos", valor: pesos(noCobrado), detalle: "con cortesías", color: noCobrado ? "#b45309" : VERDE },
   ]);
 

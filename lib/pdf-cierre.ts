@@ -1,7 +1,8 @@
 import "server-only";
 // El PDF del cierre de un turno: lo que se descarga en el celular de quien hace el corte
 // (o después, desde Admin → Reportes). Sin internet: se genera aquí mismo.
-import { fechaLarga, hora, nuevoPdf, pesos, plural, VERDE } from "./pdf-base";
+import { porPersona } from "./caja-tipos";
+import { fechaLarga, hora, nuevoPdf, numero, pesos, plural, VERDE } from "./pdf-base";
 import * as s from "./pdf-secciones";
 import type { DatosCierre } from "./reportes";
 
@@ -19,6 +20,7 @@ export function pdfCierre(d: DatosCierre): Promise<Buffer> {
 
   // ---- Cifras ----
   const dif = s.textoDiferencia(r.diferenciaCentavos);
+  const P = r.personas;
   h.cifras([
     { titulo: "Ventas", valor: pesos(r.ventasCentavos), detalle: "sin propinas" },
     { titulo: "Propinas", valor: pesos(r.propinasCentavos), detalle: "fondo común" },
@@ -26,6 +28,11 @@ export function pdfCierre(d: DatosCierre): Promise<Buffer> {
       titulo: "Cuentas",
       valor: String(r.cuentasCobradas),
       detalle: d.ticketPromedioCentavos == null ? undefined : `promedio ${pesos(d.ticketPromedioCentavos)}`,
+    },
+    {
+      titulo: "Personas",
+      valor: P?.personas ? numero(P.personas) : "—",
+      detalle: P?.personas ? `${pesos(porPersona(P)!)} por persona` : "sin dato",
     },
     { titulo: "Caja", valor: dif.texto, color: dif.color ?? VERDE, detalle: "contado contra esperado" },
   ]);

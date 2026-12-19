@@ -502,3 +502,13 @@ function aplicar(a: AccionInventario, yo: Empleado): boolean | void {
     }
   }
 }
+
+/** Insumos en o debajo de su mínimo, el más escaso primero (reportes y ticket de corte). */
+export function insumosEnMinimo(): { id: number; nombre: string; unidad: string; stock: number; minimo: number }[] {
+  return db()
+    .prepare(
+      `SELECT id, nombre, unidad, stock, minimo FROM insumos
+       WHERE activo = 1 AND minimo > 0 AND stock <= minimo ORDER BY stock / minimo, nombre`,
+    )
+    .all() as { id: number; nombre: string; unidad: string; stock: number; minimo: number }[];
+}
