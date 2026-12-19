@@ -5,7 +5,7 @@ import { ErrorDeNegocio } from "@/lib/errores";
 import { AccionInventarioSchema, ejecutarAccionInventario, estadoConteoCocina, estadoInventario, movimientosDe } from "@/lib/inventario";
 import { rechazarPeticionAjena } from "@/lib/peticion";
 
-/** Admin ve y hace todo. Cocina sólo el conteo (dice cuánto queda, para las compras), sin costos ni recetas. */
+/** Admin ve y hace todo. Cocina sólo el conteo (dice cuánto queda, para las compras) y corregir la unidad, sin costos ni recetas. */
 async function exigirAcceso(): Promise<{ yo: Empleado; soloConteo: boolean } | Response> {
   const yo = await sesionActual();
   if (!yo) return Response.json({ error: "Tu sesión venció; vuelve a entrar con tu PIN", codigo: "sin-sesion" }, { status: 401 });
@@ -37,8 +37,8 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return Response.json({ error: parsed.error.issues[0]?.message ?? "Datos inválidos", detalle: z.flattenError(parsed.error) }, { status: 400 });
   }
-  if (soloConteo && parsed.data.accion !== "conteo") {
-    return Response.json({ error: "Cocina sólo puede capturar el conteo" }, { status: 403 });
+  if (soloConteo && parsed.data.accion !== "conteo" && parsed.data.accion !== "insumo.unidad") {
+    return Response.json({ error: "Cocina sólo puede capturar el conteo y corregir la unidad" }, { status: 403 });
   }
   try {
     ejecutarAccionInventario(parsed.data, yo);
