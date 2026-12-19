@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { NOMBRE_METODO, porPersona, type ResumenTurno } from "@/lib/caja-tipos";
+import { NOMBRE_METODO, porPersona, tituloTurno, type ResumenTurno } from "@/lib/caja-tipos";
 import { pesos } from "../mesero/almacen";
 import { aCentavos, BotonConfirmar, Campo, claseInput } from "../admin/ui";
 import type { HacerCaja } from "./app-caja";
@@ -129,7 +129,9 @@ export function Corte({ resumen: r, hacer, avisar }: { resumen: ResumenTurno; ha
       <ResumenVista r={r} />
 
       <section className="rounded-2xl bg-superficie p-5 shadow-sm ring-1 ring-stone-200" aria-label="Hacer corte">
-        <h2 className="text-xl font-bold">Hacer corte</h2>
+        <h2 className="text-xl font-bold">
+          Hacer corte <span className="font-normal text-stone-600">· {tituloTurno(r.turno)}</span>
+        </h2>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-stone-700">
           <li>
             Paga las propinas del cajón: <strong>{pesos(r.propinasCentavos)}</strong> para repartir entre todos los del turno.

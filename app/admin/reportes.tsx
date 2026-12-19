@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { NOMBRE_METODO, porPersona, type ResumenTurno } from "@/lib/caja-tipos";
+import { NOMBRE_METODO, porPersona, tituloTurno, type ResumenTurno } from "@/lib/caja-tipos";
 import { NOMBRE_PERIODO, type Periodo, type Reporte, type TurnoListado } from "@/lib/reportes-tipos";
 import { pesos } from "../mesero/almacen";
 import { ResumenVista } from "../caja/corte";
@@ -370,7 +370,7 @@ export function Reportes({ avisar, onSinSesion }: { avisar: (t: string, error?: 
                     <button onClick={() => setTurno(t)} className="flex w-full items-center gap-3 py-2.5 text-left active:bg-stone-50">
                       <span className="flex-1">
                         <span className="block font-semibold">
-                          Turno #{t.id} · {momento(t.abiertoEn)}
+                          {tituloTurno(t)} · {momento(t.abiertoEn)}
                         </span>
                         <span className="block text-xs text-stone-500">
                           {t.cerradoEn ? `Cerró ${t.cerradoPor} · ${momento(t.cerradoEn)}` : `Abierto por ${t.abiertoPor} · en curso`} · {plural(t.cuentas, "cuenta")}
@@ -473,7 +473,7 @@ function DetalleTurno({
 
   return (
     <Hoja
-      titulo={`Turno #${turno.id}`}
+      titulo={tituloTurno(turno)}
       onCerrar={onCerrar}
       ancha
       pie={

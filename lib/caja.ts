@@ -11,7 +11,7 @@ import { publicar } from "./eventos";
 import { despertarColaImpresion } from "./impresion/senal";
 import { respaldar } from "./db/respaldo.mjs";
 import type { ContenidoCorte } from "./impresion/plantillas";
-import { METODOS_PAGO, type ResumenPersonas, type ResumenTurno, type Turno } from "./caja-tipos";
+import { METODOS_PAGO, NOMBRES_TURNO, type ResumenPersonas, type ResumenTurno, type Turno } from "./caja-tipos";
 import { insumosEnMinimo } from "./inventario";
 
 const ahora = () => new Date().toISOString();
@@ -24,7 +24,9 @@ const centavos = z.number().int().min(0).max(100_000_000);
 
 export const AccionCajaSchema = z.discriminatedUnion("accion", [
   /** Empieza el turno con el efectivo que hay en el cajón (fondo para dar cambio). */
-  z.object({ accion: z.literal("turno.abrir"), fondoCentavos: centavos }),
+  z.object({ accion: z.literal("turno.abrir"), fondoCentavos: centavos, nombre: z.enum(NOMBRES_TURNO).optional() }),
+  /** Poner o cambiar qué turno es (mañana o tarde); sólo el que está abierto. */
+  z.object({ accion: z.literal("turno.nombre"), nombre: z.enum(NOMBRES_TURNO) }),
   /** Corte: se cuenta el efectivo, se cierra el turno y se imprime el resumen. */
   z.object({
     accion: z.literal("turno.cerrar"),
@@ -79,7 +81,7 @@ export type ResultadoPago = {
 // ---------- Turnos ----------
 
 const SELECT_TURNO = `
-  SELECT t.id, t.abierto_en AS abiertoEn, a.nombre AS abiertoPor, t.fondo_centavos AS fondoCentavos,
+  SELECT t.id, t.nombre, t.abierto_en AS abiertoEn, a.nombre AS abiertoPor, t.fondo_centavos AS fondoCentavos,
          t.cerrado_en AS cerradoEn, c.nombre AS cerradoPor, t.efectivo_contado_centavos AS efectivoContadoCentavos, t.notas
   FROM turnos t JOIN empleados a ON a.id = t.abierto_por LEFT JOIN empleados c ON c.id = t.cerrado_por`;
 
@@ -217,9 +219,16 @@ export function ejecutarAccionCaja(a: AccionCaja, yo: Empleado): Record<string, 
       conexion
         .transaction(() => {
           if (turnoAbierto()) throw new ErrorDeNegocio("Ya hay un turno abierto", 409);
-          conexion.prepare(`INSERT INTO turnos (abierto_por, fondo_centavos) VALUES (?, ?)`).run(yo.id, a.fondoCentavos);
+          conexion.prepare(`INSERT INTO turnos (abierto_por, fondo_centavos, nombre) VALUES (?, ?, ?)`).run(yo.id, a.fondoCentavos, a.nombre ?? null);
         })
         .immediate();
+      publicar({ tipo: "turno" });
+      return {};
+    }
+
+    case "turno.nombre": {
+      const r = conexion.prepare(`UPDATE turnos SET nombre = ? WHERE cerrado_en IS NULL`).run(a.nombre);
+      if (!r.changes) throw new ErrorDeNegocio("No hay un turno abierto", 409);
       publicar({ tipo: "turno" });
       return {};
     }

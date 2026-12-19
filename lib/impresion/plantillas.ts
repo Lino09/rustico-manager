@@ -1,7 +1,7 @@
 // Las plantillas producen una lista de bloques independiente de la impresora;
 // `salida.ts` los convierte a ESC/POS o a texto para la consola.
 
-import { NOMBRE_METODO, type MetodoPago, type ResumenTurno } from "../caja-tipos";
+import { ETIQUETA_TURNO, NOMBRE_METODO, type MetodoPago, type ResumenTurno } from "../caja-tipos";
 
 export type Bloque =
   | { t: "aviso"; texto: string } // invertido y grande: imposible de ignorar
@@ -311,6 +311,8 @@ export function plantillaCorte(c: ContenidoCorte, posibleDuplicado: boolean): Bl
   if (posibleDuplicado) bloques.push({ t: "texto", texto: "(copia)", centrado: true });
   bloques.push(
     { t: "aviso", texto: "CORTE DE CAJA" },
+    // Cortes guardados antes de que existiera no traen el nombre del turno.
+    ...(t.nombre ? [{ t: "texto" as const, texto: `TURNO DE LA ${ETIQUETA_TURNO[t.nombre].toUpperCase()}`, grande: true, negrita: true, centrado: true }] : []),
     { t: "texto", texto: c.restaurante, centrado: true },
     { t: "texto", texto: `Turno #${t.id}  ·  impreso ${fechaHora(c.impresoEn)}`, centrado: true },
     { t: "linea" },

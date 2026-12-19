@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AccionCajaEntrada, EstadoCaja } from "@/lib/caja";
 import type { Cuenta } from "@/lib/cuentas";
-import { NOMBRE_METODO } from "@/lib/caja-tipos";
+import { ETIQUETA_TURNO, NOMBRE_METODO, tituloTurno } from "@/lib/caja-tipos";
 import { useEventos } from "@/lib/cliente/use-eventos";
 import type { EstadoImpresora } from "@/lib/eventos-tipos";
 import { AvisoImpresora } from "../aviso-impresora";
@@ -15,6 +15,7 @@ import { BotonesTraspaso, DialogoJuntar, DialogoMesa, DialogoPasar, type EnviarT
 import { Cobrar } from "./cobrar";
 import { Corte, ResumenVista } from "./corte";
 import { Efectivo } from "./efectivo";
+import { DialogoTurno } from "./turno";
 
 /** Cobrar va en verde, el color de Caja. */
 export const claseBotonCobrar = "rounded-xl bg-green-700 px-5 py-3 font-semibold text-white active:bg-green-800 disabled:bg-stone-300";
@@ -52,6 +53,7 @@ export default function AppCaja() {
   const [errorCarga, setErrorCarga] = useState(false);
   const [pestana, setPestana] = useState<"cuentas" | "cobradas" | "efectivo" | "corte">("cuentas");
   const [detalle, setDetalle] = useState<number | null>(null);
+  const [cambiarTurno, setCambiarTurno] = useState(false);
   /** Copia de la cuenta al empezar a cobrar: si se paga completa sale de la lista, pero la hoja sigue. */
   const [cobrando, setCobrando] = useState<Cuenta | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
@@ -181,7 +183,16 @@ export default function AppCaja() {
           <span className={`h-2.5 w-2.5 rounded-full ${conectado ? "bg-green-500" : "animate-pulse bg-red-500"}`} />
           {conectado ? "En vivo" : "Reconectando…"}
         </span>
-        {estado.turno && <span className="hidden text-sm text-stone-600 sm:inline">Turno desde {hora(estado.turno.abiertoEn)}</span>}
+        {estado.turno && (
+          <button
+            onClick={() => setCambiarTurno(true)}
+            className={`min-h-10 rounded-lg px-2 text-sm underline decoration-dotted underline-offset-4 active:bg-stone-200 ${estado.turno.nombre ? "text-stone-600" : "font-semibold text-amber-700"}`}
+            aria-label={estado.turno.nombre ? `Cambiar turno (es el de la ${ETIQUETA_TURNO[estado.turno.nombre].toLowerCase()})` : "Asignar turno: mañana o tarde"}
+          >
+            {estado.turno.nombre ? `Turno ${ETIQUETA_TURNO[estado.turno.nombre].toLowerCase()}` : "¿Mañana o tarde?"}
+            <span className="hidden sm:inline"> · desde {hora(estado.turno.abiertoEn)}</span>
+          </button>
+        )}
         <span className="ml-auto flex items-center gap-3">
           <span className="text-sm text-stone-800">{yo.nombre}</span>
           <button onClick={() => void salir()} className="min-h-11 rounded-xl px-4 text-sm font-semibold ring-1 ring-stone-300 active:bg-stone-200">
@@ -189,6 +200,22 @@ export default function AppCaja() {
           </button>
         </span>
       </header>
+      {/* Fuera del encabezado: su backdrop-blur haría que la hoja se acomode dentro de él. */}
+      {cambiarTurno && estado.turno && (
+        <DialogoTurno
+          actual={estado.turno.nombre}
+          titulo={estado.turno.nombre ? "Cambiar el turno" : "¿Qué turno es?"}
+          ayuda={`Turno abierto por ${estado.turno.abiertoPor} a las ${hora(estado.turno.abiertoEn)}.`}
+          confirmar
+          onElegir={async (nombre) => {
+            const r = await hacer({ accion: "turno.nombre", nombre });
+            if (r.ok) avisar(`Ahora es el turno de la ${ETIQUETA_TURNO[nombre].toLowerCase()}`);
+            else avisar(r.error, true);
+            return r.ok;
+          }}
+          onCerrar={() => setCambiarTurno(false)}
+        />
+      )}
 
       {impresora && (!impresora.configurada || !impresora.ok) && (
         <div className="mt-3">
@@ -316,6 +343,7 @@ export default function AppCaja() {
 function SinTurno({ estado, hacer, avisar }: { estado: EstadoCaja; hacer: HacerCaja; avisar: (t: string, e?: boolean) => void }) {
   const [fondo, setFondo] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [preguntar, setPreguntar] = useState(false);
   const fondoCentavos = fondo.trim() === "" ? 0 : aCentavos(fondo);
   const ultimo = estado.ultimoCorte;
 
@@ -326,11 +354,7 @@ function SinTurno({ estado, hacer, avisar }: { estado: EstadoCaja; hacer: HacerC
         onSubmit={async (e) => {
           e.preventDefault();
           if (fondoCentavos == null) return;
-          setEnviando(true);
-          const r = await hacer({ accion: "turno.abrir", fondoCentavos });
-          setEnviando(false);
-          if (r.ok) avisar("Turno abierto");
-          else avisar(r.error, true);
+          setPreguntar(true);
         }}
       >
         <h2 className="text-xl font-bold">Abrir turno</h2>
@@ -345,6 +369,23 @@ function SinTurno({ estado, hacer, avisar }: { estado: EstadoCaja; hacer: HacerC
           Abrir turno con {pesos(fondoCentavos ?? 0)}
         </button>
       </form>
+      {preguntar && fondoCentavos != null && (
+        <DialogoTurno
+          actual={null}
+          titulo="¿Qué turno es?"
+          ayuda={`Se abre con ${pesos(fondoCentavos)} de fondo. Así saldrá en el corte y en los reportes.`}
+          confirmar={false}
+          onElegir={async (nombre) => {
+            setEnviando(true);
+            const r = await hacer({ accion: "turno.abrir", fondoCentavos, nombre });
+            setEnviando(false);
+            if (r.ok) avisar(`Turno de la ${ETIQUETA_TURNO[nombre].toLowerCase()} abierto`);
+            else avisar(r.error, true);
+            return r.ok;
+          }}
+          onCerrar={() => setPreguntar(false)}
+        />
+      )}
 
       {estado.cuentas.length > 0 && (
         <p className="mx-auto max-w-md rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-900">
@@ -356,7 +397,7 @@ function SinTurno({ estado, hacer, avisar }: { estado: EstadoCaja; hacer: HacerC
         <section className="scroll-mt-24 rounded-2xl bg-superficie p-5 shadow-sm ring-1 ring-stone-200" aria-label="Último corte">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <h2 className="flex-1 text-lg font-bold">
-              Último corte · turno #{ultimo.turno.id}
+              Último corte · {tituloTurno(ultimo.turno)}
               {ultimo.turno.cerradoEn && <span className="block text-sm font-normal text-stone-500">Cerró {ultimo.turno.cerradoPor} a las {hora(ultimo.turno.cerradoEn)}</span>}
             </h2>
             <button

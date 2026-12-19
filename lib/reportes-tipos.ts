@@ -1,5 +1,5 @@
 // Tipos de los reportes de ventas, compartidos entre servidor y pantalla de admin.
-import type { MetodoPago, ResumenPersonas, ResumenTurno } from "./caja-tipos";
+import type { MetodoPago, NombreTurno, ResumenPersonas, ResumenTurno } from "./caja-tipos";
 import type { Periodo } from "./fechas";
 
 export type { Periodo };
@@ -15,6 +15,7 @@ export const NOMBRE_PERIODO: Record<Periodo, string> = {
 /** Un turno de caja dentro del periodo, para la lista de cortes. */
 export type TurnoListado = {
   id: number;
+  nombre: NombreTurno | null;
   abiertoEn: string;
   abiertoPor: string;
   cerradoEn: string | null;
