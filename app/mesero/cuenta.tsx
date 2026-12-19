@@ -280,11 +280,11 @@ export function VistaMesa({
             className="rounded-2xl bg-superficie p-4 shadow-sm ring-1 ring-stone-200"
             onSubmit={(e) => {
               e.preventDefault();
-              if (aparte.trim()) onCuentaAparte(aparte.trim());
+              onCuentaAparte(aparte.trim());
             }}
           >
             <label className="block text-sm font-semibold text-stone-700">
-              ¿A nombre de quién?
+              ¿A nombre de quién? <span className="font-normal text-stone-500">(opcional)</span>
               <input
                 autoFocus
                 value={aparte}
@@ -294,11 +294,16 @@ export function VistaMesa({
                 className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-3 text-base focus:border-orange-500 focus:outline-none"
               />
             </label>
+            {!aparte.trim() && (
+              <p className="mt-1 text-xs text-stone-500">
+                Sin nombre va con la hora del pedido (por ejemplo “21:05”).
+              </p>
+            )}
             <div className="mt-3 flex gap-2">
               <button type="button" onClick={() => setAparte(null)} className="flex-1 rounded-xl py-3 font-semibold ring-1 ring-stone-300">
                 Cancelar
               </button>
-              <button disabled={!aparte.trim()} className="flex-1 rounded-xl bg-orange-700 py-3 font-semibold text-white disabled:bg-stone-300">
+              <button className="flex-1 rounded-xl bg-orange-700 py-3 font-semibold text-white">
                 Tomar pedido
               </button>
             </div>

@@ -938,7 +938,7 @@ function destinoParaServidor(d: DestinoCuenta | undefined) {
 
 function textoDestino(d: DestinoCuenta | undefined, cuentasEnMesa: number | null): string {
   if (d?.tipo === "existente") return `Ronda ${d.ronda ?? "nueva"}${d.nombre ? ` · cuenta de ${d.nombre}` : ""}`;
-  if (d?.tipo === "nueva") return `Cuenta aparte: ${d.nombre}`;
+  if (d?.tipo === "nueva") return d.nombre ? `Cuenta aparte: ${d.nombre}` : "Cuenta aparte nueva (con la hora)";
   return cuentasEnMesa === 0 ? "Cuenta nueva" : "";
 }
 

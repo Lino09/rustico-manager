@@ -5,6 +5,7 @@ import { despertarColaImpresion } from "./impresion/senal";
 import { publicar } from "./eventos";
 import { ErrorDeNegocio } from "./errores";
 import { descontarVenta } from "./inventario";
+import { partesLocales } from "./fechas";
 import type { Impresion } from "./eventos-tipos";
 
 // ---------- Validación de entrada ----------
@@ -406,6 +407,23 @@ function validarOpciones(
 
 // ---------- Cuenta a la que va una ronda ----------
 
+/**
+ * Cuenta aparte sin nombre: la hora del pedido ("21:05"), para distinguirla. Si en la mesa ya hay
+ * una abierta con esa hora, "21:05 (2)". Se calcula dentro de la transacción de la comanda: dos
+ * meseros a la vez no sacan el mismo.
+ */
+function nombreAutomatico(mesa: Mesa): string {
+  const p = partesLocales(Date.now());
+  const hora = `${String(p.h).padStart(2, "0")}:${String(p.min).padStart(2, "0")}`;
+  const abiertas = new Set(
+    (db().prepare(`SELECT nombre FROM cuentas WHERE mesa_id = ? AND estado = 'abierta'`).all(mesa.id) as { nombre: string | null }[]).map((c) => c.nombre),
+  );
+  if (!abiertas.has(hora)) return hora;
+  let n = 2;
+  while (abiertas.has(`${hora} (${n})`)) n++;
+  return `${hora} (${n})`;
+}
+
 function resolverCuenta(destino: DestinoCuenta, mesa: Mesa, meseroId: number): number {
   const conexion = db();
   const abrir = (nombre: string | null) =>
@@ -414,7 +432,7 @@ function resolverCuenta(destino: DestinoCuenta, mesa: Mesa, meseroId: number): n
         .lastInsertRowid,
     );
 
-  if (destino.tipo === "nueva") return abrir(destino.nombre || null);
+  if (destino.tipo === "nueva") return abrir(destino.nombre || nombreAutomatico(mesa));
 
   if (destino.tipo === "existente") {
     const c = conexion.prepare(`SELECT mesa_id AS mesaId, estado FROM cuentas WHERE id = ?`).get(destino.id) as

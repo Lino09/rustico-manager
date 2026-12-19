@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { abrirBase, accionAdmin, asegurarTurno, catalogo, entrar, escucharEventos, esperar, pedir, uuid } from "./ayuda.mjs";
+import { abrirBase, accionAdmin, asegurarTurno, catalogo, entrar, escucharEventos, esperar, pedir, URL_BASE, uuid } from "./ayuda.mjs";
 
 let mesero, caja, admin, menu, base;
 let conOpciones, termino, extras, otroGrupo;
@@ -328,4 +328,30 @@ test("un motivo es obligatorio para cancelar", async () => {
   assert.equal(r.status, 400);
   assert.match(r.j.error, /motivo/);
   assert.equal((await cancelar(caja, c.id, { preparada: false })).status, 200);
+});
+
+test("cuenta aparte sin nombre: lleva la hora del pedido y no se repite en la mesa", async () => {
+  const [a] = menu.sencillos;
+  const mesaLlamada = async (nombre) => {
+    let { mesas } = await (await fetch(`${URL_BASE}/api/mesas`)).json();
+    if (!mesas.some((m) => m.nombre.toLowerCase() === nombre.toLowerCase())) {
+      await accionAdmin(admin, { accion: "mesa.guardar", nombre });
+      ({ mesas } = await (await fetch(`${URL_BASE}/api/mesas`)).json());
+    }
+    return mesas.find((m) => m.nombre.toLowerCase() === nombre.toLowerCase());
+  };
+  // Vale igual para Para llevar y para cualquier mesa: se prueba en una propia, que no estorba a las demás pruebas.
+  const llevar = await mesaLlamada("Mesa hora prueba");
+  const pedirCon = async (mesaId, nombre) => {
+    const r = await mesero.post("/api/comandas", { envioId: uuid(), mesaId, cuenta: { tipo: "nueva", nombre }, lineas: [{ productoId: a.id, cantidad: 1 }] });
+    assert.ok(r.status === 200 || r.status === 201, JSON.stringify(r.j));
+    return (await abiertas()).find((c) => c.id === r.j.comanda.cuentaId);
+  };
+  const hora = /^\d{2}:\d{2}( \(\d+\))?$/;
+  const uno = await pedirCon(llevar.id, "  ");
+  const dos = await pedirCon(llevar.id, "");
+  assert.match(uno.nombre, hora);
+  assert.match(dos.nombre, hora);
+  assert.notEqual(uno.nombre, dos.nombre, "dos pedidos en el mismo minuto no se llaman igual");
+  assert.equal((await pedirCon(llevar.id, "Lupita")).nombre, "Lupita", "con nombre, se queda el nombre");
 });
