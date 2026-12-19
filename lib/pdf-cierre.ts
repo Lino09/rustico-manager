@@ -1,7 +1,7 @@
 import "server-only";
 // El PDF del cierre de un turno: lo que se descarga en el celular de quien hace el corte
 // (o después, desde Admin → Reportes). Sin internet: se genera aquí mismo.
-import { porPersona } from "./caja-tipos";
+import { porPersona, tituloTurno } from "./caja-tipos";
 import { fechaLarga, hora, nuevoPdf, numero, pesos, plural, VERDE } from "./pdf-base";
 import * as s from "./pdf-secciones";
 import type { DatosCierre } from "./reportes";
@@ -15,7 +15,7 @@ export function pdfCierre(d: DatosCierre): Promise<Buffer> {
   h.encabezado(
     "Reporte del cierre",
     fechaLarga(d.dia),
-    `Turno #${t.id} · abrió ${t.abiertoPor} a las ${hora(t.abiertoEn)} · cerró ${t.cerradoPor ?? "—"} a las ${hora(t.cerradoEn!)}`,
+    `${tituloTurno(t)} · abrió ${t.abiertoPor} a las ${hora(t.abiertoEn)} · cerró ${t.cerradoPor ?? "—"} a las ${hora(t.cerradoEn!)}`,
   );
 
   // ---- Cifras ----
@@ -90,7 +90,7 @@ export function pdfCierre(d: DatosCierre): Promise<Buffer> {
   s.meseros(h, d.meseros);
   s.inventario(h, d.pocoInventario);
 
-  return terminar(`cierre del turno #${t.id}`);
+  return terminar(`cierre del ${tituloTurno(t).toLowerCase()}`);
 }
 
 export const nombreArchivoCierre = (d: DatosCierre) => `cierre-${d.dia}-turno-${d.resumen.turno.id}.pdf`;

@@ -17,7 +17,7 @@ import {
   VERDE,
 } from "./pdf-base";
 import * as s from "./pdf-secciones";
-import { porPersona } from "./caja-tipos";
+import { ETIQUETA_TURNO, porPersona, tituloTurno } from "./caja-tipos";
 import type { DatosPeriodo } from "./reportes";
 
 /** Más días que esto y las ventas se agrupan por mes. */
@@ -83,7 +83,7 @@ export function pdfPeriodo(d: DatosPeriodo): Promise<Buffer> {
         { titulo: "Caja", ancho: 1.6, derecha: true },
       ],
       d.cortes.map((c) => [
-        `#${c.id} · ${cuando(c.abiertoEn)}${c.cerradoEn ? ` a ${hora(c.cerradoEn)}` : " (abierto)"}`,
+        `#${c.id}${c.nombre ? ` ${ETIQUETA_TURNO[c.nombre]}` : ""} · ${cuando(c.abiertoEn)}${c.cerradoEn ? ` a ${hora(c.cerradoEn)}` : " (abierto)"}`,
         c.cerradoPor && c.cerradoPor !== c.abiertoPor ? `${c.abiertoPor} / ${c.cerradoPor}` : c.abiertoPor,
         pesos(c.ventasCentavos),
         pesos(c.propinasCentavos),
@@ -104,7 +104,7 @@ export function pdfPeriodo(d: DatosPeriodo): Promise<Buffer> {
       },
     );
     const conNotas = d.cortes.filter((c) => c.notas);
-    for (const c of conNotas) h.nota(`Turno #${c.id}: ${c.notas}`, { cursiva: true });
+    for (const c of conNotas) h.nota(`${tituloTurno(c)}: ${c.notas}`, { cursiva: true });
     const { desdeIso, hastaIso } = rangoDeDias(r.desde, r.hasta);
     if (d.cortes.some((c) => c.abiertoEn < desdeIso || (c.cerradoEn ?? "") >= hastaIso))
       h.nota("Un turno que empezó antes del periodo o terminó después aparece completo: sus ventas pueden no sumar igual que las de arriba.");

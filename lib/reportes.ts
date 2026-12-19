@@ -5,7 +5,7 @@ import { listarCuentasAbiertas, listarCuentasCerradas, type Cuenta } from "./cue
 import { resumenDescuentos, resumenPersonas, resumenTurno, turnoAbierto } from "./caja";
 import { efectivoEsperado } from "./efectivo";
 import { insumosEnMinimo } from "./inventario";
-import { METODOS_PAGO, NOMBRE_METODO, type MetodoPago, type ResumenTurno } from "./caja-tipos";
+import { METODOS_PAGO, NOMBRE_METODO, type MetodoPago, type NombreTurno, type ResumenTurno } from "./caja-tipos";
 import {
   diaDeNegocio,
   diasEntre,
@@ -127,7 +127,7 @@ function porHoraDe(lineas: LineaPedida[]): Reporte["porHora"] {
 function turnosDe(desdeIso: string, hastaIso: string): TurnoListado[] {
   const filas = db()
     .prepare(
-      `SELECT t.id, t.abierto_en AS abiertoEn, a.nombre AS abiertoPor, t.cerrado_en AS cerradoEn, c.nombre AS cerradoPor,
+      `SELECT t.id, t.nombre, t.abierto_en AS abiertoEn, a.nombre AS abiertoPor, t.cerrado_en AS cerradoEn, c.nombre AS cerradoPor,
               t.efectivo_contado_centavos AS contado,
               coalesce((SELECT sum(monto_centavos) FROM pagos WHERE turno_id = t.id AND anulado = 0), 0) AS ventasCentavos,
               coalesce((SELECT sum(propina_centavos) FROM pagos WHERE turno_id = t.id AND anulado = 0), 0) AS propinasCentavos,
@@ -310,6 +310,7 @@ export type FilaAnulado = { creadoEn: string; mesa: string; metodo: MetodoPago; 
 export type FilaMovimiento = { creadoEn: string; turnoId: number; tipo: "entrada" | "salida"; montoCentavos: number; motivo: string; quien: string; deCompra: number };
 export type FilaCorte = {
   id: number;
+  nombre: NombreTurno | null;
   abiertoEn: string;
   abiertoPor: string;
   cerradoEn: string | null;
@@ -421,6 +422,7 @@ function filasCortes(desdeIso: string, hastaIso: string): FilaCorte[] {
       const r = resumenTurno(t.id, false);
       return {
         id: t.id,
+        nombre: t.nombre,
         abiertoEn: t.abiertoEn,
         abiertoPor: t.abiertoPor,
         cerradoEn: t.cerradoEn,

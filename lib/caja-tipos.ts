@@ -39,8 +39,18 @@ export const MOTIVOS_MOVIMIENTO: Record<MovimientoCaja["tipo"], string[]> = {
   entrada: ["Más cambio", "Devolución de un adelanto"],
 };
 
+/** Qué turno es; se elige al abrir y se puede cambiar mientras sigue abierto. */
+export const NOMBRES_TURNO = ["manana", "tarde"] as const;
+export type NombreTurno = (typeof NOMBRES_TURNO)[number];
+export const ETIQUETA_TURNO: Record<NombreTurno, string> = { manana: "Mañana", tarde: "Tarde" };
+/** "Turno de la tarde (#12)", o "Turno #12" si no se dijo cuál (turnos de antes). */
+export const tituloTurno = (t: { id: number; nombre?: NombreTurno | null }) =>
+  t.nombre ? `Turno de la ${ETIQUETA_TURNO[t.nombre].toLowerCase()} (#${t.id})` : `Turno #${t.id}`;
+
 export type Turno = {
   id: number;
+  /** null = no se dijo (turnos de antes de que existiera). */
+  nombre: NombreTurno | null;
   abiertoEn: string;
   abiertoPor: string;
   fondoCentavos: number;
