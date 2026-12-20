@@ -151,6 +151,8 @@ bash deploy/actualizar.sh regresar    # vuelve a la versión anterior
 
 La versión nueva se compila en su propia carpeta mientras la actual sigue atendiendo; si no compila, no pasa nada. Luego hace un respaldo, cambia y reinicia: unos segundos de "Sin conexión" en los teléfonos, que reenvían solos. Si la nueva no responde, regresa sola a la anterior. Aun así, mejor hacerlo con el local cerrado. Las cuentas abiertas y los tickets pendientes se conservan.
 
+Las pantallas que estaban abiertas (teléfonos de meseros, cocina, caja, admin) se dan cuenta de que hay versión nueva al reconectar: muestran "Hay una versión nueva del sistema" y se recargan solas en cuanto nadie las toca 30 segundos (o al tocar el aviso). El pedido a medias no se pierde.
+
 Regla para quien programa: los cambios a la base sólo **agregan** (tablas, columnas), nunca borran ni renombran. Así una versión anterior sigue funcionando con la base de una más nueva y `regresar` siempre es seguro.
 
 ## HTTPS (opcional)

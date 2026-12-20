@@ -41,5 +41,6 @@ export type Cambio =
 export type EventoCambio = Cambio & { seq: number };
 
 export type Evento =
-  | { tipo: "hola"; impresora: EstadoImpresora | null; impresoraCaja?: EstadoImpresora | null } // al (re)conectar: recargar estado completo
+  // al (re)conectar: recargar estado completo. `version`: la del servidor (si no es la de la pantalla, se actualizó).
+  | { tipo: "hola"; impresora: EstadoImpresora | null; impresoraCaja?: EstadoImpresora | null; version?: string }
   | EventoCambio;
