@@ -116,6 +116,11 @@ export function listarCuentasCerradas(desde: string, hasta: string | null = null
   );
 }
 
+/** Cuentas que se abrieron entre dos instantes [desde, hasta), en el orden en que se abrieron (historial de Admin). */
+export function listarCuentasAbiertasEntre(desdeIso: string, hastaIso: string): Cuenta[] {
+  return cuentasDonde(`cu.abierta_en >= ? AND cu.abierta_en < ? ORDER BY cu.abierta_en, cu.id`, desdeIso, hastaIso);
+}
+
 export function cuentaPorId(id: number): Cuenta | undefined {
   return cuentasDonde(`cu.id = ?`, id)[0];
 }

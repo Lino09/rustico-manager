@@ -12,12 +12,14 @@ import { BotonIncluye, HojaIncluye } from "./incluye";
 import { Inventario } from "./inventario";
 import { Opciones } from "./opciones";
 import { Platillos } from "./platillos";
+import { Historial } from "./historial";
 import { Reportes } from "./reportes";
 import { Ticket } from "./ticket";
 import { claseBotonPrincipal, claseBotonSecundario, ListaOrdenable, type Hacer } from "./ui";
 
 const PESTANAS = [
   { id: "reportes", nombre: "Reportes" },
+  { id: "historial", nombre: "Historial" },
   { id: "platillos", nombre: "Platillos" },
   { id: "categorias", nombre: "Categorías" },
   { id: "opciones", nombre: "Opciones" },
@@ -209,6 +211,7 @@ export default function AppAdmin() {
           </div>
         )}
         {pestana === "reportes" && <Reportes avisar={avisar} onSinSesion={sinSesion} />}
+        {pestana === "historial" && <Historial onSinSesion={sinSesion} />}
         {pestana === "platillos" && <Platillos estado={estado} hacer={hacer} />}
         {pestana === "ticket" && <Ticket estado={estado} hacer={hacer} />}
         {pestana === "categorias" && (
