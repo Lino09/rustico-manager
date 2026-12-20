@@ -31,6 +31,14 @@ Se descartó entrar al admin desde casa: el sistema se queda dentro del local, s
 - No proponer VPN, túneles ni acceso remoto mientras siga en pie esta decisión.
 - Mandarlo por correo quedó como idea para después: necesitaría encolarse y reintentar como la impresión, porque el local puede no tener internet.
 
+## Las actualizaciones se instalan solas (diciembre de 2026)
+
+Para atender a más restaurantes sin ir a cada laptop a correr comandos. La laptop pregunta cada 15 minutos a GitHub si hay versión nueva: no se abre nada a internet, así que no contradice la decisión de arriba.
+
+- Sólo cambia de versión cuando el local está quieto (sin cuentas abiertas y 20 minutos sin movimiento; de 3 a 6 a.m. basta lo segundo). Nunca a media orden.
+- Rústico sigue `main` y recibe todo primero. Los restaurantes nuevos pueden seguir `estable`, que avanza cuando algo ya se probó en Rústico.
+- Para apagarlo en un restaurante: `sudo systemctl disable --now comandas-actualizar.timer`.
+
 ## PIN equivocado: se bloquea la cuenta hasta que un admin la desbloquee
 
 La WiFi del local se comparte con los clientes, así que cualquiera en ella llega a la pantalla de PIN. Se decidió (diciembre de 2026):

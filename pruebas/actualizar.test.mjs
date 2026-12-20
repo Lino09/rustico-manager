@@ -3,7 +3,7 @@
 // un npm de mentira (compila al instante, o falla si la versión trae el archivo ROTA) y un servidor
 // de mentira (contesta /api/salud con su versión, o no arranca si la versión trae NO_ARRANCA).
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -54,15 +54,23 @@ const entorno = () => ({
 });
 
 /** Corre un script de deploy/ en el proyecto: { codigo, salida }. */
-function correr(script, ...args) {
+const correr = (script, ...args) => correrCon({}, script, ...args);
+function correrCon(extra, script, ...args) {
   try {
-    const salida = execFileSync("bash", [path.join(proyecto, "deploy", script), ...args], { cwd: proyecto, env: entorno(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const salida = execFileSync("bash", [path.join(proyecto, "deploy", script), ...args], {
+      cwd: proyecto,
+      env: { ...entorno(), ...extra },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     return { codigo: 0, salida };
   } catch (e) {
     return { codigo: e.status, salida: `${e.stdout}${e.stderr}` };
   }
 }
 
+// Puede fallar una vez justo después de reiniciar (fetch reusa la conexión con el servidor que
+// ya se apagó): por eso, tras un cambio, se espera con esperar(versionQueResponde, …).
 const versionQueResponde = () =>
   fetch(`http://127.0.0.1:${puerto}/api/salud`, { signal: AbortSignal.timeout(1000) })
     .then((r) => r.json())
@@ -74,6 +82,8 @@ before(async () => {
   git(tmp, "init", "-q", "--bare", "-b", "main", origen);
   git(tmp, "clone", "-q", origen, desarrollo);
   git(desarrollo, "checkout", "-q", "-b", "main");
+  // "¿Está quieto el local?" de mentira: sí, salvo que QUIETO_FALSO diga el motivo para esperar.
+  escribir(tmp, "quieto-falso.mjs", `if (process.env.QUIETO_FALSO) { console.log(process.env.QUIETO_FALSO); process.exit(1); }\n`);
   for (const f of ["versiones.sh", "actualizar.sh"]) escribir(desarrollo, `deploy/${f}`, fs.readFileSync(path.join(RAIZ, "deploy", f), "utf8"));
   // npm de mentira: `ci` no hace nada; `run build` falla si la versión trae ROTA.
   escribir(desarrollo, "herramientas/npm-falso.mjs", `#!/usr/bin/env node
@@ -188,4 +198,105 @@ test("se quedan sólo las últimas versiones en disco", async () => {
   const carpetas = fs.readdirSync(path.join(proyecto, "versiones")).filter((f) => !f.startsWith("."));
   assert.ok(carpetas.length <= 3, `quedaron ${carpetas.join(", ")}`);
   assert.ok(carpetas.includes(v6));
+});
+
+// ---------- Actualización automática (comandas-actualizar.timer) ----------
+const auto = (motivo = "") => correrCon({ COMANDAS_QUIETO: `node ${path.join(tmp, "quieto-falso.mjs")}`, QUIETO_FALSO: motivo }, "actualizar.sh", "auto");
+const fallida = () => {
+  try {
+    return fs.readFileSync(path.join(proyecto, "versiones", ".fallida"), "utf8").trim();
+  } catch {
+    return null;
+  }
+};
+
+test("auto: compila la versión nueva pero no cambia mientras el local no esté quieto", async () => {
+  const antes = actual();
+  const v7 = publicar("versión 7");
+  const r = auto("hay 2 cuentas abiertas");
+  assert.equal(r.codigo, 0, r.salida);
+  assert.match(r.salida, new RegExp(`${v7} está lista; se cambia cuando el local esté quieto \\(ahora: hay 2 cuentas abiertas\\)`));
+  assert.ok(fs.existsSync(path.join(proyecto, "versiones", v7, ".lista")), "ya quedó compilada");
+  assert.equal(actual(), antes);
+  assert.equal(await versionQueResponde(), antes);
+
+  const r2 = auto();
+  assert.equal(r2.codigo, 0, r2.salida);
+  assert.match(r2.salida, /ya estaba compilada/, "no compila dos veces");
+  assert.equal(actual(), v7);
+  assert.equal(await esperar(versionQueResponde, 3000, "que responda la nueva"), v7);
+  assert.match(auto().salida, /Ya está corriendo la versión más nueva/);
+});
+
+test("auto: una versión que falla no se reintenta sola cada 15 minutos; la siguiente sí entra", async () => {
+  const antes = actual();
+  const v8 = publicar("versión 8 rota", { ROTA: "x" });
+  assert.notEqual(auto().codigo, 0);
+  assert.equal(fallida(), v8);
+  const r = auto();
+  assert.equal(r.codigo, 0, r.salida);
+  assert.match(r.salida, new RegExp(`La versión ${v8} ya falló antes`));
+  assert.doesNotMatch(r.salida, /Compilando/);
+  assert.equal(actual(), antes);
+  assert.notEqual(correr("actualizar.sh").codigo, 0, "a mano sí se reintenta");
+
+  const v9 = publicar("versión 9 arreglada", { ROTA: null });
+  const r2 = auto();
+  assert.equal(r2.codigo, 0, r2.salida);
+  assert.equal(actual(), v9);
+  assert.equal(await esperar(versionQueResponde, 3000, "que responda la nueva"), v9);
+  assert.equal(fallida(), null, "se olvida la que falló");
+});
+
+test("auto: una versión que no arranca también queda como fallida y sigue la anterior", async () => {
+  const antes = actual();
+  const v10 = publicar("versión 10 no arranca", { NO_ARRANCA: "x" });
+  assert.notEqual(auto().codigo, 0);
+  assert.equal(fallida(), v10);
+  assert.equal(actual(), antes);
+  assert.equal(await esperar(versionQueResponde, 3000, "que vuelva a responder"), antes);
+  publicar("versión 11", { NO_ARRANCA: null });
+  assert.equal(auto().codigo, 0);
+});
+
+test("ACTUALIZAR_RAMA: el restaurante sigue otra rama (p. ej. estable) y sólo baja lo que llega ahí", async () => {
+  const envArchivo = path.join(proyecto, ".env.production");
+  const envAntes = fs.readFileSync(envArchivo, "utf8");
+  try {
+    const probada = actual();
+    git(desarrollo, "push", "-q", "origin", "HEAD:estable");
+    fs.writeFileSync(envArchivo, `${envAntes}ACTUALIZAR_RAMA=estable\n`);
+    const v12 = publicar("versión 12, todavía en prueba");
+    const r = auto();
+    assert.equal(r.codigo, 0, r.salida);
+    assert.match(r.salida, /Ya está corriendo la versión más nueva/);
+    assert.equal(actual(), probada);
+
+    git(desarrollo, "push", "-q", "origin", "HEAD:estable");
+    const r2 = auto();
+    assert.equal(r2.codigo, 0, r2.salida);
+    assert.equal(actual(), v12);
+  } finally {
+    fs.writeFileSync(envArchivo, envAntes);
+  }
+});
+
+test("no corren dos actualizaciones a la vez", async () => {
+  const candado = path.join(proyecto, "versiones", ".candado");
+  const otro = spawn("flock", ["-x", candado, "sleep", "5"], { stdio: "ignore" });
+  try {
+    await esperar(() => {
+      try {
+        execFileSync("flock", ["-n", candado, "true"]);
+        return false;
+      } catch {
+        return true;
+      }
+    }, 3000, "que el otro tome el candado");
+    const r = auto();
+    assert.notEqual(r.codigo, 0);
+    assert.match(r.salida, /Ya hay una actualización corriendo/);
+  } finally {
+    otro.kill();
+  }
 });

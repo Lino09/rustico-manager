@@ -21,9 +21,14 @@ ESPERA="${COMANDAS_ESPERA:-30}"
 VERSIONES="$DIR/versiones"
 GUARDAR=3 # versiones que se quedan en disco (la actual, la anterior y una más)
 
+# El valor de una variable en .env.production (vacío si no está).
+leer_env() {
+  grep -E "^$1=" "$DIR/.env.production" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"'" || true
+}
+
 puerto() {
   local p
-  p="$(grep -E '^PORT=' "$DIR/.env.production" 2>/dev/null | tail -1 | cut -d= -f2 || true)"
+  p="$(leer_env PORT)"
   echo "${p:-3000}"
 }
 
@@ -66,7 +71,8 @@ esperar_salud() {
 apuntar_a() {
   ln -sfn "versiones/$1" "$DIR/actual.nuevo"
   mv -Tf "$DIR/actual.nuevo" "$DIR/actual"
-  $REINICIAR
+  # 9>&-: el servidor no debe heredar el candado de actualizar.sh (se quedaría con él).
+  $REINICIAR 9>&-
 }
 
 # Cambia a la versión <commit> (ya preparada). Si no responde, regresa a la que estaba.

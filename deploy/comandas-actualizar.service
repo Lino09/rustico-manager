@@ -1,0 +1,20 @@
+# Busca la versión nueva y la instala sola cuando el local está quieto (lo dispara el timer).
+# Lo instala deploy/instalar.sh (reemplaza __DIR__, __USUARIO__ y __NODEBIN__).
+#   journalctl -u comandas-actualizar -n 30     ¿qué hizo las últimas veces?
+#   sudo systemctl start comandas-actualizar    buscar ahora mismo
+[Unit]
+Description=Comandas: instala la versión nueva cuando el local está quieto
+After=network-online.target comandas.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USUARIO__
+WorkingDirectory=__DIR__
+Environment=PATH=__NODEBIN__:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=DB_PATH=__DIR__/data/comandas.db
+ExecStart=/bin/bash __DIR__/deploy/actualizar.sh auto
+# Compilar no debe quitarle fuerza al servidor que está atendiendo.
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=1h

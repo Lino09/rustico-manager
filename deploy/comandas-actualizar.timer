@@ -1,0 +1,14 @@
+# Cada 15 minutos busca versión nueva. La compila en cuanto aparece (el servicio sigue normal) y
+# cambia a ella cuando el local está quieto: de noche o en un rato sin movimiento.
+#   systemctl list-timers comandas-actualizar          ¿cuándo toca?
+#   sudo systemctl disable --now comandas-actualizar.timer   apagar las actualizaciones solas
+[Unit]
+Description=Comandas: buscar versión nueva cada 15 minutos
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=15min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target
