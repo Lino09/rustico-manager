@@ -56,7 +56,20 @@ if (hayLinux) {
   else mal("No arranca solo al prender la máquina", "bash deploy/instalar.sh");
   if (sh("systemctl", "is-active", "comandas-respaldo.timer") === "active") bien("Los respaldos de cada hora están programados");
   else mal("Los respaldos de cada hora no están programados", "sudo systemctl enable --now comandas-respaldo.timer");
+  if (sh("systemctl", "is-active", "comandas-actualizar.timer") === "active") bien("Las versiones nuevas se instalan solas cuando el local está quieto");
+  else ojo("Las versiones nuevas no se instalan solas", "bash deploy/instalar.sh (o, si se apagaron a propósito, nada)");
+  if (fs.existsSync("/etc/sudoers.d/comandas")) bien("La actualización sola puede reiniciar el servicio");
+  else if (sh("systemctl", "is-active", "comandas-actualizar.timer") === "active")
+    mal("La actualización sola no puede reiniciar el servicio (falta el permiso)", "bash deploy/instalar.sh");
 }
+const fallida = (() => {
+  try {
+    return fs.readFileSync(path.join(raiz, "versiones", ".fallida"), "utf8").trim();
+  } catch {
+    return "";
+  }
+})();
+if (fallida) ojo(`La versión ${fallida} no se pudo instalar; sigue la anterior`, "journalctl -u comandas-actualizar -n 50   (o a mano: bash deploy/actualizar.sh)");
 
 // ---------- Que no se duerma ----------
 if (hayLinux) {

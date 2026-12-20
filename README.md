@@ -144,12 +144,23 @@ No cambia nada; sólo revisa y dice qué está bien (✔), qué conviene ver (�
 
 ## Actualizar a una versión nueva
 
+Se actualiza **solo**. Cada 15 minutos la laptop revisa si hay una versión nueva en GitHub. Si la hay, la compila aparte mientras el servicio sigue normal, y cambia a ella cuando el local está quieto: sin cuentas abiertas y sin pedidos ni cobros en los últimos 20 minutos. Una cuenta que se quedó abierta por olvido no la frena: de 3 a 6 de la mañana basta con los 20 minutos sin movimiento. No hace falta abrir nada a internet: la laptop es la que pregunta.
+
 ```bash
-bash deploy/actualizar.sh             # baja la versión nueva y cambia a ella
-bash deploy/actualizar.sh regresar    # vuelve a la versión anterior
+journalctl -u comandas-actualizar -n 30          # qué hizo las últimas veces
+sudo systemctl start comandas-actualizar         # buscar ahora (cambia sólo si está quieto)
+bash deploy/actualizar.sh                        # a mano: baja y cambia ya, aunque haya gente
+bash deploy/actualizar.sh regresar               # vuelve a la versión anterior
+sudo systemctl disable --now comandas-actualizar.timer   # apagar lo automático
 ```
 
-La versión nueva se compila en su propia carpeta mientras la actual sigue atendiendo; si no compila, no pasa nada. Luego hace un respaldo, cambia y reinicia: unos segundos de "Sin conexión" en los teléfonos, que reenvían solos. Si la nueva no responde, regresa sola a la anterior. Aun así, mejor hacerlo con el local cerrado. Las cuentas abiertas y los tickets pendientes se conservan.
+Si una versión no compila o no arranca, se queda la anterior y esa versión no se vuelve a intentar sola; `npm run revisar` lo avisa. La siguiente versión que se publique sí entra.
+
+**Varios restaurantes:** cada uno sigue la rama `main`, salvo que su `.env.production` diga otra (`ACTUALIZAR_RAMA=estable`). Así uno prueba primero lo nuevo y los demás lo reciben cuando se pasa a `estable` (`git push origin main:estable`).
+
+Instalaciones de antes de esto: corre una vez `bash deploy/instalar.sh` (con el local cerrado) para que queden el timer y el permiso de reiniciar.
+
+La versión nueva se compila en su propia carpeta mientras la actual sigue atendiendo; si no compila, no pasa nada. Luego hace un respaldo, cambia y reinicia: unos segundos de "Sin conexión" en los teléfonos, que reenvían solos. Si la nueva no responde, regresa sola a la anterior. A mano, mejor hacerlo con el local cerrado. Las cuentas abiertas y los tickets pendientes se conservan.
 
 Las pantallas que estaban abiertas (teléfonos de meseros, cocina, caja, admin) se dan cuenta de que hay versión nueva al reconectar: muestran "Hay una versión nueva del sistema" y se recargan solas en cuanto nadie las toca 30 segundos (o al tocar el aviso). El pedido a medias no se pierde.
 

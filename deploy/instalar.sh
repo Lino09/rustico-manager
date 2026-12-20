@@ -37,10 +37,24 @@ ln -sfn "versiones/$VERSION" "$DIR/actual.nuevo"
 mv -Tf "$DIR/actual.nuevo" "$DIR/actual"
 
 echo "==> Instalando servicios de systemd"
-for u in comandas.service comandas-respaldo.service comandas-respaldo.timer; do
-  sed -e "s|__DIR__|$DIR|g" -e "s|__USUARIO__|$USUARIO|g" -e "s|__NODE__|$NODE|g" "deploy/$u" | sudo tee "/etc/systemd/system/$u" >/dev/null
+for u in comandas.service comandas-respaldo.service comandas-respaldo.timer comandas-actualizar.service comandas-actualizar.timer; do
+  sed -e "s|__DIR__|$DIR|g" -e "s|__USUARIO__|$USUARIO|g" -e "s|__NODEBIN__|$(dirname "$NODE")|g" -e "s|__NODE__|$NODE|g" "deploy/$u" |
+    sudo tee "/etc/systemd/system/$u" >/dev/null
 done
 sudo systemctl daemon-reload
+
+echo "==> Permiso para que las actualizaciones solas reinicien el servicio (sólo eso)"
+# Sin contraseña, pero sólo estos dos comandos exactos: reiniciar Comandas y respaldar.
+SYSTEMCTL="$(command -v systemctl)"
+REGLA="$(mktemp)"
+printf '# Lo pone Comandas (deploy/instalar.sh) para deploy/actualizar.sh auto.\n%s ALL=(root) NOPASSWD: %s restart comandas, %s start comandas-respaldo.service\n' \
+  "$USUARIO" "$SYSTEMCTL" "$SYSTEMCTL" >"$REGLA"
+if sudo visudo -cqf "$REGLA"; then
+  sudo install -m 0440 -o root -g root "$REGLA" /etc/sudoers.d/comandas
+else
+  echo "    No se pudo poner el permiso: las actualizaciones solas no podrán reiniciar." >&2
+fi
+rm -f "$REGLA"
 
 echo "==> Que la máquina no se duerma: es el servidor del restaurante"
 # Sin esto, Ubuntu suspende la laptop al cerrar la tapa o tras un rato sin usarla, y el
@@ -53,9 +67,9 @@ printf '%s\n' '# Lo pone Comandas (deploy/instalar.sh): la máquina es el servid
   'HandleSuspendKey=ignore' 'HandleHibernateKey=ignore' 'IdleAction=ignore' |
   sudo tee /etc/systemd/logind.conf.d/comandas.conf >/dev/null
 
-sudo systemctl enable comandas.service comandas-respaldo.timer
+sudo systemctl enable comandas.service comandas-respaldo.timer comandas-actualizar.timer
 sudo systemctl restart comandas.service
-sudo systemctl start comandas-respaldo.timer
+sudo systemctl start comandas-respaldo.timer comandas-actualizar.timer
 
 PUERTO="$(grep -E '^PORT=' .env.production | tail -1 | cut -d= -f2 || true)"
 PUERTO="${PUERTO:-3000}"
@@ -69,6 +83,7 @@ for _ in $(seq 1 30); do
     echo
     echo "Si aún no hay empleados:  npm run empleados -- agregar admin 123456 TuNombre"
     echo "Para revisar que todo esté bien (impresora, respaldos, suspensión…):  npm run revisar"
+    echo "Las versiones nuevas se instalan solas cuando el local está quieto (ver: journalctl -u comandas-actualizar)."
     exit 0
   fi
   sleep 1
