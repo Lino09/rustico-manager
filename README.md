@@ -93,6 +93,10 @@ Admin abre en **Reportes**: ventas de hoy, ayer, los últimos 7 días, el mes o 
 
 El día del restaurante empieza a las 5:00 (`RESTAURANTE_INICIO_DIA` en `.env.production`): lo que se cobra a la 1 de la mañana cuenta para el día anterior.
 
+## Historial
+
+En Admin → **Historial** se elige un día (hoy, ayer o cualquier fecha) y salen las cuentas que se abrieron ese día, con buscador por mesa, nombre o mesero, y los cortes de caja. Al tocar una cuenta se ven todos sus tickets tal como salieron de la impresora y en el orden en que se mandaron: comandas y bebidas de cada ronda, cancelaciones, avisos de cambio de mesa, la cuenta y el comprobante. Cada uno dice a qué hora se imprimió y en qué impresora, o si no se pudo imprimir. También aparece cuándo se pasaron platillos o se juntó con otra cuenta, con un botón para abrir la otra. Se dibujan con lo que se guardó al imprimir; lo que se cobró sin imprimir la cuenta sale en el resumen de arriba. Nada se borra: se puede ver cualquier día desde que se instaló.
+
 ## Si cocina no usa la pantalla
 
 Nada espera a que cocina marque "Listo": se puede trabajar sólo con los tickets impresos. Una ronda sin marcar se da por servida sola cuando su cuenta ya se cobró y pasaron `COCINA_MINUTOS_SERVIDA` minutos (40 por defecto), o al día siguiente. Los avisos de CAMBIO DE MESA sólo llevan rondas de ese lapso. Al cancelar algo sin marcar, se pregunta si ya se había preparado, para saber si los insumos regresan al inventario. Sin `PRINTER_URL`, caja, admin y el mesero avisan que no hay impresora.

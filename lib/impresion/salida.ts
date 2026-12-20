@@ -1,5 +1,6 @@
 import net from "node:net";
 import { CharacterSet, BreakLine, PrinterTypes, ThermalPrinter } from "node-thermal-printer";
+import type { Renglon } from "../historial-tipos";
 import type { Bloque } from "./plantillas";
 
 const ANCHO = Number(process.env.PRINTER_WIDTH) || 48; // 80 mm, fuente A
@@ -84,6 +85,39 @@ export function fila(izq: string, der: string, ancho: number): string[] {
   const rs = envolver(izq, espacio);
   rs[0] = rs[0].padEnd(ancho - der.length) + der;
   return rs;
+}
+
+// ---------- Renglones como salen en el papel (historial de Admin) ----------
+
+/** Lo mismo que hace `imprimirEnTermica`, renglón por renglón, para dibujar el ticket en pantalla. */
+export function renglonesDeTicket(bloques: Bloque[]): Renglon[] {
+  const out: Renglon[] = [];
+  for (const b of bloques) {
+    switch (b.t) {
+      case "aviso":
+        for (const r of envolver(b.texto, ANCHO / 2)) out.push({ texto: ` ${r} `, grande: true, invertido: true, centrado: true });
+        break;
+      case "titulo":
+        for (const r of envolver(b.texto, ANCHO / 2)) out.push({ texto: r, grande: true, negrita: true, centrado: true });
+        break;
+      case "texto":
+        for (const r of envolver(b.texto, b.grande ? ANCHO / 2 : ANCHO)) out.push({ texto: r, grande: b.grande, negrita: b.negrita, centrado: b.centrado });
+        break;
+      case "nota":
+        for (const r of envolver(b.texto, ANCHO / 2)) out.push({ texto: r, grande: true, negrita: true, invertido: true });
+        break;
+      case "fila":
+        for (const r of fila(b.izq, b.der, b.grande ? ANCHO / 2 : ANCHO)) out.push({ texto: r, grande: b.grande, negrita: b.negrita });
+        break;
+      case "linea":
+        out.push({ texto: "-".repeat(ANCHO) });
+        break;
+      case "espacio":
+        out.push({ texto: "" });
+        break;
+    }
+  }
+  return out;
 }
 
 // ---------- Consola (sin impresora configurada) ----------
