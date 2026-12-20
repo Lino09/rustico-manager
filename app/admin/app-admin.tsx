@@ -8,6 +8,7 @@ import { AvisoImpresora } from "../aviso-impresora";
 import type { Empleado } from "../mesero/almacen";
 import { Entrada } from "../mesero/entrada";
 import { Empleados } from "./empleados";
+import { BotonIncluye, HojaIncluye } from "./incluye";
 import { Inventario } from "./inventario";
 import { Opciones } from "./opciones";
 import { Platillos } from "./platillos";
@@ -34,6 +35,7 @@ export default function AppAdmin() {
   const [noEsAdmin, setNoEsAdmin] = useState(false);
   const [errorCarga, setErrorCarga] = useState(false);
   const [pestana, setPestana] = useState<Pestana>("reportes");
+  const [incluyeDe, setIncluyeDe] = useState<number | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
   const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [impresora, setImpresora] = useState<EstadoImpresora | null>(null);
@@ -213,7 +215,8 @@ export default function AppAdmin() {
           <>
             <p className="mb-3 text-sm text-stone-600">
               Así se agrupan los botones en el teléfono del mesero. Usa ▲▼ para ordenarlas. Marca &ldquo;Bebida&rdquo; en las que son bebidas: su
-              ticket sale directo en la impresora de caja, no en la de cocina.
+              ticket sale directo en la impresora de caja, no en la de cocina. En &ldquo;Incluye&rdquo; pon lo que va sin costo con cada platillo (fruta y
+              café con el almuerzo).
             </p>
             <ListaOrdenable
               items={estado.categorias}
@@ -228,7 +231,19 @@ export default function AppAdmin() {
                 onCambiar: (id, esBebida) => void hacer({ accion: "categoria.bebida", id, esBebida }),
               }}
               onBorrar={(id) => hacer({ accion: "categoria.borrar", id })}
+              extra={(id) => {
+                const categoria = estado.categorias.find((c) => c.id === id);
+                return categoria && <BotonIncluye categoria={categoria} estado={estado} onAbrir={() => setIncluyeDe(id)} />;
+              }}
             />
+            {incluyeDe != null && estado.categorias.some((c) => c.id === incluyeDe) && (
+              <HojaIncluye
+                categoria={estado.categorias.find((c) => c.id === incluyeDe)!}
+                estado={estado}
+                hacer={hacer}
+                onCerrar={() => setIncluyeDe(null)}
+              />
+            )}
           </>
         )}
         {pestana === "opciones" && <Opciones estado={estado} hacer={hacer} />}

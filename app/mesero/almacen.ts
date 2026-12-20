@@ -13,7 +13,8 @@ export type Producto = {
   grupos: number[];
 };
 /** esBebida: no cuenta para estimar cuántas personas son (catálogos viejos no lo traen). */
-export type Categoria = { id: number; nombre: string; esBebida?: boolean };
+/** incluye: lo que va con cada platillo de la categoría (fruta y café con el almuerzo); catálogos viejos no lo traen. */
+export type Categoria = { id: number; nombre: string; esBebida?: boolean; incluye?: number[] };
 export type Opcion = { id: number; nombre: string; precioExtraCentavos: number };
 export type GrupoOpciones = { id: number; nombre: string; minimo: number; maximo: number; opciones: Opcion[] };
 export type Mesa = { id: number; nombre: string };
@@ -44,7 +45,7 @@ export type EnvioPendiente = {
   envioId: string;
   mesaId: number;
   cuenta?: DestinoCuenta;
-  lineas: { productoId: number; cantidad: number; notas?: string; opciones?: number[]; etiquetas?: string[] }[];
+  lineas: { productoId: number; cantidad: number; notas?: string; opciones?: number[]; etiquetas?: string[]; incluido?: boolean }[];
   /** Sólo en la primera ronda de una cuenta. */
   personas?: number;
   creadoEn: number;

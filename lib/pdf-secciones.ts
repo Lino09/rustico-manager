@@ -205,7 +205,7 @@ export function platillos(h: Hoja, filas: Reporte["platillos"]) {
       { titulo: "Importe", ancho: 1.7, derecha: true },
       { titulo: "%", ancho: 0.9, derecha: true },
     ],
-    filas.map((p, i) => [String(i + 1), p.nombre, p.categoria ?? "", numero(p.cantidad), pesos(p.importeCentavos), porcentaje(p.importeCentavos, importe)]),
+    filas.map((p, i) => [String(i + 1), p.incluidos ? `${p.nombre} (${numero(p.incluidos)} incluido${p.incluidos === 1 ? "" : "s"})` : p.nombre, p.categoria ?? "", numero(p.cantidad), pesos(p.importeCentavos), porcentaje(p.importeCentavos, importe)]),
     { total: ["", "Total", "", numero(piezas), pesos(importe), ""] },
   );
 }

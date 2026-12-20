@@ -54,7 +54,8 @@ export type Reporte = {
   /** Comandas y lo pedido por hora local, de la primera a la última hora con algo. */
   porHora: { hora: number; comandas: number; importeCentavos: number }[];
   /** Platillos pedidos en el periodo (sin lo cancelado), el más pedido primero. Importe antes de descuentos. */
-  platillos: { productoId: number; nombre: string; categoria: string | null; cantidad: number; importeCentavos: number }[];
+  /** incluidos: de esas piezas, cuántas fueron incluidas con otro platillo (fruta con el almuerzo), en $0. */
+  platillos: { productoId: number; nombre: string; categoria: string | null; cantidad: number; importeCentavos: number; incluidos: number }[];
   /** Lo que pidió cada mesero (antes de descuentos). */
   meseros: { mesero: string; comandas: number; cuentas: number; importeCentavos: number }[];
   turnos: TurnoListado[];

@@ -53,7 +53,8 @@ type ContenidoComanda = {
   cuenta?: string | null;
   ronda?: number;
   reimpresion?: boolean;
-  lineas: { cantidad: number; nombre: string; notas: string | null; opciones?: string[] }[];
+  /** incluido: va con otro platillo (fruta con el almuerzo); sale al final, en su sección. */
+  lineas: { cantidad: number; nombre: string; notas: string | null; opciones?: string[]; incluido?: boolean }[];
 };
 
 type ContenidoCancelacion = {
@@ -98,14 +99,28 @@ export function plantillaComanda(c: ContenidoComanda, posibleDuplicado: boolean)
   );
   if (c.ronda && c.ronda > 1) bloques.push({ t: "texto", texto: `Ronda ${c.ronda}`, centrado: true, negrita: true });
   if (c.mesero) bloques.push({ t: "texto", texto: `Mesero: ${c.mesero}`, centrado: true });
-  bloques.push({ t: "linea" });
-  for (const l of c.lineas) {
+  bloques.push({ t: "linea" }, ...lineasDeComanda(c.lineas), { t: "linea" });
+  return bloques;
+}
+
+/**
+ * Los platillos, y al final lo que va incluido (fruta, café con el almuerzo) en su sección,
+ * para que no se confunda con lo pedido aparte.
+ */
+function lineasDeComanda(lineas: ContenidoComanda["lineas"]): Bloque[] {
+  const bloques: Bloque[] = [];
+  const linea = (l: ContenidoComanda["lineas"][number]) => {
     bloques.push({ t: "texto", texto: `${l.cantidad} x ${l.nombre}`, grande: true, negrita: true });
     // Las opciones (tamaño, salsa, término) cambian lo que se cocina: en negritas y MAYÚSCULAS.
     for (const o of l.opciones ?? []) bloques.push({ t: "texto", texto: `   + ${o.toUpperCase()}`, negrita: true });
     if (l.notas) bloques.push({ t: "nota", texto: `>> ${l.notas}` });
+  };
+  lineas.filter((l) => !l.incluido).forEach(linea);
+  const incluidos = lineas.filter((l) => l.incluido);
+  if (incluidos.length) {
+    bloques.push({ t: "espacio" }, { t: "texto", texto: "------- INCLUYE -------", centrado: true, negrita: true });
+    incluidos.forEach(linea);
   }
-  bloques.push({ t: "linea" });
   return bloques;
 }
 
@@ -126,13 +141,7 @@ export function plantillaBebidas(c: ContenidoComanda, posibleDuplicado: boolean)
   );
   if (c.ronda && c.ronda > 1) bloques.push({ t: "texto", texto: `Ronda ${c.ronda}`, centrado: true, negrita: true });
   if (c.mesero) bloques.push({ t: "texto", texto: `Mesero: ${c.mesero}`, centrado: true });
-  bloques.push({ t: "linea" });
-  for (const l of c.lineas) {
-    bloques.push({ t: "texto", texto: `${l.cantidad} x ${l.nombre}`, grande: true, negrita: true });
-    for (const o of l.opciones ?? []) bloques.push({ t: "texto", texto: `   + ${o.toUpperCase()}`, negrita: true });
-    if (l.notas) bloques.push({ t: "nota", texto: `>> ${l.notas}` });
-  }
-  bloques.push({ t: "linea" });
+  bloques.push({ t: "linea" }, ...lineasDeComanda(c.lineas), { t: "linea" });
   return bloques;
 }
 

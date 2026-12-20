@@ -12,7 +12,8 @@ import { DIAS_DEL_MES, MAX_DIAS, MAX_EN_LISTA, MAX_FRASE } from "./temporadas";
 // ---------- Lo que ve la pantalla de admin (todo, incluso lo desactivado) ----------
 
 /** esBebida: sus platillos salen en el ticket de caja, no en el de cocina (ver impresion/cola.ts). */
-export type AdminCategoria = { id: number; nombre: string; activa: boolean; esBebida: boolean };
+/** incluye: productos que van con cada platillo de la categoría (fruta y café con el almuerzo), en $0. */
+export type AdminCategoria = { id: number; nombre: string; activa: boolean; esBebida: boolean; incluye: number[] };
 export type AdminProducto = {
   id: number;
   codigo: string;
@@ -45,13 +46,20 @@ const bool = (n: unknown) => n === 1;
 export function estadoAdmin(): EstadoAdmin {
   const c = db();
   const categorias = (
-    c.prepare(`SELECT id, nombre, activa, es_bebida AS esBebida FROM categorias ORDER BY orden, nombre`).all() as {
+    c
+      .prepare(
+        `SELECT id, nombre, activa, es_bebida AS esBebida,
+                (SELECT json_group_array(producto_id) FROM categoria_incluye WHERE categoria_id = categorias.id) AS incluye
+         FROM categorias ORDER BY orden, nombre`,
+      )
+      .all() as {
       id: number;
       nombre: string;
       activa: number;
       esBebida: number;
+      incluye: string;
     }[]
-  ).map((x) => ({ ...x, activa: bool(x.activa), esBebida: bool(x.esBebida) }));
+  ).map((x) => ({ ...x, activa: bool(x.activa), esBebida: bool(x.esBebida), incluye: JSON.parse(x.incluye) as number[] }));
 
   const productos = (
     c
@@ -126,6 +134,8 @@ export const AccionSchema = z.discriminatedUnion("accion", [
   z.object({ accion: z.literal("categoria.guardar"), id: id.optional(), nombre }),
   z.object({ accion: z.literal("categoria.activa"), id, activa: z.boolean() }),
   z.object({ accion: z.literal("categoria.bebida"), id, esBebida: z.boolean() }),
+  /** Lo que va con cada platillo de la categoría (fruta, café…); [] = nada. */
+  z.object({ accion: z.literal("categoria.incluye"), id, productoIds: z.array(id).max(10) }),
   z.object({ accion: z.literal("categoria.mover"), id, hacia }),
   z.object({ accion: z.literal("categoria.borrar"), id }),
   z.object({
@@ -279,6 +289,7 @@ function aplicar(a: Accion, yo: Empleado) {
       existe("productos", a.id);
       c.prepare(`DELETE FROM producto_grupos WHERE producto_id = ?`).run(a.id);
       c.prepare(`DELETE FROM recetas WHERE producto_id = ?`).run(a.id);
+      c.prepare(`DELETE FROM categoria_incluye WHERE producto_id = ?`).run(a.id);
       c.prepare(`DELETE FROM productos WHERE id = ?`).run(a.id);
       return;
 
@@ -298,6 +309,22 @@ function aplicar(a: Accion, yo: Empleado) {
       existe("categorias", a.id);
       c.prepare(`UPDATE categorias SET es_bebida = ? WHERE id = ?`).run(a.esBebida ? 1 : 0, a.id);
       return;
+    case "categoria.incluye": {
+      existe("categorias", a.id);
+      const ids = [...new Set(a.productoIds)];
+      for (const pid of ids) {
+        const p = c
+          .prepare(`SELECT nombre, (SELECT count(*) FROM producto_grupos WHERE producto_id = productos.id) AS grupos FROM productos WHERE id = ?`)
+          .get(pid) as { nombre: string; grupos: number } | undefined;
+        if (!p) throw new ErrorDeNegocio("Ese platillo ya no existe; recarga la pantalla", 404);
+        // Va en $0 y sin preguntar nada: uno con opciones (tamaño, sabor) no se puede incluir así.
+        if (p.grupos) throw new ErrorDeNegocio(`${p.nombre} tiene opciones para elegir; no se puede incluir`);
+      }
+      c.prepare(`DELETE FROM categoria_incluye WHERE categoria_id = ?`).run(a.id);
+      const poner = c.prepare(`INSERT INTO categoria_incluye (categoria_id, producto_id) VALUES (?, ?)`);
+      for (const pid of ids) poner.run(a.id, pid);
+      return;
+    }
     case "categoria.mover":
       return mover("categorias", a.id, a.hacia);
     case "categoria.borrar":
@@ -305,6 +332,7 @@ function aplicar(a: Accion, yo: Empleado) {
       if (c.prepare(`SELECT 1 FROM productos WHERE categoria_id = ?`).get(a.id)) {
         throw new ErrorDeNegocio("Todavía tiene platillos; cámbialos de categoría primero", 409);
       }
+      c.prepare(`DELETE FROM categoria_incluye WHERE categoria_id = ?`).run(a.id);
       c.prepare(`DELETE FROM categorias WHERE id = ?`).run(a.id);
       return;
 

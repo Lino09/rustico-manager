@@ -154,6 +154,7 @@ export function ListaOrdenable({
   onMover,
   bebida,
   onBorrar,
+  extra,
 }: {
   items: { id: number; nombre: string; activa: boolean }[];
   nombreNuevo: string;
@@ -166,6 +167,8 @@ export function ListaOrdenable({
   bebida?: { es: (id: number) => boolean; onCambiar: (id: number, esBebida: boolean) => void };
   /** Si se da, al editar una fila aparece "Borrar" para quitarla para siempre. */
   onBorrar?: (id: number) => Promise<boolean>;
+  /** Algo más en la fila, junto a los interruptores (p. ej. qué incluye una categoría). */
+  extra?: (id: number) => ReactNode;
 }) {
   const [editando, setEditando] = useState<{ id: number; nombre: string } | null>(null);
   const [nuevo, setNuevo] = useState("");
@@ -232,6 +235,7 @@ export function ListaOrdenable({
                   onClick={() => bebida.onCambiar(it.id, !bebida.es(it.id))}
                 />
                 <Interruptor encendido={it.activa} si="Visible" no="Oculta" etiqueta={it.nombre} onClick={() => onActiva(it.id, !it.activa)} />
+                {extra?.(it.id)}
               </div>
             )}
           </li>

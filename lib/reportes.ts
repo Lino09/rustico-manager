@@ -51,6 +51,7 @@ function rango(desde: string, hasta: string) {
 
 type LineaPedida = {
   productoId: number;
+  incluido: number;
   nombre: string;
   categoria: string | null;
   precio: number;
@@ -67,7 +68,7 @@ function lineasPedidas(desdeIso: string, hastaIso: string): LineaPedida[] {
   return db()
     .prepare(
       `SELECT l.producto_id AS productoId, coalesce(p.nombre, l.nombre_producto) AS nombre, cat.nombre AS categoria,
-              l.precio_unitario_centavos AS precio, l.cantidad - l.cancelada AS cantidad,
+              l.precio_unitario_centavos AS precio, l.cantidad - l.cancelada AS cantidad, l.incluido,
               coalesce(co.origen_comanda_id, co.id) AS comandaRaiz, co.cuenta_id AS cuentaId,
               coalesce(e.nombre, '(sin mesero)') AS mesero, co.creada_en AS creadaEn
        FROM comanda_lineas l
@@ -83,8 +84,9 @@ function lineasPedidas(desdeIso: string, hastaIso: string): LineaPedida[] {
 function platillosDe(lineas: LineaPedida[]): Reporte["platillos"] {
   const porProducto = new Map<number, Reporte["platillos"][number]>();
   for (const l of lineas) {
-    const x = porProducto.get(l.productoId) ?? { productoId: l.productoId, nombre: l.nombre, categoria: l.categoria, cantidad: 0, importeCentavos: 0 };
+    const x = porProducto.get(l.productoId) ?? { productoId: l.productoId, nombre: l.nombre, categoria: l.categoria, cantidad: 0, importeCentavos: 0, incluidos: 0 };
     x.cantidad += l.cantidad;
+    if (l.incluido) x.incluidos += l.cantidad;
     x.importeCentavos += l.precio * l.cantidad;
     porProducto.set(l.productoId, x);
   }

@@ -175,7 +175,8 @@ export function contenidoCuenta(c: Cuenta): ContenidoCuenta {
     for (const l of comanda.lineas) {
       const cantidad = l.cantidad - l.cancelada;
       if (cantidad <= 0) continue;
-      const detalle = l.opciones.map((o) => o.nombre).join(", ");
+      // Lo incluido (fruta con el almuerzo) sale en $0 y dice por qué.
+      const detalle = l.incluido ? "incluido" : l.opciones.map((o) => o.nombre).join(", ");
       const clave = `${l.nombre}|${detalle}|${l.precioUnitarioCentavos}`;
       const previa = lineas.get(clave);
       if (previa) {
