@@ -12,6 +12,7 @@ import { pesos, type Empleado } from "../mesero/almacen";
 import { aCentavos, Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja } from "../admin/ui";
 import { DialogoDescuento, ListaDescuentos } from "../mesero/descuento";
 import { BotonesTraspaso, DialogoJuntar, DialogoMesa, DialogoPasar, type EnviarTraspaso } from "../mesero/traspaso";
+import { nombreCuenta } from "@/lib/formato";
 import { Cobrar } from "./cobrar";
 import { Corte, ResumenVista } from "./corte";
 import { Efectivo } from "./efectivo";
@@ -43,7 +44,6 @@ export function lineasDeCuenta(cu: Cuenta) {
   return [...m.values()];
 }
 
-const nombreCuenta = (cu: Cuenta) => (cu.nombre ? `${cu.mesa} · ${cu.nombre}` : cu.mesa);
 
 export default function AppCaja() {
   const [estado, setEstado] = useState<EstadoCaja | null>(null);

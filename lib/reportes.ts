@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "./db";
 import { ErrorDeNegocio } from "./errores";
-import { listarCuentasAbiertas, listarCuentasCerradas, type Cuenta } from "./cuentas";
+import { listarCuentasAbiertas, listarResumenesCerrados, type CuentaResumen } from "./cuentas";
 import { resumenDescuentos, resumenPersonas, resumenTurno, turnoAbierto } from "./caja";
 import { efectivoEsperado } from "./efectivo";
 import { insumosEnMinimo } from "./inventario";
@@ -171,7 +171,7 @@ export function datosCierre(turnoId: number): DatosCierre {
   if (!turno.cerradoEn) throw new ErrorDeNegocio("El turno sigue abierto: el reporte se descarga al cerrarlo", 409);
   // Hasta el cierre, incluido.
   const finIso = new Date(Date.parse(turno.cerradoEn) + 1).toISOString();
-  const cerradas = listarCuentasCerradas(turno.abiertoEn, turno.cerradoEn);
+  const cerradas = listarResumenesCerrados(turno.abiertoEn, turno.cerradoEn);
   // Lo que se pidió mientras estuvo abierto el turno.
   const lineas = lineasPedidas(turno.abiertoEn, finIso);
   return {
@@ -216,7 +216,7 @@ export function reporte(desde: string, hasta: string): Reporte {
     .prepare(`SELECT count(*) AS cantidad, coalesce(sum(monto_centavos), 0) AS montoCentavos FROM cancelaciones WHERE creada_en >= ? AND creada_en < ?`)
     .get(desdeIso, hastaIso) as Reporte["cancelaciones"];
 
-  const cerradas = listarCuentasCerradas(desdeIso, hastaIncl);
+  const cerradas = listarResumenesCerrados(desdeIso, hastaIncl);
   const conPago = cerradas.filter((cu) => cu.aPagarCentavos > 0);
 
   const porDia: Reporte["porDia"] = [];
@@ -330,7 +330,7 @@ export type FilaCorte = {
 const NOMBRE_TIPO_DESCUENTO = { porcentaje: "Porcentaje", monto: "Monto fijo", cortesia: "Cortesía" } as const;
 
 /** Las cuentas cerradas, de la primera a la última. */
-function filasCuentas(cerradas: Cuenta[]): FilaCuenta[] {
+function filasCuentas(cerradas: CuentaResumen[]): FilaCuenta[] {
   return [...cerradas].reverse().map((cu) => {
     const metodos = METODOS_PAGO.filter((m) => cu.pagos.some((p) => p.metodo === m && p.montoCentavos > 0)).map((m) => NOMBRE_METODO[m]);
     return {
@@ -348,7 +348,7 @@ function filasCuentas(cerradas: Cuenta[]): FilaCuenta[] {
   });
 }
 
-function filasDescuentos(cerradas: Cuenta[]): FilaDescuento[] {
+function filasDescuentos(cerradas: CuentaResumen[]): FilaDescuento[] {
   return cerradas
     .flatMap((cu) =>
       cu.descuentos
@@ -459,7 +459,7 @@ export type DatosPeriodo = {
 
 export function datosPeriodo(desde: string, hasta: string): DatosPeriodo {
   const { desdeIso, hastaIso, hastaIncl } = rango(desde, hasta);
-  const cerradas = listarCuentasCerradas(desdeIso, hastaIncl);
+  const cerradas = listarResumenesCerrados(desdeIso, hastaIncl);
   return {
     reporte: reporte(desde, hasta),
     cuentas: diasEntre(desde, hasta) < DIAS_CON_CUENTAS ? filasCuentas(cerradas) : null,

@@ -8,9 +8,8 @@ import { useEventos } from "@/lib/cliente/use-eventos";
 import type { Empleado } from "../mesero/almacen";
 import { Entrada } from "../mesero/entrada";
 import { VistaConteo } from "./conteo";
+import { hora } from "@/lib/formato";
 
-const hora = (iso: string) =>
-  new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
 
 function Insignia({ impresion }: { impresion: Impresion | null }) {
   if (!impresion) return null;

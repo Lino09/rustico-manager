@@ -6,8 +6,8 @@ import { ErrorDeNegocio } from "./errores";
 import { saldoDeCuenta } from "./cuentas";
 import { publicar } from "./eventos";
 import { TIPOS_DESCUENTO } from "./descuentos-calculo";
+import { pesos } from "./formato";
 
-const pesos = (c: number) => (c / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 const id = z.number().int().positive();
 
 /** Campos de "dar un descuento" (caja y mesero; el mesero además manda quién autoriza). */

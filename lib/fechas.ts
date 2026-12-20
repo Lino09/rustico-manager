@@ -21,16 +21,37 @@ const formato = new Intl.DateTimeFormat("en-US", {
   second: "2-digit",
 });
 
-/** Año, mes, día, hora y minuto locales de un instante. */
-export function partesLocales(ms: number) {
+/** Lo que da Intl (lento: se usa sólo para llenar `desfases`). */
+function partesConIntl(ms: number) {
   const p = Object.fromEntries(formato.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
   return { y: Number(p.year), m: Number(p.month), d: Number(p.day), h: Number(p.hour), min: Number(p.minute), s: Number(p.second) };
 }
 
-/** Diferencia entre la hora local y UTC en ese instante (negativa en México). */
+/**
+ * Diferencia entre la hora local y UTC (negativa en México), por cuarto de hora. Todas las zonas
+ * cambian de horario en un cuarto de hora exacto y sus diferencias son múltiplos de 15 minutos,
+ * así que dentro de un cuarto no cambia. Calcularla con Intl en cada instante hacía lentos los
+ * reportes largos (una vez por platillo y por pago); así se calcula una vez por cuarto de hora.
+ */
+const CUARTO_MS = 900_000;
+const desfases = new Map<number, number>();
 function desfase(ms: number): number {
-  const p = partesLocales(ms);
-  return Date.UTC(p.y, p.m - 1, p.d, p.h, p.min, p.s) - Math.floor(ms / 1000) * 1000;
+  const cuarto = Math.floor(ms / CUARTO_MS);
+  let d = desfases.get(cuarto);
+  if (d === undefined) {
+    if (desfases.size > 100_000) desfases.clear();
+    const inicio = cuarto * CUARTO_MS;
+    const p = partesConIntl(inicio);
+    d = Date.UTC(p.y, p.m - 1, p.d, p.h, p.min, p.s) - inicio;
+    desfases.set(cuarto, d);
+  }
+  return d;
+}
+
+/** Año, mes, día, hora y minuto locales de un instante. */
+export function partesLocales(ms: number) {
+  const t = new Date(Math.floor(ms / 1000) * 1000 + desfase(ms));
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), h: t.getUTCHours(), min: t.getUTCMinutes(), s: t.getUTCSeconds() };
 }
 
 const aTexto = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;

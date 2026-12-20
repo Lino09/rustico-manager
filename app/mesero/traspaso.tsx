@@ -4,11 +4,10 @@ import { useEffect, useState } from "react";
 import type { Cuenta } from "@/lib/cuentas";
 import { nuevoUuid, pesos, type Mesa } from "./almacen";
 import { useEscape } from "@/lib/use-escape";
+import { nombreCuenta } from "@/lib/formato";
 
 /** Manda la acción (cada pantalla a su API). null si salió bien. */
 export type EnviarTraspaso = (cuerpo: Record<string, unknown>) => Promise<{ error: string } | null>;
-
-export const nombreCuenta = (cu: Cuenta) => (cu.nombre ? `${cu.mesa} · ${cu.nombre}` : cu.mesa);
 
 function Dialogo({ titulo, subtitulo, onCerrar, children }: { titulo: string; subtitulo: string; onCerrar: () => void; children: React.ReactNode }) {
   useEscape(onCerrar);

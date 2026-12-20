@@ -60,6 +60,29 @@ test("con horario de verano el día de negocio dura 23 o 25 horas (Nueva York)",
   assert.equal(r.hora, 12, "16:00 UTC en julio = 12:00 EDT");
 });
 
+test("la hora local (con el desfase guardado por cuarto de hora) es la misma que da Intl, en zonas raras y en los cambios de horario", () => {
+  // Todo 2026, cada 7 minutos: el principio y el final de cada minuto revisado.
+  const codigo = `(() => {
+    const fmt = new Intl.DateTimeFormat("en-US", { timeZone: process.env.RESTAURANTE_TZ, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const intl = (ms) => { const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return [+p.year, +p.month, +p.day, +p.hour, +p.minute, +p.second].join(","); };
+    const propia = (ms) => { const p = f.partesLocales(ms); return [p.y, p.m, p.d, p.h, p.min, p.s].join(","); };
+    let revisados = 0;
+    const malos = [];
+    for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2027, 0, 1); t += 420_000)
+      for (const x of [t, t + 59_999]) {
+        revisados++;
+        if (intl(x) !== propia(x)) malos.push([new Date(x).toISOString(), intl(x), propia(x)]);
+      }
+    return { revisados, malos: malos.slice(0, 5) };
+  })()`;
+  // Con horario de verano, con media hora (Terranova, Lord Howe cambia sólo 30 min) y con 45 min (Nepal, Chatham).
+  for (const zona of ["America/Mexico_City", "America/New_York", "America/St_Johns", "Australia/Lord_Howe", "Asia/Kathmandu", "Pacific/Chatham"]) {
+    const r = enZona(zona, codigo);
+    assert.ok(r.revisados > 140_000, zona);
+    assert.deepEqual(r.malos, [], `${zona}: la hora no coincide con Intl`);
+  }
+});
+
 test("fechas: validar, sumar y restar días", () => {
   assert.ok(f.esFecha("2028-02-29"), "bisiesto");
   for (const mala of ["2026-02-29", "2026-13-01", "2026-1-01", "hoy", "2026-12-03T00:00"]) assert.ok(!f.esFecha(mala), mala);

@@ -5,12 +5,13 @@ import "server-only";
 
 import { db } from "./db";
 import { ErrorDeNegocio } from "./errores";
-import { cuentaPorId, listarCuentasAbiertasEntre, type Cuenta } from "./cuentas";
+import { cuentaPorId, listarCuentasAbiertasEntre, type CuentaResumen } from "./cuentas";
 import { NOMBRE_METODO } from "./caja-tipos";
 import { diaDeNegocio, esFecha, rangoDeDias, ZONA } from "./fechas";
 import { renderizar } from "./impresion/plantillas";
 import { renglonesDeTicket } from "./impresion/salida";
 import { TIPOS_CAJA } from "./impresion/cola";
+import { nombreCuenta } from "./formato";
 import type { CuentaDelDia, CuentaHistorial, DiaHistorial, MovimientoCuenta, TicketHistorial } from "./historial-tipos";
 
 type FilaTrabajo = {
@@ -68,17 +69,15 @@ function ticket(f: FilaTrabajo): TicketHistorial {
   };
 }
 
-const nombreDe = (c: { mesa: string; nombre: string | null }) => (c.nombre ? `${c.mesa} · ${c.nombre}` : c.mesa);
-
 function nombresDeCuentas(ids: number[]): Map<number, string> {
   if (!ids.length) return new Map();
   const filas = db()
     .prepare(`SELECT cu.id, m.nombre AS mesa, cu.nombre FROM cuentas cu JOIN mesas m ON m.id = cu.mesa_id WHERE cu.id IN (SELECT value FROM json_each(?))`)
     .all(JSON.stringify(ids)) as { id: number; mesa: string; nombre: string | null }[];
-  return new Map(filas.map((f) => [f.id, nombreDe(f)]));
+  return new Map(filas.map((f) => [f.id, nombreCuenta(f)]));
 }
 
-function resumen(cuentas: Cuenta[]): CuentaDelDia[] {
+function resumen(cuentas: CuentaResumen[]): CuentaDelDia[] {
   const unidas = new Map<number, number>();
   if (cuentas.length) {
     const filas = db()
@@ -91,7 +90,7 @@ function resumen(cuentas: Cuenta[]): CuentaDelDia[] {
     const unidaA = unidas.get(c.id);
     return {
       id: c.id,
-      nombre: nombreDe(c),
+      nombre: nombreCuenta(c),
       mesero: c.mesero,
       estado: c.estado,
       abiertaEn: c.abiertaEn,

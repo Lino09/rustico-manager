@@ -2,11 +2,11 @@ import "server-only";
 import { db } from "./db";
 import { ErrorDeNegocio } from "./errores";
 import type { MovimientoCaja } from "./caja-tipos";
+import { pesos } from "./formato";
 
 // Efectivo del cajón: lo que debe haber y lo que se saca o mete a medio turno.
 // Aparte de caja.ts para que inventario (compras pagadas del cajón) lo use sin ciclos.
 
-const pesos = (c: number) => (c / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 
 export function turnoAbiertoId(): number | null {
   return (db().prepare(`SELECT id FROM turnos WHERE cerrado_en IS NULL`).get() as { id: number } | undefined)?.id ?? null;
