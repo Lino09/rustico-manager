@@ -46,38 +46,83 @@ export type Cuenta = {
 
 type FilaCuenta = Omit<Cuenta, "comandas" | "totalCentavos" | "descuentos" | "descuentoCentavos" | "aPagarCentavos" | "pagos" | "pagadoCentavos" | "pendienteCentavos">;
 
-function cuentasDonde(where: string, ...args: unknown[]): Cuenta[] {
-  const filas = db()
+/**
+ * Una cuenta sin sus rondas: lo que necesitan los reportes, el corte y el historial. Armar las
+ * rondas con sus platillos y opciones es lo caro, y en un reporte de meses son decenas de miles.
+ */
+export type CuentaResumen = Omit<Cuenta, "comandas">;
+
+function filasDonde(where: string, args: unknown[]): FilaCuenta[] {
+  return db()
     .prepare(
       `SELECT cu.id, cu.mesa_id AS mesaId, m.nombre AS mesa, cu.nombre, cu.estado, cu.abierta_en AS abiertaEn, cu.cerrada_en AS cerradaEn, e.nombre AS mesero, cu.personas
        FROM cuentas cu JOIN mesas m ON m.id = cu.mesa_id LEFT JOIN empleados e ON e.id = cu.abierta_por
        WHERE ${where}`,
     )
     .all(...args) as FilaCuenta[];
+}
+
+/** Totales, descuentos y pagos de una cuenta (`lineas`: las de sus rondas vivas, para las cortesías). */
+function conSaldos(c: FilaCuenta, totalCentavos: number, filasDesc: FilaDescuento[], lineas: LineaDescontable[], ps: Pago[]): CuentaResumen {
+  const d = calcularDescuentos(totalCentavos, filasDesc, lineas);
+  const pagadoCentavos = ps.reduce((s, p) => s + p.montoCentavos, 0);
+  const aPagarCentavos = totalCentavos - d.descuentoCentavos;
+  return {
+    ...c,
+    totalCentavos,
+    descuentos: d.descuentos,
+    descuentoCentavos: d.descuentoCentavos,
+    aPagarCentavos,
+    pagos: ps,
+    pagadoCentavos,
+    pendienteCentavos: aPagarCentavos - pagadoCentavos,
+  };
+}
+
+function cuentasDonde(where: string, ...args: unknown[]): Cuenta[] {
+  const filas = filasDonde(where, args);
   const ids = filas.map((c) => c.id);
   const comandas = comandasDeCuentas(ids);
   const pagos = pagosDeCuentas(ids);
   const descuentos = filasDescuento(ids);
   return filas.map((c) => {
     const cs = comandas.get(c.id) ?? [];
-    const ps = pagos.get(c.id) ?? [];
     const totalCentavos = cs.reduce((s, x) => s + x.totalCentavos, 0);
     const lineas = cs.filter((x) => x.estado !== "cancelada").flatMap((x) => x.lineas);
-    const d = calcularDescuentos(totalCentavos, descuentos.get(c.id) ?? [], lineas);
-    const pagadoCentavos = ps.reduce((s, p) => s + p.montoCentavos, 0);
-    const aPagarCentavos = totalCentavos - d.descuentoCentavos;
-    return {
-      ...c,
-      comandas: cs,
-      totalCentavos,
-      descuentos: d.descuentos,
-      descuentoCentavos: d.descuentoCentavos,
-      aPagarCentavos,
-      pagos: ps,
-      pagadoCentavos,
-      pendienteCentavos: aPagarCentavos - pagadoCentavos,
-    };
+    return { ...conSaldos(c, totalCentavos, descuentos.get(c.id) ?? [], lineas, pagos.get(c.id) ?? []), comandas: cs };
   });
+}
+
+/** Lo mismo que `cuentasDonde` sin armar las rondas: los totales salen de la base y los platillos sólo se leen si hay descuentos. */
+function resumenesDonde(where: string, ...args: unknown[]): CuentaResumen[] {
+  const filas = filasDonde(where, args);
+  const ids = filas.map((c) => c.id);
+  if (!ids.length) return [];
+  const conexion = db();
+  const totales = new Map(
+    (
+      conexion
+        .prepare(`SELECT cuenta_id AS id, sum(total_centavos) AS total FROM comandas WHERE cuenta_id IN (SELECT value FROM json_each(?)) GROUP BY cuenta_id`)
+        .all(JSON.stringify(ids)) as { id: number; total: number }[]
+    ).map((t) => [t.id, t.total]),
+  );
+  const pagos = pagosDeCuentas(ids);
+  const descuentos = filasDescuento(ids);
+  const lineas = new Map<number, LineaDescontable[]>();
+  if (descuentos.size) {
+    const filasLinea = conexion
+      .prepare(
+        `SELECT co.cuenta_id AS cuentaId, l.id, l.nombre_producto AS nombre, l.precio_unitario_centavos AS precioUnitarioCentavos, l.cantidad, l.cancelada
+         FROM comanda_lineas l JOIN comandas co ON co.id = l.comanda_id
+         WHERE co.estado != 'cancelada' AND co.cuenta_id IN (SELECT value FROM json_each(?)) ORDER BY l.id`,
+      )
+      .all(JSON.stringify([...descuentos.keys()])) as (LineaDescontable & { cuentaId: number })[];
+    for (const { cuentaId, ...l } of filasLinea) {
+      if (!lineas.has(cuentaId)) lineas.set(cuentaId, []);
+      lineas.get(cuentaId)!.push(l);
+    }
+  }
+  return filas.map((c) => conSaldos(c, totales.get(c.id) ?? 0, descuentos.get(c.id) ?? [], lineas.get(c.id) ?? [], pagos.get(c.id) ?? []));
 }
 
 /** Descuentos vigentes (no quitados) de varias cuentas. */
@@ -108,17 +153,19 @@ export function listarCuentasAbiertas(): Cuenta[] {
  * pagaron nada por ser cortesía completa), la más reciente primero.
  */
 export function listarCuentasCerradas(desde: string, hasta: string | null = null): Cuenta[] {
-  return cuentasDonde(
-    `cu.estado = 'cerrada' AND cu.cerrada_en >= ? AND (? IS NULL OR cu.cerrada_en <= ?) ORDER BY cu.cerrada_en DESC, cu.id DESC`,
-    desde,
-    hasta,
-    hasta,
-  );
+  return cuentasDonde(DONDE_CERRADAS, desde, hasta, hasta);
+}
+
+const DONDE_CERRADAS = `cu.estado = 'cerrada' AND cu.cerrada_en >= ? AND (? IS NULL OR cu.cerrada_en <= ?) ORDER BY cu.cerrada_en DESC, cu.id DESC`;
+
+/** Como `listarCuentasCerradas`, sin las rondas: para reportes y cortes. */
+export function listarResumenesCerrados(desde: string, hasta: string | null = null): CuentaResumen[] {
+  return resumenesDonde(DONDE_CERRADAS, desde, hasta, hasta);
 }
 
 /** Cuentas que se abrieron entre dos instantes [desde, hasta), en el orden en que se abrieron (historial de Admin). */
-export function listarCuentasAbiertasEntre(desdeIso: string, hastaIso: string): Cuenta[] {
-  return cuentasDonde(`cu.abierta_en >= ? AND cu.abierta_en < ? ORDER BY cu.abierta_en, cu.id`, desdeIso, hastaIso);
+export function listarCuentasAbiertasEntre(desdeIso: string, hastaIso: string): CuentaResumen[] {
+  return resumenesDonde(`cu.abierta_en >= ? AND cu.abierta_en < ? ORDER BY cu.abierta_en, cu.id`, desdeIso, hastaIso);
 }
 
 export function cuentaPorId(id: number): Cuenta | undefined {

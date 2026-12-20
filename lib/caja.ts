@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "./db";
 import type { Empleado } from "./auth";
 import { ErrorDeNegocio } from "./comandas";
-import { imprimirCuenta, listarCuentasAbiertas, listarCuentasCerradas, NOMBRE_RESTAURANTE, saldoDeCuenta, type Cuenta } from "./cuentas";
+import { imprimirCuenta, listarCuentasAbiertas, listarCuentasCerradas, listarResumenesCerrados, NOMBRE_RESTAURANTE, saldoDeCuenta, type Cuenta, type CuentaResumen } from "./cuentas";
 import { CamposDescuento, darDescuento, quitarDescuento } from "./descuentos";
 import { AccionesTraspaso, ejecutarTraspaso } from "./traspasos";
 import { anularMovimientoCaja, efectivoEsperado, movimientosDeTurno, registrarMovimientoCaja } from "./efectivo";
@@ -13,9 +13,9 @@ import { respaldar } from "./db/respaldo.mjs";
 import type { ContenidoCorte } from "./impresion/plantillas";
 import { METODOS_PAGO, NOMBRES_TURNO, type ResumenPersonas, type ResumenTurno, type Turno } from "./caja-tipos";
 import { insumosEnMinimo } from "./inventario";
+import { pesos } from "./formato";
 
 const ahora = () => new Date().toISOString();
-const pesos = (c: number) => (c / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 
 // ---------- Acciones ----------
 
@@ -142,7 +142,7 @@ export function resumenTurno(turnoId: number, conAbiertas = true): ResumenTurno 
     diferenciaCentavos: turno.efectivoContadoCentavos == null ? null : turno.efectivoContadoCentavos - efectivoEsperadoCentavos,
     cancelaciones,
     ...(() => {
-      const cerradas = listarCuentasCerradas(turno.abiertoEn, turno.cerradoEn);
+      const cerradas = listarResumenesCerrados(turno.abiertoEn, turno.cerradoEn);
       return { descuentos: resumenDescuentos(cerradas), personas: resumenPersonas(cerradas.filter((c) => c.aPagarCentavos > 0)) };
     })(),
     anulados,
@@ -153,7 +153,7 @@ export function resumenTurno(turnoId: number, conAbiertas = true): ResumenTurno 
   };
 }
 
-export function resumenPersonas(cuentas: Cuenta[]): ResumenPersonas {
+export function resumenPersonas(cuentas: CuentaResumen[]): ResumenPersonas {
   const con = cuentas.filter((c) => c.personas);
   return {
     personas: con.reduce((s, c) => s + c.personas!, 0),
@@ -162,7 +162,7 @@ export function resumenPersonas(cuentas: Cuenta[]): ResumenPersonas {
   };
 }
 
-export function resumenDescuentos(cerradas: Cuenta[]): ResumenTurno["descuentos"] {
+export function resumenDescuentos(cerradas: CuentaResumen[]): ResumenTurno["descuentos"] {
   const porMotivo = new Map<string, { motivo: string; veces: number; montoCentavos: number }>();
   let descuentoCentavos = 0;
   let cortesiaCentavos = 0;

@@ -5,8 +5,8 @@ import { MOTIVOS_MOVIMIENTO, type MovimientoCaja, type ResumenTurno } from "@/li
 import { nuevoUuid, pesos } from "../mesero/almacen";
 import { aCentavos, BotonConfirmar, Campo, claseBotonPrincipal, claseBotonSecundario, claseInput } from "../admin/ui";
 import type { HacerCaja } from "./app-caja";
+import { hora } from "@/lib/formato";
 
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
 type Tipo = MovimientoCaja["tipo"];
 
 /** Pestaña "Efectivo": cuánto debe haber en el cajón, sacar o meter dinero, y lo que ya se movió. */

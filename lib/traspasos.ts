@@ -9,12 +9,12 @@ import { saldoDeCuenta } from "./cuentas";
 import { publicar } from "./eventos";
 import { despertarColaImpresion } from "./impresion/senal";
 import type { ContenidoTraspaso } from "./impresion/plantillas";
+import { nombreCuenta, pesos } from "./formato";
 
 // Mover lo pedido entre cuentas: pasar platillos, cambiar de mesa y juntar cuentas.
 // Nada de esto cambia lo que se cocina ni el inventario; sólo a qué cuenta (y mesa) va.
 
 const ahora = () => new Date().toISOString();
-const pesos = (c: number) => (c / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 const id = z.number().int().positive();
 
 export const AccionesTraspaso = [
@@ -42,7 +42,6 @@ export type AccionTraspaso = z.infer<(typeof AccionesTraspaso)[number]>;
 type FilaCuenta = { id: number; mesaId: number; mesa: string; nombre: string | null; estado: string; abiertaPor: number | null };
 type Resultado = { cuentas: number[]; comandas: number[]; imprimio: boolean; destinoId: number };
 
-const nombreDe = (c: FilaCuenta) => (c.nombre ? `${c.mesa} · ${c.nombre}` : c.mesa);
 
 /** Ejecuta el traspaso en una transacción y avisa a todos. Devuelve la cuenta donde quedó todo. */
 export function ejecutarTraspaso(a: AccionTraspaso, yo: Empleado): { cuentaId: number } {
@@ -75,7 +74,7 @@ function cuentaAbierta(cuentaId: number): FilaCuenta {
     )
     .get(cuentaId) as FilaCuenta | undefined;
   if (!c) throw new ErrorDeNegocio("Esa cuenta no existe", 404);
-  if (c.estado !== "abierta") throw new ErrorDeNegocio(`La cuenta de ${nombreDe(c)} ya está cerrada; recarga la pantalla`, 409);
+  if (c.estado !== "abierta") throw new ErrorDeNegocio(`La cuenta de ${nombreCuenta(c)} ya está cerrada; recarga la pantalla`, 409);
   return c;
 }
 
@@ -256,7 +255,7 @@ function pasarPlatillos(a: Extract<AccionTraspaso, { accion: "traspaso.platillos
   const saldo = saldoDeCuenta(origen.id);
   if (saldo.pendienteCentavos < 0) {
     throw new ErrorDeNegocio(
-      `En ${nombreDe(origen)} ya pagaron ${pesos(saldo.pagadoCentavos)}; sin esos platillos quedaría pagado de más. Anula un pago primero.`,
+      `En ${nombreCuenta(origen)} ya pagaron ${pesos(saldo.pagadoCentavos)}; sin esos platillos quedaría pagado de más. Anula un pago primero.`,
       409,
     );
   }
@@ -270,7 +269,7 @@ function pasarPlatillos(a: Extract<AccionTraspaso, { accion: "traspaso.platillos
     [...piezas].map(([lineaId, cantidad]) => ({ lineaId, cantidad, nombre: porId.get(lineaId)!.nombre })),
     yo,
   );
-  const imprimio = avisarCocina(nombreDe(origen), nombreDe(destino), pendientesDeCocina(conMesaNueva), yo);
+  const imprimio = avisarCocina(nombreCuenta(origen), nombreCuenta(destino), pendientesDeCocina(conMesaNueva), yo);
   return { cuentas: [origen.id, destino.id], comandas: tocadas, imprimio, destinoId: destino.id };
 }
 
@@ -292,7 +291,7 @@ function cambiarMesa(a: Extract<AccionTraspaso, { accion: "traspaso.mesa" }>, yo
 
   const destino = cuentaAbierta(cu.id);
   registrar("mesa", a.envioId, cu, destino, mesa.id, null, yo);
-  const imprimio = avisarCocina(nombreDe(cu), nombreDe(destino), pendientesDeCocina(comandas), yo);
+  const imprimio = avisarCocina(nombreCuenta(cu), nombreCuenta(destino), pendientesDeCocina(comandas), yo);
   return { cuentas: [cu.id], comandas, imprimio, destinoId: cu.id };
 }
 
@@ -317,6 +316,6 @@ function juntar(a: Extract<AccionTraspaso, { accion: "traspaso.juntar" }>, yo: E
     .run(ahora(), yo.id, destino.id, otra.id);
 
   registrar("juntar", a.envioId, otra, destino, destino.mesaId, null, yo);
-  const imprimio = otra.mesaId !== destino.mesaId && avisarCocina(nombreDe(otra), nombreDe(destino), pendientesDeCocina(comandas), yo);
+  const imprimio = otra.mesaId !== destino.mesaId && avisarCocina(nombreCuenta(otra), nombreCuenta(destino), pendientesDeCocina(comandas), yo);
   return { cuentas: [otra.id, destino.id], comandas, imprimio, destinoId: destino.id };
 }

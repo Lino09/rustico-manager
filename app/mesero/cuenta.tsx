@@ -8,8 +8,8 @@ import { Autoriza, autorizacionLista, SUPERVISORES, type Autorizacion } from "./
 import { DialogoDescuento, ListaDescuentos } from "./descuento";
 import { BotonesTraspaso, DialogoJuntar, DialogoMesa, DialogoPasar } from "./traspaso";
 import { useEscape } from "@/lib/use-escape";
+import { hora } from "@/lib/formato";
 
-const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** POST a /api/comandas/acciones. Devuelve null si salió bien, o el error. */
 async function accionComanda(cuerpo: Record<string, unknown>): Promise<{ error: string; status: number; autorizacion?: boolean } | null> {

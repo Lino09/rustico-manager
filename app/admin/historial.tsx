@@ -2,12 +2,9 @@
 
 import { useEffect, useState } from "react";
 import type { CuentaDelDia, CuentaHistorial, DiaHistorial, Renglon, TicketHistorial } from "@/lib/historial-tipos";
-import { pesos } from "../mesero/almacen";
+import { hora, pesos } from "@/lib/formato";
 import { claseInput, Hoja } from "./ui";
 
-/** Hora en la zona del restaurante (la de los tickets), aunque el dispositivo tenga otra. */
-const hora = (iso: string, zona: string | undefined) =>
-  new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: zona });
 
 /** Las fechas son días del restaurante ("AAAA-MM-DD"); se muestran sin cambiar de zona. */
 const textoFecha = (f: string) =>

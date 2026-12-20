@@ -23,6 +23,13 @@ function textoPeriodo(desde: string, hasta: string): string {
     : `${fecha(desde, { day: "numeric", month: "short" })} al ${fecha(hasta, { day: "numeric", month: "short", year: "numeric" })}`;
 }
 
+/** Para el botón: "15 dic" o "12 – 15 dic". */
+function textoPeriodoCorto(desde: string, hasta: string): string {
+  const corto = (f: string) => fecha(f, { day: "numeric", month: "short" });
+  if (desde === hasta) return corto(desde);
+  return desde.slice(0, 7) === hasta.slice(0, 7) ? `${fecha(desde, { day: "numeric" })} – ${corto(hasta)}` : `${corto(desde)} – ${corto(hasta)}`;
+}
+
 const diasDelPeriodo = (desde: string, hasta: string) => Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000) + 1;
 
 const momento = (iso: string) =>
@@ -82,6 +89,8 @@ export function Reportes({ avisar, onSinSesion }: { avisar: (t: string, error?: 
   const [error, setError] = useState<string | null>(null);
   const [vuelta, setVuelta] = useState(0);
   const [otras, setOtras] = useState(false);
+  /** En "Elegir fechas": un solo día o un rango. */
+  const [unDia, setUnDia] = useState(true);
   const [desdeTxt, setDesdeTxt] = useState("");
   const [hastaTxt, setHastaTxt] = useState("");
   const [todosPlatillos, setTodosPlatillos] = useState(false);
@@ -113,10 +122,13 @@ export function Reportes({ avisar, onSinSesion }: { avisar: (t: string, error?: 
     if (reporte && !desdeTxt) {
       setDesdeTxt(reporte.desde);
       setHastaTxt(reporte.hasta);
+      setUnDia(reporte.desde === reporte.hasta);
     }
   };
   const verOtras = () => {
-    if (!desdeTxt || !hastaTxt) return avisar("Elige las dos fechas", true);
+    if (!desdeTxt) return avisar(unDia ? "Elige el día" : "Elige desde qué día", true);
+    if (unDia) return setSel({ desde: desdeTxt, hasta: desdeTxt });
+    if (!hastaTxt) return avisar("Elige hasta qué día", true);
     if (hastaTxt < desdeTxt) return avisar("La fecha final es antes que la inicial", true);
     setSel({ desde: desdeTxt, hasta: hastaTxt });
   };
@@ -147,23 +159,42 @@ export function Reportes({ avisar, onSinSesion }: { avisar: (t: string, error?: 
           onClick={() => (otras ? setOtras(false) : abrirOtras())}
           className="rounded-full px-4 py-2 text-sm font-semibold ring-1 ring-stone-300 aria-pressed:bg-stone-900 aria-pressed:text-stone-50 aria-pressed:ring-stone-900"
         >
-          Otras fechas
+          {"periodo" in sel ? "Elegir fechas" : textoPeriodoCorto(sel.desde, sel.hasta)}
         </button>
       </div>
 
       {otras && (
-        <div className="flex flex-wrap items-end gap-3 rounded-2xl bg-superficie p-4 ring-1 ring-stone-200">
-          <label className="block">
-            <span className="mb-1 block text-sm font-semibold text-stone-700">Desde</span>
-            <input type="date" value={desdeTxt} max={r?.hoy} onChange={(e) => setDesdeTxt(e.target.value)} className={claseInput} />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-sm font-semibold text-stone-700">Hasta</span>
-            <input type="date" value={hastaTxt} max={r?.hoy} onChange={(e) => setHastaTxt(e.target.value)} className={claseInput} />
-          </label>
-          <button onClick={verOtras} className={claseBotonPrincipal}>
-            Ver
-          </button>
+        <div className="space-y-3 rounded-2xl bg-superficie p-4 ring-1 ring-stone-200" aria-label="Elegir fechas" role="group">
+          <div className="flex gap-2" role="group" aria-label="Cuántos días">
+            {[
+              [true, "Un día"],
+              [false, "Varios días"],
+            ].map(([v, nombre]) => (
+              <button
+                key={String(v)}
+                aria-pressed={unDia === v}
+                onClick={() => setUnDia(v as boolean)}
+                className="rounded-full px-4 py-2 text-sm font-semibold ring-1 ring-stone-300 aria-pressed:bg-orange-700 aria-pressed:text-white aria-pressed:ring-orange-700"
+              >
+                {nombre}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="block">
+              <span className="mb-1 block text-sm font-semibold text-stone-700">{unDia ? "Día" : "Desde"}</span>
+              <input type="date" value={desdeTxt} max={r?.hoy} onChange={(e) => setDesdeTxt(e.target.value)} className={claseInput} />
+            </label>
+            {!unDia && (
+              <label className="block">
+                <span className="mb-1 block text-sm font-semibold text-stone-700">Hasta</span>
+                <input type="date" value={hastaTxt} min={desdeTxt || undefined} max={r?.hoy} onChange={(e) => setHastaTxt(e.target.value)} className={claseInput} />
+              </label>
+            )}
+            <button onClick={verOtras} className={claseBotonPrincipal}>
+              Ver
+            </button>
+          </div>
         </div>
       )}
 

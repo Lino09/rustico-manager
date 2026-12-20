@@ -250,6 +250,8 @@ npm run impresora-falsa  # impresora de mentira en el puerto 9100; los tickets s
 
 - Las pruebas también cubren lo que pasa en un servicio de verdad: el servidor que se cae de golpe a media impresión, la impresora apagada o sin papel (`pruebas/reinicio.test.mjs`) y una actualización que no compila o no arranca (`pruebas/actualizar.test.mjs`, con un repositorio de git de mentira).
 
+- Con volumen: `pruebas/carga.test.mjs` siembra dos meses de ventas (unas 7 mil cuentas, con descuentos) y revisa que caja, cocina, reportes, PDF e historial sigan rápidos y que los reportes cuadren con las cuentas completas. Para medir a mano con más datos, siembra una copia: `node pruebas/sembrar.mjs /tmp/prueba.db 365 120` (la base tiene que estar migrada y con empleados; se niega a sembrar `data/comandas.db`).
+
 - Las pruebas (`pruebas/*.test.mjs`, con `node --test`) no tocan `data/comandas.db`: `scripts/probar.mjs` crea una base nueva con empleados de prueba y el menú, levanta el servidor en el puerto 3299 y la borra al terminar. No se corren en el servidor del restaurante.
 
 - Next.js 16 (App Router), React 19, Tailwind 4, SQLite con better-sqlite3 (`data/comandas.db`, no se sube a git).
