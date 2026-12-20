@@ -290,8 +290,14 @@ export default function PantallaCocina() {
                   <Insignia impresion={c.impresion} />
                 </div>
                 <ul className="mt-3 space-y-1.5 border-t border-dashed border-stone-300 pt-3">
-                  {c.lineas.map((l) => (
+                  {/* Lo incluido (fruta, café con el almuerzo) al final, en su sección, como en el ticket. */}
+                  {[...c.lineas.filter((l) => !l.incluido), ...c.lineas.filter((l) => l.incluido)].map((l, i, todas) => (
                     <li key={l.id} className={l.cancelada >= l.cantidad ? "text-stone-400 line-through" : ""}>
+                      {l.incluido && !todas[i - 1]?.incluido && (
+                        <span className="mt-2 mb-1 block border-t border-dashed border-stone-300 pt-2 text-sm font-bold tracking-widest text-stone-600 uppercase no-underline">
+                          Incluye
+                        </span>
+                      )}
                       <span className="text-lg font-bold">
                         {l.cantidad - l.cancelada || l.cantidad} × {l.nombre}
                       </span>

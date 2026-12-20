@@ -198,6 +198,7 @@ export function VistaMesa({
                             <span className="font-medium">
                               {quedan || l.cantidad} × {l.nombre}
                             </span>
+                            {l.incluido && <span className="ml-2 rounded bg-green-100 px-1.5 py-0.5 text-xs font-semibold text-green-900">incluido</span>}
                             {l.opciones.length > 0 && <span className="block pl-5 text-sm font-semibold">{l.opciones.map((o) => o.nombre).join(" · ")}</span>}
                             {l.notas && <span className="block pl-5 text-sm text-orange-700">» {l.notas}</span>}
                             {l.cancelada > 0 && quedan > 0 && <span className="block pl-5 text-xs font-semibold text-red-700">{l.cancelada} cancelado(s)</span>}

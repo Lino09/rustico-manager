@@ -234,8 +234,8 @@ function pasarPlatillos(a: Extract<AccionTraspaso, { accion: "traspaso.platillos
       } else {
         const { lastInsertRowid: copia } = conexion
           .prepare(
-            `INSERT INTO comanda_lineas (comanda_id, producto_id, nombre_producto, precio_unitario_centavos, cantidad, notas, origen_linea_id)
-             SELECT ?, producto_id, nombre_producto, precio_unitario_centavos, ?, notas, coalesce(origen_linea_id, id) FROM comanda_lineas WHERE id = ?`,
+            `INSERT INTO comanda_lineas (comanda_id, producto_id, nombre_producto, precio_unitario_centavos, cantidad, notas, origen_linea_id, incluido)
+             SELECT ?, producto_id, nombre_producto, precio_unitario_centavos, ?, notas, coalesce(origen_linea_id, id), incluido FROM comanda_lineas WHERE id = ?`,
           )
           .run(nueva, k, l.id);
         conexion

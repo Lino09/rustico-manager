@@ -16,6 +16,7 @@ import {
 } from "./almacen";
 import { Entrada } from "./entrada";
 import { HojaOpciones } from "./hoja-opciones";
+import { DialogoIncluye, type Incluido } from "./incluye";
 import { esMesaParaLlevar, VistaMesa } from "./cuenta";
 import type { Cuenta } from "@/lib/cuentas";
 import { etiquetasDe, faltaPara, indexar, normalizar, precioUnitario } from "./menu";
@@ -43,6 +44,8 @@ export default function AppMesero() {
   // ---------- Catálogo (mesas y menú), con copia local para cuando no hay red ----------
   const [catalogo, setCatalogo] = useState(() => almacen.catalogo());
   const [errorCatalogo, setErrorCatalogo] = useState(false);
+  /** Antes de enviar: confirmar lo que incluyen los platillos (fruta y café con el almuerzo). */
+  const [preguntarIncluye, setPreguntarIncluye] = useState<Incluido[] | null>(null);
 
   const cargarCatalogo = useCallback(() => {
     Promise.all([
@@ -224,6 +227,18 @@ export default function AppMesero() {
     0,
   );
   const personas = Math.min(99, pedido.personas ?? personasAuto);
+  // Lo que incluyen los platillos pedidos: uno por platillo de cada categoría que lo incluye.
+  const incluidosSugeridos: Incluido[] = (() => {
+    const cuantos = new Map<number, number>();
+    const categorias = new Map((catalogo?.categorias ?? []).map((c) => [c.id, c.incluye ?? []]));
+    for (const l of pedido.lineas) {
+      for (const id of categorias.get(productoPorId.get(l.productoId)?.categoriaId ?? -1) ?? []) cuantos.set(id, (cuantos.get(id) ?? 0) + l.cantidad);
+    }
+    return [...cuantos]
+      .map(([id, cantidad]) => ({ producto: productoPorId.get(id), cantidad }))
+      .filter((x) => x.producto && !x.producto.agotado && x.producto.grupos.length === 0)
+      .map((x) => ({ productoId: x.producto!.id, nombre: x.producto!.nombre, cantidad: x.cantidad }));
+  })();
   const destino = pedido.cuenta?.tipo ?? "mesa";
   const esPrimeraRonda =
     destino === "nueva" || (destino === "mesa" && pedido.mesaId != null && cuentas !== null && cuentasDe(pedido.mesaId).length === 0);
@@ -357,7 +372,14 @@ export default function AppMesero() {
     }
   }, [conectado, intentarEnvio]);
 
-  const enviar = () => {
+  /** Si los platillos incluyen algo (fruta con el almuerzo), primero se pregunta cuántos. */
+  const pedirEnvio = () => {
+    if (envioActual.current || pedido.mesaId == null || pedido.lineas.length === 0 || hayProblemas) return;
+    if (incluidosSugeridos.length) setPreguntarIncluye(incluidosSugeridos);
+    else enviar();
+  };
+
+  const enviar = (incluidos: Incluido[] = []) => {
     if (envioActual.current || pedido.mesaId == null || pedido.lineas.length === 0 || hayProblemas) return;
     const e: EnvioPendiente = {
       envioId: nuevoUuid(),
@@ -368,7 +390,7 @@ export default function AppMesero() {
         cantidad: l.cantidad,
         ...(l.notas.trim() ? { notas: l.notas.trim() } : {}),
         ...(l.opciones.length ? { opciones: l.opciones, etiquetas: etiquetasDe(l.opciones, indice, l.etiquetas) } : {}),
-      })),
+      })).concat(incluidos.map((i) => ({ productoId: i.productoId, cantidad: i.cantidad, incluido: true }))),
       ...(esPrimeraRonda ? { personas } : {}),
       creadoEn: Date.now(),
     };
@@ -684,7 +706,7 @@ export default function AppMesero() {
   for (const l of pedido.lineas) enPedido.set(l.productoId, (enPedido.get(l.productoId) ?? 0) + l.cantidad);
   const enviarDesdeHoja = () => {
     setVerPedido(false);
-    enviar();
+    pedirEnvio();
   };
   return (
     <main className="flex flex-1 flex-col">
@@ -788,7 +810,7 @@ export default function AppMesero() {
           Pedido
         </button>
         <button
-          onClick={hayProblemas ? () => setVerPedido(true) : enviar}
+          onClick={hayProblemas ? () => setVerPedido(true) : pedirEnvio}
           disabled={pedido.lineas.length === 0}
           className={`flex flex-1 items-center justify-between gap-2 rounded-2xl px-5 py-4 text-lg font-semibold text-white disabled:bg-stone-300 ${
             hayProblemas ? "bg-red-700 active:bg-red-800" : "bg-orange-700 active:bg-orange-800"
@@ -961,6 +983,17 @@ export default function AppMesero() {
             </div>
           </div>
         </div>
+      )}
+
+      {preguntarIncluye && (
+        <DialogoIncluye
+          sugeridos={preguntarIncluye}
+          onCerrar={() => setPreguntarIncluye(null)}
+          onEnviar={(incluidos) => {
+            setPreguntarIncluye(null);
+            enviar(incluidos);
+          }}
+        />
       )}
 
       {hoja && (

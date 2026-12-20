@@ -295,7 +295,11 @@ export function Reportes({ avisar, onSinSesion }: { avisar: (t: string, error?: 
                         <tr key={p.productoId}>
                           <td className="py-1.5 pr-2">
                             {p.nombre}
-                            {p.categoria && <span className="block text-xs text-stone-500">{p.categoria}</span>}
+                            {(p.categoria || p.incluidos > 0) && (
+                              <span className="block text-xs text-stone-500">
+                                {[p.categoria, p.incluidos ? `${p.incluidos} incluido${p.incluidos === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ")}
+                              </span>
+                            )}
                           </td>
                           <td className="py-1.5 text-right font-semibold tabular-nums">{p.cantidad}</td>
                           <td className="py-1.5 pl-2 text-right tabular-nums">{pesos(p.importeCentavos)}</td>

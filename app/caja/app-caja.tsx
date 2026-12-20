@@ -33,7 +33,7 @@ export function lineasDeCuenta(cu: Cuenta) {
     for (const l of c.lineas) {
       const cantidad = l.cantidad - l.cancelada;
       if (cantidad <= 0) continue;
-      const detalle = l.opciones.map((o) => o.nombre).join(", ");
+      const detalle = l.incluido ? "incluido" : l.opciones.map((o) => o.nombre).join(", ");
       const clave = `${l.nombre}|${detalle}|${l.precioUnitarioCentavos}`;
       const x = m.get(clave) ?? { cantidad: 0, nombre: l.nombre, detalle, importe: 0 };
       x.cantidad += cantidad;

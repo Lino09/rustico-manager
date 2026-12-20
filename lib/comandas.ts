@@ -41,6 +41,8 @@ export const NuevaComandaSchema = z.object({
         notas: z.string().trim().max(200).optional(),
         /** Ids de las opciones elegidas (tamaño, salsa, término…). */
         opciones: z.array(z.number().int().positive()).max(30).default([]),
+        /** Va incluido con otro platillo de la comanda (fruta con el almuerzo): en $0. */
+        incluido: z.boolean().optional(),
       }),
     )
     .min(1)
@@ -62,8 +64,11 @@ export type Producto = {
   /** Ids de los grupos de opciones que hay que elegir, en orden. */
   grupos: number[];
 };
-/** esBebida: sus platillos no cuentan para estimar cuántas personas son. */
-export type Categoria = { id: number; nombre: string; esBebida: boolean };
+/**
+ * esBebida: sus platillos no cuentan para estimar cuántas personas son.
+ * incluye: productos que van con cada platillo de la categoría (fruta, café…); al enviar se confirma cuántos.
+ */
+export type Categoria = { id: number; nombre: string; esBebida: boolean; incluye: number[] };
 export type Opcion = { id: number; nombre: string; precioExtraCentavos: number };
 export type GrupoOpciones = { id: number; nombre: string; minimo: number; maximo: number; opciones: Opcion[] };
 export type Menu = { categorias: Categoria[]; grupos: GrupoOpciones[]; productos: Producto[] };
@@ -84,6 +89,8 @@ export type LineaComanda = {
   cancelada: number;
   /** Su categoría está marcada "es bebida": va al ticket de caja, no al de cocina. */
   esBebida: boolean;
+  /** Va incluido con otro platillo (fruta con el almuerzo): en $0 y en su sección del ticket. */
+  incluido: boolean;
 };
 
 export type Comanda = {
@@ -123,7 +130,7 @@ export type ContenidoComanda = {
   ronda?: number;
   /** Copia pedida a mano: el ticket lo dice en grande. */
   reimpresion?: boolean;
-  lineas: { cantidad: number; nombre: string; notas: string | null; opciones?: string[] }[];
+  lineas: { cantidad: number; nombre: string; notas: string | null; opciones?: string[]; incluido?: boolean }[];
 };
 
 /**
@@ -148,6 +155,7 @@ export function contenidoDe(c: Comanda, reimpresion = false, soloBebidas = false
         nombre: l.nombre,
         notas: l.notas,
         opciones: l.opciones.map((o) => o.nombre),
+        ...(l.incluido ? { incluido: true } : {}),
       })),
   };
 }
@@ -179,12 +187,18 @@ export function listarMenu(): Menu {
   const categorias = conexion
     // Sin categorías vacías: un botón que no lleva a nada sólo confunde al mesero.
     .prepare(
-      `SELECT id, nombre, es_bebida AS esBebida FROM categorias c
+      `SELECT id, nombre, es_bebida AS esBebida,
+              (SELECT json_group_array(i.producto_id) FROM categoria_incluye i
+                 JOIN productos p ON p.id = i.producto_id AND p.activo = 1 WHERE i.categoria_id = c.id) AS incluye
+       FROM categorias c
        WHERE activa = 1 AND EXISTS (SELECT 1 FROM productos p WHERE p.categoria_id = c.id AND p.activo = 1)
        ORDER BY orden, nombre`,
     )
     .all()
-    .map((c) => ({ ...(c as Categoria), esBebida: (c as { esBebida: number }).esBebida === 1 }));
+    .map((c) => {
+      const f = c as Omit<Categoria, "esBebida" | "incluye"> & { esBebida: number; incluye: string };
+      return { ...f, esBebida: f.esBebida === 1, incluye: JSON.parse(f.incluye) as number[] };
+    });
   const productos = (
     conexion
       .prepare(
@@ -238,14 +252,18 @@ function lineasDe(comandaIds: number[]): Map<number, LineaComanda[]> {
       `SELECT comanda_lineas.id, comanda_lineas.comanda_id AS comandaId, comanda_lineas.producto_id AS productoId,
               comanda_lineas.nombre_producto AS nombre, comanda_lineas.cantidad,
               comanda_lineas.precio_unitario_centavos AS precioUnitarioCentavos, comanda_lineas.notas, comanda_lineas.cancelada,
-              COALESCE(categorias.es_bebida, 0) AS esBebida
+              comanda_lineas.incluido, COALESCE(categorias.es_bebida, 0) AS esBebida
        FROM comanda_lineas
        LEFT JOIN productos ON productos.id = comanda_lineas.producto_id
        LEFT JOIN categorias ON categorias.id = productos.categoria_id
        WHERE comanda_lineas.comanda_id IN (SELECT value FROM json_each(?))
        ORDER BY comanda_lineas.id`,
     )
-    .all(JSON.stringify(comandaIds)) as (Omit<LineaComanda, "opciones" | "esBebida"> & { comandaId: number; esBebida: number })[];
+    .all(JSON.stringify(comandaIds)) as (Omit<LineaComanda, "opciones" | "esBebida" | "incluido"> & {
+    comandaId: number;
+    esBebida: number;
+    incluido: number;
+  })[];
   const opciones = db()
     .prepare(
       `SELECT o.linea_id AS lineaId, o.grupo, o.nombre, o.precio_extra_centavos AS precioExtraCentavos
@@ -260,9 +278,9 @@ function lineasDe(comandaIds: number[]): Map<number, LineaComanda[]> {
     if (!opcionesDe.has(lineaId)) opcionesDe.set(lineaId, []);
     opcionesDe.get(lineaId)!.push(o);
   }
-  for (const { comandaId, esBebida, ...linea } of filas) {
+  for (const { comandaId, esBebida, incluido, ...linea } of filas) {
     if (!mapa.has(comandaId)) mapa.set(comandaId, []);
-    mapa.get(comandaId)!.push({ ...linea, esBebida: esBebida === 1, opciones: opcionesDe.get(linea.id) ?? [] });
+    mapa.get(comandaId)!.push({ ...linea, esBebida: esBebida === 1, incluido: incluido === 1, opciones: opcionesDe.get(linea.id) ?? [] });
   }
   return mapa;
 }
@@ -465,6 +483,28 @@ function resolverCuenta(destino: DestinoCuenta, mesa: Mesa, meseroId: number): n
  * Si el `envioId` ya existe, devuelve la comanda existente sin crear nada:
  * el teléfono puede reintentar el envío cuantas veces quiera.
  */
+/**
+ * Un incluido (fruta con el almuerzo) sólo vale si en la misma comanda va un platillo de una
+ * categoría que lo incluye; si no, sería un platillo gratis. Cuántos los decide el mesero.
+ */
+function validarIncluidos(lineas: NuevaComanda["lineas"], porId: Map<number, { nombre: string; categoriaId: number | null }>) {
+  const incluidos = lineas.filter((l) => l.incluido);
+  if (!incluidos.length) return;
+  if (incluidos.some((l) => l.opciones.length)) throw new ErrorDeNegocio("Lo incluido no lleva opciones");
+  const categorias = [...new Set(lineas.filter((l) => !l.incluido).map((l) => porId.get(l.productoId)!.categoriaId))].filter((c) => c != null);
+  const permitidos = new Set(
+    (
+      db()
+        .prepare(`SELECT producto_id AS id FROM categoria_incluye WHERE categoria_id IN (SELECT value FROM json_each(?))`)
+        .all(JSON.stringify(categorias)) as { id: number }[]
+    ).map((f) => f.id),
+  );
+  const ajenos = incluidos.filter((l) => !permitidos.has(l.productoId));
+  if (ajenos.length) {
+    throw new ErrorDeNegocio(`No va incluido con lo que se pidió: ${ajenos.map((l) => porId.get(l.productoId)!.nombre).join(", ")}`);
+  }
+}
+
 export function crearComanda(
   entrada: NuevaComanda,
   meseroId: number,
@@ -484,11 +524,11 @@ export function crearComanda(
     const ids = [...new Set(e.lineas.map((l) => l.productoId))];
     const productos = conexion
       .prepare(
-        `SELECT p.id, p.nombre, p.precio_centavos AS precioCentavos, coalesce(c.es_bebida, 0) AS esBebida
+        `SELECT p.id, p.nombre, p.precio_centavos AS precioCentavos, coalesce(c.es_bebida, 0) AS esBebida, p.categoria_id AS categoriaId
          FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id
          WHERE p.activo = 1 AND p.agotado = 0 AND p.id IN (SELECT value FROM json_each(?))`,
       )
-      .all(JSON.stringify(ids)) as { id: number; nombre: string; precioCentavos: number; esBebida: number }[];
+      .all(JSON.stringify(ids)) as { id: number; nombre: string; precioCentavos: number; esBebida: number; categoriaId: number | null }[];
     const porId = new Map(productos.map((p) => [p.id, p]));
     const faltantes = ids.filter((id) => !porId.has(id));
     if (faltantes.length) {
@@ -504,9 +544,10 @@ export function crearComanda(
       );
     }
 
+    validarIncluidos(e.lineas, porId);
     const elegidas = validarOpciones(e.lineas, porId);
     const precioDe = (i: number) =>
-      porId.get(e.lineas[i].productoId)!.precioCentavos + elegidas[i].reduce((s, o) => s + o.precioExtraCentavos, 0);
+      e.lineas[i].incluido ? 0 : porId.get(e.lineas[i].productoId)!.precioCentavos + elegidas[i].reduce((s, o) => s + o.precioExtraCentavos, 0);
     const total = e.lineas.reduce((s, l, i) => s + precioDe(i) * l.cantidad, 0);
 
     const cuentaId = resolverCuenta(e.cuenta, mesa, meseroId);
@@ -517,8 +558,8 @@ export function crearComanda(
 
     const insertarLinea = conexion.prepare(
       `INSERT INTO comanda_lineas
-         (comanda_id, producto_id, nombre_producto, precio_unitario_centavos, cantidad, notas)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+         (comanda_id, producto_id, nombre_producto, precio_unitario_centavos, cantidad, notas, incluido)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
     const insertarOpcion = conexion.prepare(
       `INSERT INTO comanda_linea_opciones (linea_id, opcion_id, grupo, nombre, precio_extra_centavos)
@@ -526,7 +567,7 @@ export function crearComanda(
     );
     const paraInventario = e.lineas.map((l, i) => {
       const p = porId.get(l.productoId)!;
-      const { lastInsertRowid: lineaId } = insertarLinea.run(comandaId, p.id, p.nombre, precioDe(i), l.cantidad, l.notas || null);
+      const { lastInsertRowid: lineaId } = insertarLinea.run(comandaId, p.id, p.nombre, precioDe(i), l.cantidad, l.notas || null, l.incluido ? 1 : 0);
       for (const o of elegidas[i]) insertarOpcion.run(lineaId, o.id, o.grupo, o.nombre, o.precioExtraCentavos);
       return { lineaId: Number(lineaId), productoId: p.id, cantidad: l.cantidad, opcionIds: elegidas[i].map((o) => o.id) };
     });
@@ -538,7 +579,7 @@ export function crearComanda(
       previas: number;
     };
     if (previas === 0) {
-      const comida = e.lineas.reduce((s, l) => s + (porId.get(l.productoId)!.esBebida ? 0 : l.cantidad), 0);
+      const comida = e.lineas.reduce((s, l) => s + (porId.get(l.productoId)!.esBebida || l.incluido ? 0 : l.cantidad), 0);
       const personas = Math.min(99, e.personas ?? comida);
       if (personas > 0) conexion.prepare(`UPDATE cuentas SET personas = ? WHERE id = ? AND personas IS NULL`).run(personas, cuentaId);
     }

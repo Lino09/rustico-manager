@@ -58,6 +58,10 @@ En Admin → Inventario:
 
 Platillo sin receta = no descuenta nada (se puede ir armando poco a poco).
 
+## Lo que incluye un platillo
+
+En Admin → Categorías, cada categoría tiene **"+ Incluye…"**: ahí se eligen los platillos que van sin costo con cada uno de esa categoría (p. ej. Almuerzos incluye fruta y café). Al enviar a cocina, si la ronda trae algo de esa categoría, el mesero ve "¿Cuántos van?" con uno por platillo ya puesto y lo ajusta con − y +. Lo incluido va en $0, sale abajo de la comanda en "INCLUYE" (lo que es bebida, en el ticket de bebidas), no cuenta como persona y sí descuenta inventario; en la cuenta aparece como "incluido" y en reportes se ve cuántos se dieron. Sólo se puede incluir lo que la categoría tiene configurado y platillos sin opciones para elegir; pedido aparte se cobra normal.
+
 ## Caja: descuentos y efectivo
 
 - **Descuentos y cortesías**: un porcentaje a la cuenta, un monto fijo o un platillo gratis, siempre con motivo. Caja y admin los dan directo; un mesero, con el PIN de caja o admin. Sólo caja o admin los quitan, y sólo mientras la cuenta siga abierta. Una cortesía sigue descontando inventario. La comida del personal se pide en una mesa (p. ej. una mesa "Personal" dada de alta en Admin → Mesas), se le da 100 % con motivo "Personal" y se cierra sin cobrar.
