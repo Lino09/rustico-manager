@@ -4,6 +4,7 @@ import { COOKIE_SESION, empleadoDeToken } from "@/lib/auth";
 import { suscribir } from "@/lib/eventos";
 import type { Evento } from "@/lib/eventos-tipos";
 import { estadoImpresora, estadoImpresoraCaja } from "@/lib/impresion/senal";
+import { VERSION_SERVIDOR } from "@/lib/version";
 
 const LATIDO_MS = 15_000;
 // Cada cuánto se revisa que la sesión siga vigente: al salir, cambiar el PIN o darlo de baja,
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
       const enviar = (e: Evento) => escribir(`data: ${JSON.stringify(e)}\n\n`);
 
       escribir("retry: 3000\n\n"); // el navegador reintenta a los 3 s si se corta
-      enviar({ tipo: "hola", impresora: estadoImpresora(), impresoraCaja: estadoImpresoraCaja() });
+      enviar({ tipo: "hola", impresora: estadoImpresora(), impresoraCaja: estadoImpresoraCaja(), version: VERSION_SERVIDOR });
       const quitar = suscribir(enviar);
       // Comentario SSE: mantiene viva la conexión y detecta teléfonos que ya no están.
       const latido = setInterval(() => escribir(": latido\n\n"), LATIDO_MS);

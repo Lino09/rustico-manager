@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Evento } from "../eventos-tipos";
+import { esOtraVersion, recargarAlQuedarQuieta } from "./version";
 
 /**
  * Escucha /api/eventos. EventSource se reconecta solo; cada vez que conecta
@@ -35,7 +36,11 @@ export function useEventos(alEvento: (e: Evento) => void, activo = true): boolea
         } catch {
           return;
         }
-        if (e.tipo === "hola") setConectado(true);
+        if (e.tipo === "hola") {
+          setConectado(true);
+          // Se actualizó el sistema mientras esta pantalla estaba abierta.
+          if (esOtraVersion(e.version)) recargarAlQuedarQuieta();
+        }
         manejador.current(e);
       };
       f.onerror = () => {
