@@ -39,6 +39,14 @@ Para atender a más restaurantes sin ir a cada laptop a correr comandos. La lapt
 - Rústico sigue `main` y recibe todo primero. Los restaurantes nuevos pueden seguir `estable`, que avanza cuando algo ya se probó en Rústico.
 - Para apagarlo en un restaurante: `sudo systemctl disable --now comandas-actualizar.timer`.
 
+## Backstage (diciembre de 2026)
+
+`/backstage` es para el dueño o quien administra el sistema: consultas a la base, visores de comandas y notas a caja.
+
+- Sólo administradores, dentro del local, igual que Admin: no se abre a internet.
+- Las consultas no pueden cambiar nada (base en sólo lectura) y corren en otro proceso con tiempo límite, para no frenar el servicio.
+- Un administrador ve **toda** la base, incluso los PIN guardados (cifrados con scrypt, pero de 6 dígitos). Quien entra a backstage ya puede cambiar PINs desde Admin; aun así, dar el rol de admin sólo a quien corresponde.
+
 ## PIN equivocado: se bloquea la cuenta hasta que un admin la desbloquee
 
 La WiFi del local se comparte con los clientes, así que cualquiera en ella llega a la pantalla de PIN. Se decidió (diciembre de 2026):

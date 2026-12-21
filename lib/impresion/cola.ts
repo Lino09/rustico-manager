@@ -19,7 +19,7 @@ const ESPERA_BASE_MS = 5_000;
 const ESPERA_MAX_MS = 60_000;
 
 /** Lo que sale en la impresora de caja, si hay una aparte. Todo lo demás va a cocina. */
-export const TIPOS_CAJA = ["cuenta", "corte", "bebidas"];
+export const TIPOS_CAJA = ["cuenta", "corte", "bebidas", "nota"];
 
 const ahora = () => new Date().toISOString();
 

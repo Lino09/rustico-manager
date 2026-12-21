@@ -31,7 +31,9 @@ export type Cambio =
   /** Se abrió o cerró el turno de caja. */
   | { tipo: "turno" }
   /** Cambió algo de los empleados que Admin muestra (p. ej. alguien quedó bloqueado). */
-  | { tipo: "empleados" };
+  | { tipo: "empleados" }
+  /** Se mandó una nota a caja desde /backstage, o alguien la dio por enterada. */
+  | { tipo: "notas" };
 
 /**
  * `seq` crece con cada cambio. Las respuestas de estado completo (p. ej.

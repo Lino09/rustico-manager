@@ -41,6 +41,8 @@ function tituloTicket(tipo: string, c: Record<string, unknown>): string {
       return Array.isArray(c.pagos) && c.pagos.length && c.pendienteCentavos === 0 ? "Comprobante de pago" : "Cuenta";
     case "corte":
       return "Corte de caja";
+    case "nota":
+      return "Nota para caja";
     default:
       return tipo;
   }
@@ -190,4 +192,19 @@ export function historialDeCuenta(cuentaId: number): CuentaHistorial {
     },
     linea,
   };
+}
+
+// ---------- Para /backstage: los tickets de una comanda, o uno solo ----------
+
+/** Los tickets que imprimió una comanda (la ronda, bebidas, cancelaciones, reimpresiones), en orden. */
+export function ticketsDeComanda(comandaId: number): TicketHistorial[] {
+  return (
+    db().prepare(`SELECT ${COLUMNAS} FROM trabajos_impresion t WHERE t.comanda_id = ? ORDER BY t.creado_en, t.id`).all(comandaId) as FilaTrabajo[]
+  ).map(ticket);
+}
+
+export function ticketPorId(id: number): TicketHistorial {
+  const f = db().prepare(`SELECT ${COLUMNAS} FROM trabajos_impresion t WHERE t.id = ?`).get(id) as FilaTrabajo | undefined;
+  if (!f) throw new ErrorDeNegocio("Ese ticket no existe", 404);
+  return ticket(f);
 }

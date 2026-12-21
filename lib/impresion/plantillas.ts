@@ -410,6 +410,25 @@ export function plantillaCorte(c: ContenidoCorte, posibleDuplicado: boolean): Bl
   return bloques;
 }
 
+// ---------- Nota para caja (desde /backstage) ----------
+
+type ContenidoNota = { texto: string; de: string; para: string | null; creadaEn: string };
+
+function esContenidoNota(x: unknown): x is ContenidoNota {
+  const c = x as ContenidoNota;
+  return typeof c === "object" && c !== null && typeof c.texto === "string" && typeof c.de === "string" && typeof c.creadaEn === "string";
+}
+
+function plantillaNota(c: ContenidoNota, posibleDuplicado: boolean): Bloque[] {
+  const bloques: Bloque[] = [];
+  if (posibleDuplicado) bloques.push({ t: "aviso", texto: "POSIBLE DUPLICADO" });
+  bloques.push({ t: "aviso", texto: "NOTA PARA CAJA" });
+  if (c.para) bloques.push({ t: "texto", texto: `Para: ${c.para}`, negrita: true });
+  bloques.push({ t: "espacio" }, { t: "texto", texto: c.texto, grande: true }, { t: "espacio" }, { t: "linea" });
+  bloques.push({ t: "texto", texto: `De: ${c.de} · ${fechaHora(c.creadaEn)}` });
+  return bloques;
+}
+
 // ---------- Despacho por tipo ----------
 
 export function renderizar(tipo: string, contenidoJson: string, posibleDuplicado: boolean): Bloque[] {
@@ -436,6 +455,9 @@ export function renderizar(tipo: string, contenidoJson: string, posibleDuplicado
     case "corte":
       if (!esContenidoCorte(contenido)) throw new ErrorPermanente("contenido de corte inválido");
       return plantillaCorte(contenido, posibleDuplicado);
+    case "nota":
+      if (!esContenidoNota(contenido)) throw new ErrorPermanente("contenido de nota inválido");
+      return plantillaNota(contenido, posibleDuplicado);
     default:
       throw new ErrorPermanente(`no hay plantilla para el tipo '${tipo}'`);
   }

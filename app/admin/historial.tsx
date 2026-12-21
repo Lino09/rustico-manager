@@ -74,7 +74,7 @@ function EstadoTicket({ t, zona }: { t: TicketHistorial; zona: string | undefine
   return <span className="text-amber-700">Sin imprimir todavía</span>;
 }
 
-function Ticket({ t, zona }: { t: TicketHistorial; zona: string | undefined }) {
+export function Ticket({ t, zona }: { t: TicketHistorial; zona: string | undefined }) {
   return (
     <section aria-label={`${t.titulo} de las ${hora(t.creadoEn, zona)}`} className="space-y-2">
       <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
@@ -98,7 +98,7 @@ function estadoCuenta(c: CuentaDelDia): string {
   return c.aPagarCentavos === 0 ? "Cortesía" : "Cobrada";
 }
 
-function DetalleCuenta({ id, onAbrir, onCerrar, onSinSesion }: { id: number; onAbrir: (id: number) => void; onCerrar: () => void; onSinSesion: () => void }) {
+export function DetalleCuenta({ id, onAbrir, onCerrar, onSinSesion }: { id: number; onAbrir: (id: number) => void; onCerrar: () => void; onSinSesion: () => void }) {
   const { datos, error, cargando } = useJson<CuentaHistorial>(`/api/historial?cuenta=${id}`, onSinSesion);
   const c = datos?.cuenta;
   const zona = datos?.zona;
