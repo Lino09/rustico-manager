@@ -19,7 +19,7 @@ import { HojaOpciones } from "./hoja-opciones";
 import { DialogoIncluye, type Incluido } from "./incluye";
 import { esMesaParaLlevar, VistaMesa } from "./cuenta";
 import type { Cuenta } from "@/lib/cuentas";
-import { etiquetasDe, faltaPara, indexar, normalizar, precioUnitario } from "./menu";
+import { etiquetasDe, faltaPara, indexar, precioUnitario, productosParaMostrar } from "./menu";
 import { useConexion } from "./conexion";
 import { useEventos } from "@/lib/cliente/use-eventos";
 import { useEscape } from "@/lib/use-escape";
@@ -130,18 +130,10 @@ export default function AppMesero() {
   // ---------- Buscador y categorías ----------
   const [busqueda, setBusqueda] = useState("");
   const [categoriaId, setCategoriaId] = useState<number | null>(null);
-  const productosVisibles = useMemo(() => {
-    const todos = catalogo?.productos ?? [];
-    const q = normalizar(busqueda);
-    if (q) {
-      const palabras = q.split(/\s+/);
-      return todos.filter((p) => {
-        const texto = normalizar(`${p.nombre} ${p.codigo} ${p.descripcion ?? ""}`);
-        return palabras.every((w) => texto.includes(w));
-      });
-    }
-    return categoriaId == null ? todos : todos.filter((p) => p.categoriaId === categoriaId);
-  }, [catalogo, busqueda, categoriaId]);
+  const productosVisibles = useMemo(
+    () => productosParaMostrar(catalogo?.productos ?? [], busqueda, categoriaId),
+    [catalogo, busqueda, categoriaId],
+  );
 
   const cambiarLinea = (clave: string, cambio: (l: LineaPedido) => LineaPedido | null) =>
     setPedido((p) => ({
