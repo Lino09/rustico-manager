@@ -162,6 +162,9 @@ export default function AppAdmin() {
           <h1 className="flex-1">
             <span className="rounded-full bg-[#e7e1da] px-2 py-0.5 font-sans text-xs font-bold uppercase tracking-widest text-[#15110f]">Admin</span>
           </h1>
+          <a href="/backstage" className="hidden text-sm text-stone-600 underline decoration-dotted underline-offset-4 sm:inline">
+            Backstage
+          </a>
           <span className="text-sm text-stone-800">{yo.nombre}</span>
           <button onClick={() => void salir()} className="min-h-11 rounded-xl px-4 text-sm font-semibold ring-1 ring-stone-300 active:bg-stone-200">
             Salir

@@ -97,6 +97,14 @@ El día del restaurante empieza a las 5:00 (`RESTAURANTE_INICIO_DIA` en `.env.pr
 
 En Admin → **Historial** se elige un día (hoy, ayer o cualquier fecha) y salen las cuentas que se abrieron ese día, con buscador por mesa, nombre o mesero, y los cortes de caja. Al tocar una cuenta se ven todos sus tickets tal como salieron de la impresora y en el orden en que se mandaron: comandas y bebidas de cada ronda, cancelaciones, avisos de cambio de mesa, la cuenta y el comprobante. Cada uno dice a qué hora se imprimió y en qué impresora, o si no se pudo imprimir. También aparece cuándo se pasaron platillos o se juntó con otra cuenta, con un botón para abrir la otra. Se dibujan con lo que se guardó al imprimir; lo que se cobró sin imprimir la cuenta sale en el resumen de arriba. Nada se borra: se puede ver cualquier día desde que se instaló.
 
+## Backstage: consultas y notas a caja
+
+`http://IP:3000/backstage`, sólo para administradores (también hay un enlace en Admin, junto a tu nombre):
+
+- **Consultas:** se escribe SQL y se ve el resultado en tabla o gráfica, o se baja en CSV. Hay atajos listos: comandas de las últimas 24 h, cuentas abiertas, tickets que no salieron, lo más vendido, cobrado por hora, cancelaciones, descuentos, la caja del turno, inventario bajo mínimo y empleados. Es **sólo lectura**: la base se abre de manera que nada la puede cambiar. Cada consulta corre aparte del servidor, con máximo 2,000 filas y 15 segundos: una consulta pesada no frena a los meseros.
+- **Visores:** en los resultados, los números de comanda, cuenta y ticket se pueden tocar. Abren la comanda o el ticket tal como se imprimió, o la cuenta completa como en Historial. Las horas salen en la del restaurante, y las columnas `_centavos`, en pesos ("Crudo" las muestra tal cual).
+- **Notas a caja:** un mensaje que sale arriba, en amarillo, en la pantalla de Caja, hasta que alguien toca "Enterado". Puede ir a todas las cajas o a una persona, y también imprimirse en la impresora de caja. En backstage se ve quién la leyó y a qué hora.
+
 ## Si cocina no usa la pantalla
 
 Nada espera a que cocina marque "Listo": se puede trabajar sólo con los tickets impresos. Una ronda sin marcar se da por servida sola cuando su cuenta ya se cobró y pasaron `COCINA_MINUTOS_SERVIDA` minutos (40 por defecto), o al día siguiente. Los avisos de CAMBIO DE MESA sólo llevan rondas de ese lapso. Al cancelar algo sin marcar, se pregunta si ya se había preparado, para saber si los insumos regresan al inventario. Sin `PRINTER_URL`, caja, admin y el mesero avisan que no hay impresora.
