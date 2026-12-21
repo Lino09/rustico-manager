@@ -57,3 +57,23 @@ export const etiquetasDe = (opciones: number[], ix: IndiceMenu, guardadas?: stri
 /** Para buscar sin importar acentos ni mayúsculas: "champinon" encuentra "Champiñón". */
 export const normalizar = (s: string) =>
   s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+
+/**
+ * Los platillos que ve el mesero: los que coinciden con la búsqueda (todas las palabras, en nombre,
+ * código o descripción) o, sin búsqueda, los de la categoría. Lo agotado va al final, en el mismo
+ * orden del menú: sigue a la vista (para que sepan que no hay), pero no estorba al buscar.
+ */
+export function productosParaMostrar(productos: Producto[], busqueda: string, categoriaId: number | null): Producto[] {
+  const q = normalizar(busqueda);
+  let lista: Producto[];
+  if (q) {
+    const palabras = q.split(/\s+/);
+    lista = productos.filter((p) => {
+      const texto = normalizar(`${p.nombre} ${p.codigo} ${p.descripcion ?? ""}`);
+      return palabras.every((w) => texto.includes(w));
+    });
+  } else {
+    lista = categoriaId == null ? productos : productos.filter((p) => p.categoriaId === categoriaId);
+  }
+  return [...lista.filter((p) => !p.agotado), ...lista.filter((p) => p.agotado)];
+}
