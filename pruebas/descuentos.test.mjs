@@ -15,10 +15,7 @@ async function cuentaCon(lineas) {
   const comanda = await pedir(mesero, menu.mesas[4].id, lineas, { tipo: "nueva", nombre: `Desc ${++n} ${Date.now() % 10000}` });
   return comanda;
 }
-const cuenta = async (id) => {
-  const { j } = await caja.get("/api/caja");
-  return [...j.estado.cuentas, ...j.estado.cobradas].find((c) => c.id === id);
-};
+const cuenta = async (id) => (await caja.get(`/api/caja?cuenta=${id}`)).j.cuenta;
 const dar = (cliente, ruta, cuerpo) => cliente.post(ruta, { accion: "descuento.dar", envioId: uuid(), ...cuerpo });
 const cobrar = (cuentaId, montoCentavos) =>
   caja.post("/api/caja", { accion: "pago.registrar", envioId: uuid(), cuentaId, metodo: "tarjeta", montoCentavos, propinaCentavos: 0 });

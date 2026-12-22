@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AccionCajaEntrada, EstadoCaja } from "@/lib/caja";
-import type { Cuenta } from "@/lib/cuentas";
+import type { Cuenta, CuentaResumen } from "@/lib/cuentas";
 import { ETIQUETA_TURNO, NOMBRE_METODO, tituloTurno } from "@/lib/caja-tipos";
 import { useEventos } from "@/lib/cliente/use-eventos";
 import type { EstadoImpresora } from "@/lib/eventos-tipos";
@@ -104,6 +104,23 @@ export default function AppCaja() {
     }
   }, !!yo);
 
+  // La lista de cobradas viaja resumida (sin rondas); al abrir una, se pide completa. Se vuelve a
+  // pedir con cada cambio de estado mientras está abierta (un pago anulado, un descuento quitado).
+  const [cobradaCompleta, setCobradaCompleta] = useState<Cuenta | null>(null);
+  useEffect(() => {
+    if (detalle == null || !estado || estado.cuentas.some((c) => c.id === detalle)) return;
+    let vigente = true;
+    fetch(`/api/caja?cuenta=${detalle}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { cuenta: Cuenta } | null) => {
+        if (vigente && j) setCobradaCompleta(j.cuenta);
+      })
+      .catch(() => {});
+    return () => {
+      vigente = false;
+    };
+  }, [detalle, estado]);
+
   const hacer: HacerCaja = async (accion) => {
     try {
       const r = await fetch("/api/caja", {
@@ -171,12 +188,13 @@ export default function AppCaja() {
   if (!estado || !yo) return <p className="p-6 text-stone-500">Cargando…</p>;
 
   // Al anular un pago, una cuenta cobrada se reabre y pasa a "abiertas": el detalle la sigue por id.
-  const cuentaDetalle = detalle == null ? null : ([...estado.cuentas, ...estado.cobradas].find((c) => c.id === detalle) ?? null);
+  const cuentaDetalle =
+    detalle == null ? null : (estado.cuentas.find((c) => c.id === detalle) ?? (cobradaCompleta?.id === detalle ? cobradaCompleta : null));
   const cuentaCobrando = cobrando ? (estado.cuentas.find((c) => c.id === cobrando.id) ?? null) : null;
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-10">
-      <header className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-b-[3px] border-green-500 bg-stone-50/85 px-4 py-3 backdrop-blur sm:px-6">
+      <header className="sticky top-0 z-20 -mx-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-b-[3px] border-green-500 bg-stone-50 px-4 py-3 sm:px-6">
         <span className="flex items-center gap-2.5">
           <span className="firma-neon text-4xl leading-none" aria-hidden>
             Rústico
@@ -204,7 +222,7 @@ export default function AppCaja() {
           </button>
         </span>
       </header>
-      {/* Fuera del encabezado: su backdrop-blur haría que la hoja se acomode dentro de él. */}
+      {/* Fuera del encabezado: si algún día vuelve a llevar backdrop-blur, la hoja quedaría acomodada dentro de él. */}
       {cambiarTurno && estado.turno && (
         <DialogoTurno
           actual={estado.turno.nombre}
@@ -429,7 +447,7 @@ function SinTurno({ estado, hacer, avisar }: { estado: EstadoCaja; hacer: HacerC
 
 // ---------- Cuentas ya cobradas en este turno ----------
 
-function Cobradas({ cuentas, onAbrir }: { cuentas: Cuenta[]; onAbrir: (id: number) => void }) {
+function Cobradas({ cuentas, onAbrir }: { cuentas: CuentaResumen[]; onAbrir: (id: number) => void }) {
   if (cuentas.length === 0) return <p className="mt-16 text-center text-lg text-stone-500">Todavía no se cobra ninguna cuenta en este turno</p>;
   return (
     <ul className="mt-4 divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">

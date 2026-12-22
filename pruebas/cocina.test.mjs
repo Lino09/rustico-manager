@@ -21,7 +21,8 @@ const todas = async () => {
   const { estado } = (await caja.get("/api/caja")).j;
   return [...estado.cuentas, ...estado.cobradas];
 };
-const comandaEn = async (cuentaId, comandaId) => (await todas()).find((c) => c.id === cuentaId)?.comandas.find((x) => x.id === comandaId);
+// La cuenta completa (las cobradas vienen resumidas en el estado de caja).
+const comandaEn = async (cuentaId, comandaId) => (await caja.get(`/api/caja?cuenta=${cuentaId}`)).j.cuenta?.comandas.find((x) => x.id === comandaId);
 const cobrarTodo = async (cuentaId) => {
   const cu = (await todas()).find((c) => c.id === cuentaId);
   const r = await caja.post("/api/caja", { accion: "pago.registrar", envioId: uuid(), cuentaId, metodo: "tarjeta", montoCentavos: cu.pendienteCentavos, propinaCentavos: 0 });
