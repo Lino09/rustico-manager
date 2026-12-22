@@ -1,28 +1,37 @@
-# HTTPS en la red del local, con Caddy delante de Comandas.
+# HTTPS en la red del local, con Caddy delante de Comandas. Lo instala deploy/https.sh, que
+# reemplaza __IP__ (la IP fija de la máquina), __PUERTO__ (el de Comandas, 3000) y los puertos
+# de Caddy (__HTTPS__ 443 y __HTTP__ 80). No lo copies a mano: corre  bash deploy/https.sh
 #
-# Sin dominio: Caddy crea su propia autoridad de certificados ("local_certs") y cada
-# teléfono la instala una vez (abriendo http://IP/certificado). Ver README → HTTPS.
-#
-# 1. Cambia 192.168.1.50 por la IP FIJA del servidor (las 3 veces).
-# 2. En .env.production pon HOST=127.0.0.1 para que sólo se entre por Caddy.
-# 3. sudo cp deploy/Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# Sin dominio: Caddy crea su propia autoridad de certificados ("local_certs") y cada teléfono
+# la instala una vez, abriendo http://IP/certificado. Ver README → HTTPS.
 {
 	local_certs
+	# Caddy corre como su propio usuario y no puede tocar los certificados de la laptop; tampoco hace falta.
+	skip_install_trust
+	# El paso de http a https lo hace el bloque http de abajo (que además entrega el certificado).
+	auto_https disable_redirects
 }
 
-https://192.168.1.50 {
+https://__IP__:__HTTPS__ {
 	encode zstd gzip
 	# SSE (tiempo real) pasa sin búfer: Caddy lo detecta solo.
-	reverse_proxy 127.0.0.1:3000
+	reverse_proxy 127.0.0.1:__PUERTO__
 }
 
-http://192.168.1.50 {
+http://__IP__:__HTTP__ {
 	# Para instalar el certificado en cada teléfono.
 	handle /certificado {
-		root * /var/lib/caddy/.local/share/caddy/pki/authorities/local
+		root * __CA__
 		rewrite * /root.crt
-		header Content-Type application/x-x509-ca-cert
 		header Content-Disposition "attachment; filename=rustico-certificado.crt"
+		# Android 11+: con el tipo "de certificado", Chrome se lo pasa directo al instalador del
+		# sistema, que ya no acepta autoridades así, y el archivo ni queda en Descargas. Como
+		# archivo normal se baja, y se instala desde Ajustes. El iPhone sí necesita el tipo de
+		# certificado para ofrecer "Perfil descargado".
+		@iphone header_regexp User-Agent (iPhone|iPad|iPod)
+		@otros not header_regexp User-Agent (iPhone|iPad|iPod)
+		header @iphone >Content-Type application/x-x509-ca-cert
+		header @otros >Content-Type application/octet-stream
 		file_server
 	}
 	handle {

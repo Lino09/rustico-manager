@@ -8,6 +8,7 @@
 // y qué hay que arreglar antes de abrir (✖).
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import https from "node:https";
 import net from "node:net";
 import path from "node:path";
 import { carpetasRespaldo, listarRespaldos, rutaDb } from "../lib/db/respaldo.mjs";
@@ -191,6 +192,54 @@ if (!copia) {
   } catch {
     mal(`No se puede escribir en la copia: ${copia}`, "revisa los permisos de la memoria USB");
   }
+}
+
+// ---------- HTTPS (deploy/https.sh) ----------
+console.log("\nHTTPS");
+const caddyfile = (() => {
+  try {
+    return fs.readFileSync(process.env.COMANDAS_CADDYFILE || "/etc/caddy/Caddyfile", "utf8");
+  } catch {
+    return "";
+  }
+})();
+const sitioHttps = /^https:\/\/([\d.]+):(\d+) \{/m.exec(caddyfile);
+const sitioHttp = /^http:\/\/([\d.]+):(\d+) \{/m.exec(caddyfile);
+if (!caddyfile.includes("deploy/https.sh") || !sitioHttps || !sitioHttp) {
+  ojo(
+    "Sin HTTPS: las apps instaladas abren con la barra de Chrome y el PIN viaja sin cifrar por la WiFi",
+    "con el local cerrado: bash deploy/https.sh (README → HTTPS)",
+  );
+} else {
+  const [, ip, puertoHttps] = sitioHttps;
+  const misIps = (sh("hostname", "-I") ?? "").split(/\s+/);
+  if (!process.env.COMANDAS_IP_LIBRE && !misIps.includes(ip)) {
+    mal(
+      `La IP de la máquina cambió: el certificado es para ${ip} y ahora tiene ${misIps.filter(Boolean).join(", ") || "ninguna"}`,
+      `reserva ${ip} para esta máquina en el router (README), o corre otra vez: bash deploy/https.sh`,
+    );
+  } else {
+    const pem = await fetch(`http://${ip}:${sitioHttp[2]}/certificado`, { signal: AbortSignal.timeout(3000) })
+      .then((r) => (r.ok ? r.text() : null))
+      .catch(() => null);
+    // Como un teléfono con el certificado instalado: si confía, el candado sale bien.
+    const entra = (ca) =>
+      new Promise((resolve) => {
+        const req = https.get({ host: ip, port: Number(puertoHttps), path: "/api/salud", ca, timeout: 3000 }, (r) => {
+          r.resume();
+          resolve(r.statusCode === 200 ? null : `respondió ${r.statusCode}`);
+        });
+        req.on("timeout", () => req.destroy(new Error("no respondió en 3 s")));
+        req.on("error", (e) => resolve(e.message));
+      });
+    const problema = pem?.includes("BEGIN CERTIFICATE") ? await entra(pem) : "no se pudo bajar el certificado";
+    const url = `https://${ip}${puertoHttps === "443" ? "" : `:${puertoHttps}`}`;
+    const caddyApagado = hayLinux && sh("systemctl", "is-active", "caddy") !== "active";
+    if (problema && caddyApagado) mal("Caddy no está corriendo: nadie puede entrar por https", "sudo systemctl restart caddy   (para volver a http: bash deploy/https.sh quitar)");
+    else if (problema) mal(`No se entra por ${url}: ${problema}`, "journalctl -u caddy -n 50   (para volver a http: bash deploy/https.sh quitar)");
+    else bien(`Se entra por ${url} con su certificado (cada teléfono lo baja de http://${ip}/certificado)`);
+  }
+  if (process.env.HOST !== "127.0.0.1") ojo(`También se puede entrar sin cifrar por http://${ip}:${puerto}`, "bash deploy/https.sh lo cierra (HOST=127.0.0.1)");
 }
 
 // ---------- Disco y reloj ----------
