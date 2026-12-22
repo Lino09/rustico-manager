@@ -178,11 +178,11 @@ Regla para quien programa: los cambios a la base sólo **agregan** (tablas, colu
 
 Funciona sin HTTPS, pero así Chrome marca la página como "No seguro": las apps instaladas abren **con la barra de dirección** (el truco de `chrome://flags` deja instalar, no quita la barra) y el PIN viaja sin cifrar por la WiFi. Con HTTPS abren a pantalla completa. Se pone [Caddy](https://caddyserver.com) delante con su propia autoridad de certificados; no hace falta dominio ni internet.
 
-Hazlo **con el local cerrado** (unos 30–45 min con todos los aparatos):
+`http://IP:3000` **sigue funcionando igual**: HTTPS se agrega al lado, y cada aparato pasa cuando se pueda (los que no tengan el certificado siguen como siempre). Por eso se puede hacer de a poco, aunque mejor con el local cerrado (unos 5 min por aparato). Un aparato puede tener abiertas las dos direcciones sin problema: cada una guarda su propia sesión.
 
 1. La IP de la laptop tiene que ser fija: resérvala en el router (ver "Conectar las impresoras" → reserva de DHCP). El certificado vale sólo para esa IP.
-2. En la laptop, desde la carpeta del proyecto: `bash deploy/https.sh` (con varias IP: `bash deploy/https.sh 192.168.1.50`). Instala Caddy, lo configura, cierra `http://IP:3000` y comprueba que se pueda entrar como lo haría un teléfono. Al final imprime los pasos para los aparatos.
-3. En **cada** teléfono y tablet, una vez:
+2. En la laptop, desde la carpeta del proyecto: `bash deploy/https.sh` (con varias IP: `bash deploy/https.sh 192.168.1.50`). Instala Caddy, lo configura y comprueba que se pueda entrar como lo haría un teléfono, sin reiniciar Comandas ni cortar a nadie. Al final imprime los pasos para los aparatos.
+3. En cada teléfono y tablet que quieras a pantalla completa, una vez:
    1. Abre `http://IP/certificado` (con http, sin la s): se baja `rustico-certificado.crt`.
    2. Instálalo como **autoridad**:
       - **Android:** Ajustes → Seguridad → Más ajustes → Cifrado y credenciales → Instalar un certificado → **Certificado de CA** (no "VPN y apps" ni "Wi-Fi") → el archivo de Descargas. Pide tener bloqueo de pantalla.
@@ -191,6 +191,7 @@ Hazlo **con el local cerrado** (unos 30–45 min con todos los aparatos):
    4. **Borra** las apps instaladas desde `http://…:3000`: son de la dirección vieja y seguirán abriendo con barra.
    5. Abre `https://IP/caja` (o `/mesero`, `/cocina`, o `https://IP` para la principal). Debe salir el candado, sin "No seguro"; luego ⋮ → **Instalar app**.
 4. `npm run revisar` dice si se entra bien por HTTPS (y avisa si la IP cambió o Caddy se apagó).
+5. Opcional, cuando todos los aparatos ya estén por https: `bash deploy/https.sh --solo-https` cierra `http://IP:3000` para que el PIN nunca viaje sin cifrar (reinicia Comandas unos segundos). Correr `bash deploy/https.sh` sin la opción lo vuelve a abrir.
 
 **Si después de instalar el certificado sigue la barra**, casi siempre es una de estas:
 - La app se instaló antes, desde `http://IP:3000`: bórrala e instálala desde `https://IP`.
@@ -199,7 +200,7 @@ Hazlo **con el local cerrado** (unos 30–45 min con todos los aparatos):
 - Chrome sólo ofrece "Agregar a pantalla de inicio" y no "Instalar app": la página no está segura todavía (repite el paso 3).
 - En versiones de antes de esto, `/certificado` hacía que Android intentara instalarlo directo, lo rechazaba y el archivo no quedaba en Descargas. Ya no pasa.
 
-Para volver a como estaba: `bash deploy/https.sh quitar` (vuelve a `http://IP:3000`; las apps instaladas por https hay que reinstalarlas).
+Para volver a como estaba: `bash deploy/https.sh quitar` (apaga Caddy; queda sólo `http://IP:3000`, y las apps instaladas por https hay que reinstalarlas).
 
 ## Si una tablet se pone lenta
 
