@@ -2,7 +2,9 @@ import type { Metadata, MetadataRoute, Viewport } from "next";
 
 // Cada sección se instala en el teléfono o la pantalla como su propia app, con
 // su ícono y color (originales en diseno/iconos/, tamaños en public/iconos/).
+// La página principal también: "Rústico", desde la que se entra a cualquier sección.
 export type App = "mesero" | "cocina" | "caja" | "admin";
+type Instalable = App | "rustico";
 
 type Descriptor = {
   corto: string;
@@ -19,21 +21,32 @@ export const APPS: Record<App, Descriptor> = {
   admin: { corto: "Admin", descripcion: "Menú, mesas, empleados e inventario", color: "#100c0c", barra: "#15110f", orientacion: "any" },
 };
 
-const nombre = (app: App) => `${APPS[app].corto} · Rústico`;
-const icono = (app: App, tam: number | "adaptable-512") => `/iconos/${app}-${tam}.png`;
+const INICIO: Descriptor = {
+  corto: "Rústico",
+  descripcion: "Mesero, cocina, caja y admin de Rústico",
+  color: "#15110f",
+  orientacion: "any",
+};
 
-export function manifiesto(app: App): MetadataRoute.Manifest {
-  const d = APPS[app];
-  const ruta = `/${app}`;
+const descriptor = (app: Instalable) => (app === "rustico" ? INICIO : APPS[app]);
+const nombre = (app: Instalable) => (app === "rustico" ? "Rústico" : `${APPS[app].corto} · Rústico`);
+const ruta = (app: Instalable) => (app === "rustico" ? "/" : `/${app}`);
+const icono = (app: Instalable, tam: number | "adaptable-512") => `/iconos/${app}-${tam}.png`;
+/** Dónde se sirve el manifiesto: el de la página principal no puede ir en /manifest.webmanifest (lo reclama Next). */
+const urlManifiesto = (app: Instalable) => (app === "rustico" ? "/rustico.webmanifest" : `/${app}/manifest.webmanifest`);
+
+export function manifiesto(app: Instalable): MetadataRoute.Manifest {
+  const d = descriptor(app);
   return {
     // id = start_url: el mesero ya instalado con el manifiesto anterior (start_url
     // /mesero) se reconoce como la misma app y sólo se le actualiza el ícono.
-    id: ruta,
+    // La principal abarca todo ("/"): al tocar una sección se abre dentro de la misma app.
+    id: ruta(app),
     name: nombre(app),
     short_name: d.corto,
     description: d.descripcion,
-    start_url: ruta,
-    scope: ruta,
+    start_url: ruta(app),
+    scope: ruta(app),
     display: "standalone",
     orientation: d.orientacion,
     background_color: d.color,
@@ -47,17 +60,17 @@ export function manifiesto(app: App): MetadataRoute.Manifest {
   };
 }
 
-export function respuestaManifiesto(app: App) {
+export function respuestaManifiesto(app: Instalable) {
   return new Response(JSON.stringify(manifiesto(app)), {
     headers: { "content-type": "application/manifest+json; charset=utf-8" },
   });
 }
 
-export function metadataDe(app: App): Metadata {
+export function metadataDe(app: Instalable): Metadata {
   return {
     title: nombre(app),
-    description: APPS[app].descripcion,
-    manifest: `/${app}/manifest.webmanifest`,
+    description: descriptor(app).descripcion,
+    manifest: urlManifiesto(app),
     icons: {
       icon: [
         { url: icono(app, 32), sizes: "32x32", type: "image/png" },
@@ -65,10 +78,11 @@ export function metadataDe(app: App): Metadata {
       ],
       apple: { url: icono(app, 180), sizes: "180x180" },
     },
-    appleWebApp: { capable: true, title: APPS[app].corto },
+    appleWebApp: { capable: true, title: descriptor(app).corto },
   };
 }
 
-export function viewportDe(app: App): Viewport {
-  return { themeColor: APPS[app].barra ?? APPS[app].color };
+export function viewportDe(app: Instalable): Viewport {
+  const d = descriptor(app);
+  return { themeColor: d.barra ?? d.color };
 }

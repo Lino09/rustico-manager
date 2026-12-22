@@ -11,13 +11,13 @@ const titulos = Bricolage_Grotesque({ variable: "--font-bricolage", subsets: ["l
 const firma = Yellowtail({ variable: "--font-yellowtail", subsets: ["latin"], weight: "400" });
 
 export const metadata: Metadata = {
-  title: "Comandas",
-  description: "Comandas del restaurante",
-  icons: { icon: "/icono.svg" },
+  title: "Rústico",
+  description: "Comandas de Rústico",
+  icons: { icon: "/iconos/rustico-32.png" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#1c1917",
+  themeColor: "#15110f",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
