@@ -72,3 +72,23 @@ test("después del corte, cobradas queda vacía y no se puede abrir otra vez sin
   assert.deepEqual(despues.cobradas, []);
   await asegurarTurno(caja); // las siguientes pruebas cuentan con turno
 });
+
+test("cobradas viajan resumidas; la cuenta completa se pide aparte", async () => {
+  const platillo = menu.sencillos[1];
+  const comanda = await pedir(mesero, menu.mesas[1].id, [{ productoId: platillo.id, cantidad: 1 }], { tipo: "nueva", nombre: `Res ${uuid().slice(0, 4)}` });
+  assert.equal((await cobrar(comanda.cuentaId, platillo.precioCentavos)).status, 200);
+  const e = await estado();
+  const resumida = e.cobradas.find((c) => c.id === comanda.cuentaId);
+  assert.ok(resumida, "en cobradas");
+  assert.equal(resumida.comandas, undefined, "sin rondas");
+  assert.equal(resumida.pagadoCentavos, platillo.precioCentavos);
+  assert.equal(resumida.pagos.length, 1);
+
+  const r = await caja.get(`/api/caja?cuenta=${comanda.cuentaId}`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.j.cuenta.comandas.map((c) => c.id), [comanda.id]);
+  assert.equal(r.j.cuenta.comandas[0].lineas[0].nombre, platillo.nombre);
+  assert.equal((await caja.get("/api/caja?cuenta=999999")).status, 404);
+  assert.equal((await caja.get("/api/caja?cuenta=abc")).status, 404);
+  assert.equal((await mesero.get(`/api/caja?cuenta=${comanda.cuentaId}`)).status, 403);
+});

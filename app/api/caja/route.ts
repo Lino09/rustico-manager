@@ -3,6 +3,7 @@ import { z } from "zod";
 import { sesionActual, type Empleado } from "@/lib/auth";
 import { AccionCajaSchema, ejecutarAccionCaja, estadoCaja } from "@/lib/caja";
 import { ErrorDeNegocio } from "@/lib/comandas";
+import { cuentaPorId } from "@/lib/cuentas";
 import { rechazarPeticionAjena } from "@/lib/peticion";
 
 async function exigirCaja(): Promise<Empleado | Response> {
@@ -12,11 +13,19 @@ async function exigirCaja(): Promise<Empleado | Response> {
   return yo;
 }
 
-/** Turno abierto con su resumen, cuentas abiertas y el último corte. */
-export async function GET() {
+/**
+ * Turno abierto con su resumen, cuentas abiertas (completas), cobradas (resumidas) y el último corte.
+ * `?cuenta=id`: una cuenta completa, con sus rondas (el detalle de una cobrada).
+ */
+export async function GET(request: Request) {
   await connection();
   const yo = await exigirCaja();
   if (yo instanceof Response) return yo;
+  const id = new URL(request.url).searchParams.get("cuenta");
+  if (id != null) {
+    const cuenta = /^\d+$/.test(id) ? cuentaPorId(Number(id)) : undefined;
+    return cuenta ? Response.json({ cuenta }) : Response.json({ error: "Esa cuenta no existe" }, { status: 404 });
+  }
   return Response.json({ estado: estadoCaja(), yo });
 }
 

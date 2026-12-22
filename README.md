@@ -186,6 +186,16 @@ Funciona sin HTTPS. Con HTTPS la app se instala en el teléfono como aplicación
    - **iPhone:** Ajustes → Perfil descargado → Instalar; luego Ajustes → General → Información → Ajustes de confianza de certificados → activarlo.
 5. Desde entonces se entra por `https://IP` (sin `:3000`).
 
+## Si una tablet se pone lenta
+
+La app ya se cuida sola: cada pantalla descarga sólo lo que cambia de lo que muestra, y una que lleva más de 12 horas abierta se recarga sola la primera vez que nadie la toca en 5 minutos. Si aun así la tablet va lenta, casi siempre es la tablet:
+
+1. **Pestañas:** en Chrome, el cuadrito con el número (arriba) → ⋮ → "Cerrar todas las pestañas". En una tablet de uso diario se juntan decenas, y cada una come memoria. Abre luego la app desde su ícono.
+2. **Datos del sitio:** Chrome → ⋮ → Configuración → Configuración de sitios → Todos los sitios → la dirección del sistema (`192.168.…`) → "Borrar datos". Hay que volver a entrar con el PIN; no se pierde nada, todo está en la computadora del local.
+3. **Apps que no se usan:** desinstalarlas o desactivarlas, sobre todo las que corren en segundo plano (redes sociales, juegos, limpiadores).
+4. **Ahorro de batería:** desactivarlo para Chrome (Ajustes → Apps → Chrome → Batería → Sin restricciones), si no Android lo frena.
+5. **Reiniciarla** una vez por semana, y dejar libre al menos 1 GB de almacenamiento.
+
 ## Cuando algo falla
 
 | Pasa esto | Haz esto |

@@ -54,3 +54,24 @@ export function recargarAlQuedarQuieta() {
   aviso.addEventListener("click", recargar);
   document.body.appendChild(aviso);
 }
+
+// Una pantalla que pasa el día entero abierta (la tablet de caja, la de cocina) va juntando memoria
+// en el navegador. Después de 12 h se recarga sola, la primera vez que nadie la toque en 5 min:
+// queda como recién abierta. Nunca en medio de algo: con un toque, el reloj de los 5 min vuelve a empezar.
+const REFRESCO_ABIERTA_MS = 12 * 60 * 60_000;
+const REFRESCO_QUIETA_MS = 5 * 60_000;
+let refrescoProgramado = false;
+
+export function refrescarDeVezEnCuando() {
+  if (refrescoProgramado || typeof window === "undefined") return;
+  refrescoProgramado = true;
+  const abierta = Date.now();
+  let movimiento = abierta;
+  for (const ev of ["pointerdown", "keydown", "input", "scroll"]) {
+    window.addEventListener(ev, () => (movimiento = Date.now()), { passive: true, capture: true });
+  }
+  setInterval(() => {
+    const ahora = Date.now();
+    if (ahora - abierta > REFRESCO_ABIERTA_MS && ahora - movimiento > REFRESCO_QUIETA_MS) window.location.reload();
+  }, 60_000);
+}

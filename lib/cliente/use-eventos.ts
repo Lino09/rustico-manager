@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Evento } from "../eventos-tipos";
-import { esOtraVersion, recargarAlQuedarQuieta } from "./version";
+import { esOtraVersion, recargarAlQuedarQuieta, refrescarDeVezEnCuando } from "./version";
 
 /**
  * Escucha /api/eventos. EventSource se reconecta solo; cada vez que conecta
@@ -24,6 +24,7 @@ export function useEventos(alEvento: (e: Evento) => void, activo = true): boolea
 
   useEffect(() => {
     if (!activo) return;
+    refrescarDeVezEnCuando();
     let fuente: EventSource | null = null;
     let reintento: ReturnType<typeof setTimeout> | undefined;
     const abrir = () => {

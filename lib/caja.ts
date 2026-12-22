@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "./db";
 import type { Empleado } from "./auth";
 import { ErrorDeNegocio } from "./comandas";
-import { imprimirCuenta, listarCuentasAbiertas, listarCuentasCerradas, listarResumenesCerrados, NOMBRE_RESTAURANTE, saldoDeCuenta, type Cuenta, type CuentaResumen } from "./cuentas";
+import { imprimirCuenta, listarCuentasAbiertas, listarResumenesCerrados, NOMBRE_RESTAURANTE, saldoDeCuenta, type Cuenta, type CuentaResumen } from "./cuentas";
 import { CamposDescuento, darDescuento, quitarDescuento } from "./descuentos";
 import { AccionesTraspaso, ejecutarTraspaso } from "./traspasos";
 import { anularMovimientoCaja, efectivoEsperado, movimientosDeTurno, registrarMovimientoCaja } from "./efectivo";
@@ -190,7 +190,8 @@ export type EstadoCaja = {
   resumen: ResumenTurno | null;
   cuentas: Cuenta[];
   /** Cerradas en este turno: se pueden revisar, reimprimir o corregir (anular un pago la reabre). */
-  cobradas: Cuenta[];
+  /** Sin las rondas: la lista sólo muestra hora, cuenta, pagos y total. El detalle se pide al abrirla. */
+  cobradas: CuentaResumen[];
   /** El último corte hecho, para consultarlo o reimprimirlo. */
   ultimoCorte: ResumenTurno | null;
 };
@@ -204,7 +205,8 @@ export function estadoCaja(): EstadoCaja {
     turno,
     resumen: turno ? resumenTurno(turno.id) : null,
     cuentas: listarCuentasAbiertas(),
-    cobradas: turno ? listarCuentasCerradas(turno.abiertoEn) : [],
+    // Resumidas: con un día pesado (90 cobradas), completas eran ~300 KB por cada cambio en el local.
+    cobradas: turno ? listarResumenesCerrados(turno.abiertoEn) : [],
     ultimoCorte: ultimo ? resumenTurno(ultimo.id, false) : null,
   };
 }
