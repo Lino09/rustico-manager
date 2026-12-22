@@ -1,6 +1,5 @@
-import { cookies } from "next/headers";
 import { connection } from "next/server";
-import { COOKIE_SESION, empleadoDeToken } from "@/lib/auth";
+import { empleadoDeToken, tokenDeSesion } from "@/lib/auth";
 import { suscribir } from "@/lib/eventos";
 import type { Evento } from "@/lib/eventos-tipos";
 import { estadoImpresora, estadoImpresoraCaja } from "@/lib/impresion/senal";
@@ -16,7 +15,7 @@ const REVISAR_SESION_MS = 5_000;
 // Sólo con sesión: por aquí pasan todas las comandas, y la WiFi puede ser la de los clientes.
 export async function GET(request: Request) {
   await connection();
-  const token = (await cookies()).get(COOKIE_SESION)?.value;
+  const token = await tokenDeSesion();
   if (!token || !empleadoDeToken(token)) {
     return Response.json({ error: "Entra con tu PIN", codigo: "sin-sesion" }, { status: 401 });
   }

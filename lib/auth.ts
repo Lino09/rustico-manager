@@ -8,6 +8,13 @@ export type Rol = "mesero" | "cocina" | "caja" | "admin";
 export type Empleado = { id: number; nombre: string; rol: Rol };
 
 export const COOKIE_SESION = "comandas_sesion";
+/**
+ * Por https la sesión va en otra cookie (Secure). http://IP:3000 y https://IP son la misma IP para
+ * las cookies: si se llamaran igual, en un aparato que ya entró por https Chrome no dejaría que
+ * http guarde la suya, y por http el PIN "no entraría" nunca.
+ */
+export const COOKIE_SESION_HTTPS = "comandas_sesion_https";
+export const nombreCookieSesion = (https: boolean) => (https ? COOKIE_SESION_HTTPS : COOKIE_SESION);
 export const ROLES_QUE_TOMAN_PEDIDOS: Rol[] = ["mesero", "caja", "admin"];
 const MAX_FALLOS = 5;
 // Bloqueo sin fecha de fin: sólo lo quita un administrador (Admin → Empleados) o, si se
@@ -136,8 +143,14 @@ export function empleadoDeToken(token: string): Empleado | null {
   );
 }
 
+/** El token de sesión de esta petición. Por https llegan las dos cookies (si el aparato también entró por http): manda la de https. */
+export async function tokenDeSesion(): Promise<string | undefined> {
+  const almacen = await cookies();
+  return almacen.get(COOKIE_SESION_HTTPS)?.value ?? almacen.get(COOKIE_SESION)?.value;
+}
+
 /** Empleado de la cookie de esta petición, o null. */
 export async function sesionActual(): Promise<Empleado | null> {
-  const token = (await cookies()).get(COOKIE_SESION)?.value;
+  const token = await tokenDeSesion();
   return token ? empleadoDeToken(token) : null;
 }

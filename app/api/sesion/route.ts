@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { cookies } from "next/headers";
 import { z } from "zod";
-import { cerrarSesion, COOKIE_SESION, ErrorDeAcceso, iniciarSesion, sesionActual } from "@/lib/auth";
+import { cerrarSesion, ErrorDeAcceso, iniciarSesion, nombreCookieSesion, sesionActual } from "@/lib/auth";
 import { esHttps, rechazarPeticionAjena } from "@/lib/peticion";
 
 /** ¿Quién soy? 401 si no hay sesión válida. */
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
 
   try {
     const { token, empleado, expira } = iniciarSesion(parsed.data.empleadoId, parsed.data.pin);
-    (await cookies()).set(COOKIE_SESION, token, {
+    (await cookies()).set(nombreCookieSesion(esHttps(request)), token, {
       httpOnly: true,
       sameSite: "strict",
       secure: esHttps(request),
@@ -41,8 +41,10 @@ export async function DELETE(request: Request) {
   const ajena = rechazarPeticionAjena(request);
   if (ajena) return ajena;
   const almacen = await cookies();
-  const token = almacen.get(COOKIE_SESION)?.value;
+  // Se cierra la de este lado (http o https); la del otro, si la hay, es otra sesión.
+  const nombre = nombreCookieSesion(esHttps(request));
+  const token = almacen.get(nombre)?.value;
   if (token) cerrarSesion(token);
-  almacen.delete(COOKIE_SESION);
+  almacen.delete(nombre);
   return Response.json({ ok: true });
 }

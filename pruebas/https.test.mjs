@@ -42,7 +42,7 @@ before(async () => {
     COMANDAS_SUDO: "",
     COMANDAS_CADDYFILE: caddyfile,
     COMANDAS_CADDY_CA: path.join(tmp, "datos", "caddy", "pki", "authorities", "local"),
-    COMANDAS_REINICIAR: "true",
+    COMANDAS_REINICIAR: `echo reinicio >> "${path.join(tmp, "reinicios")}"`,
     COMANDAS_ARRANCAR_CADDY: `(${conCaddy} stop >/dev/null 2>&1 || true); ${conCaddy} start --config "${caddyfile}" --adapter caddyfile >"${path.join(tmp, "caddy.log")}" 2>&1`,
     COMANDAS_APAGAR_CADDY: `${conCaddy} stop >/dev/null 2>&1`,
     COMANDAS_HTTPS_PUERTO: String(puertoHttps),
@@ -63,6 +63,8 @@ after(async () => {
   else console.log("tmp:", tmp);
 });
 
+const reinicios = () => (fs.existsSync(path.join(tmp, "reinicios")) ? fs.readFileSync(path.join(tmp, "reinicios"), "utf8").split("\n").filter(Boolean).length : 0);
+const leerEnv = () => fs.readFileSync(path.join(tmp, ".env.production"), "utf8");
 const correr = (...args) => spawnSync("bash", [path.join(tmp, "deploy", "https.sh"), ...args], { env, encoding: "utf8", timeout: 120_000 });
 // HOST como lo leería el servicio de .env.production.
 const revisar = (host) =>
@@ -101,18 +103,19 @@ function pedir(ruta, { ca, metodo = "GET", cuerpo, cookie, hasta } = {}) {
   });
 }
 
-test("https.sh: pone Caddy delante, y un teléfono con el certificado entra, inicia sesión y recibe eventos", opciones, async () => {
+test("https.sh: agrega https con Caddy delante, sin cerrar http; un teléfono con el certificado entra, inicia sesión y recibe eventos", opciones, async () => {
   assert.match(seccionHttps(revisar("0.0.0.0")), /Sin HTTPS/);
 
   const r = correr("127.0.0.1");
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /Listo: https:\/\/127\.0\.0\.1 funciona/);
   assert.match(r.stdout, /Certificado de CA/);
+  assert.match(r.stdout, /sigue funcionando igual/);
 
-  // .env.production: HOST cambia a 127.0.0.1 una sola vez, lo demás se queda.
-  const envProd = fs.readFileSync(path.join(tmp, ".env.production"), "utf8");
-  assert.deepEqual(envProd.match(/^HOST=.*$/gm), ["HOST=127.0.0.1"]);
-  assert.match(envProd, /^PRINTER_URL=tcp:\/\/10\.0\.0\.9$/m);
+  // http://IP:3000 no se toca: ni .env.production ni reinicio.
+  assert.equal(leerEnv(), `PRINTER_URL=tcp://10.0.0.9\nHOST=0.0.0.0\nPORT=${new URL(srv.url).port}\n`);
+  assert.equal(reinicios(), 0);
+  assert.equal((await fetch(`${srv.url}/api/salud`)).status, 200);
   assert.match(fs.readFileSync(env.COMANDAS_CADDYFILE + ".antes-de-comandas", "utf8"), /respond "hola"/);
 
   // El certificado: archivo normal en Android (si no, Chrome lo manda al instalador y no se guarda);
@@ -135,20 +138,64 @@ test("https.sh: pone Caddy delante, y un teléfono con el certificado entra, ini
   const manifiesto = JSON.parse((await pedir("/caja/manifest.webmanifest", { ca })).texto);
   assert.equal(manifiesto.display, "standalone");
 
-  // Entrar con PIN a través de Caddy: la cookie sale "Secure" y el origen https se acepta.
+  // Entrar con PIN a través de Caddy: la cookie es la de https, "Secure", y el origen https se acepta.
   const empleados = JSON.parse((await pedir("/api/empleados", { ca })).texto).empleados;
   const cajero = empleados.find((e) => e.nombre === "Caja Prueba");
   const sesion = await pedir("/api/sesion", { ca, metodo: "POST", cuerpo: { empleadoId: cajero.id, pin: PIN_CAJA } });
   assert.equal(sesion.status, 200, sesion.texto);
-  const cookie = sesion.headers["set-cookie"].find((c) => c.startsWith("comandas_sesion="));
+  const cookie = sesion.headers["set-cookie"].find((c) => c.startsWith("comandas_sesion_https="));
   assert.match(cookie, /;\s*Secure/i);
   // Los eventos en vivo pasan por Caddy sin quedarse en el búfer.
   const eventos = await pedir("/api/eventos", { ca, cookie: cookie.split(";")[0], hasta: /"tipo":"hola"/ });
   assert.match(eventos.texto, /"tipo":"hola"/);
 
-  const despues = seccionHttps(revisar("127.0.0.1"));
+  const despues = seccionHttps(revisar("0.0.0.0"));
   assert.match(despues, new RegExp(`✔ Se entra por https://127\\.0\\.0\\.1:${puertoHttps}`));
+  assert.match(despues, /✔ http:\/\/127\.0\.0\.1:\d+ sigue abierto/);
   assert.doesNotMatch(despues, /[✖⚠]/);
+});
+
+test("un aparato que entra por https y por http tiene las dos sesiones, sin pisarse", opciones, async () => {
+  const ca = await (await fetch(`http://127.0.0.1:${puertoHttp}/certificado`)).text();
+  const empleados = JSON.parse((await pedir("/api/empleados", { ca })).texto).empleados;
+  const id = (n) => empleados.find((e) => e.nombre === n).id;
+  // Por https entra Caja; por http (el :3000 de siempre), Mesero.
+  const s1 = await pedir("/api/sesion", { ca, metodo: "POST", cuerpo: { empleadoId: id("Caja Prueba"), pin: PIN_CAJA } });
+  const deHttps = s1.headers["set-cookie"].find((c) => c.startsWith("comandas_sesion_https=")).split(";")[0];
+  const s2 = await fetch(`${srv.url}/api/sesion`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ empleadoId: id("Mesero Prueba"), pin: "123412" }),
+  });
+  const deHttp = s2.headers.getSetCookie().find((c) => c.startsWith("comandas_sesion="));
+  assert.doesNotMatch(deHttp, /Secure/i, "por http la cookie no puede ser Secure");
+  const ambas = `${deHttp.split(";")[0]}; ${deHttps}`;
+  // Por https el navegador manda las dos: manda la de https.
+  assert.equal(JSON.parse((await pedir("/api/sesion", { ca, cookie: ambas })).texto).empleado.nombre, "Caja Prueba");
+  // Por http sólo llega la de http.
+  const porHttp = await fetch(`${srv.url}/api/sesion`, { headers: { cookie: deHttp.split(";")[0] } });
+  assert.equal((await porHttp.json()).empleado.nombre, "Mesero Prueba");
+  // Salir por http cierra sólo la de http.
+  await fetch(`${srv.url}/api/sesion`, { method: "DELETE", headers: { "content-type": "application/json", cookie: deHttp.split(";")[0] }, body: "{}" });
+  assert.equal((await fetch(`${srv.url}/api/sesion`, { headers: { cookie: deHttp.split(";")[0] } })).status, 401);
+  assert.equal((await pedir("/api/sesion", { ca, cookie: deHttps })).status, 200);
+});
+
+test("--solo-https cierra http (HOST=127.0.0.1); correrlo sin la opción lo vuelve a abrir", opciones, async () => {
+  let r = correr("127.0.0.1", "--solo-https");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /sigue funcionando igual/);
+  assert.equal(reinicios(), 1);
+  // Lo de la persona se queda; lo del script va al final y manda.
+  assert.deepEqual(leerEnv().match(/^HOST=.*$/gm), ["HOST=0.0.0.0", "HOST=127.0.0.1"]);
+  assert.match(leerEnv(), /--solo-https/);
+  assert.doesNotMatch(seccionHttps(revisar("127.0.0.1")), /sigue abierto/);
+
+  r = correr("127.0.0.1");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(reinicios(), 2);
+  assert.equal(leerEnv(), `PRINTER_URL=tcp://10.0.0.9\nHOST=0.0.0.0\nPORT=${new URL(srv.url).port}\n`);
+  assert.equal(correr("--otra").status, 1);
 });
 
 test("revisar avisa si el certificado ya no sirve (p. ej. Caddy apagado)", opciones, () => {
@@ -159,11 +206,7 @@ test("revisar avisa si el certificado ya no sirve (p. ej. Caddy apagado)", opcio
 test("https.sh quitar: vuelve a http, sin Caddy y sin tocar lo demás", opciones, async () => {
   const r = correr("quitar");
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  const envProd = fs.readFileSync(path.join(tmp, ".env.production"), "utf8");
-  assert.doesNotMatch(envProd, /^HOST=/m);
-  assert.doesNotMatch(envProd, /deploy\/https\.sh/);
-  assert.match(envProd, /^PRINTER_URL=tcp:\/\/10\.0\.0\.9$/m);
-  assert.match(envProd, /^PORT=\d+$/m);
+  assert.equal(leerEnv(), `PRINTER_URL=tcp://10.0.0.9\nHOST=0.0.0.0\nPORT=${new URL(srv.url).port}\n`);
   await assert.rejects(fetch(`http://127.0.0.1:${puertoHttp}/certificado`), "Caddy apagado");
 });
 

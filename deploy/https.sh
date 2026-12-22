@@ -3,12 +3,13 @@
 # Con HTTPS las apps instaladas abren a pantalla completa (sin la barra de Chrome) y el PIN viaja
 # cifrado por la WiFi.
 #
-#   bash deploy/https.sh                 lo activa con la IP de esta máquina
+#   bash deploy/https.sh                 agrega https://IP; http://IP:3000 sigue funcionando igual
 #   bash deploy/https.sh 192.168.1.50    con esa IP (si la máquina tiene varias)
+#   bash deploy/https.sh --solo-https    además cierra http://IP:3000 (sólo se entra cifrado)
 #   bash deploy/https.sh quitar          vuelve a como estaba: http://IP:3000, sin Caddy
 #
-# Hazlo con el local cerrado: después, cada teléfono y tablet instala el certificado una vez y
-# vuelve a instalar sus apps desde https://IP (las de http://IP:3000 dejan de servir).
+# Mejor con el local cerrado: cada aparato que quiera https instala el certificado una vez y
+# vuelve a instalar sus apps desde https://IP. Los que no, siguen por http://IP:3000 como siempre.
 # Córrelo como tu usuario normal; pide la contraseña de sudo para instalar y configurar Caddy.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,7 +25,7 @@ APAGAR_CADDY="${COMANDAS_APAGAR_CADDY:-sudo systemctl disable --now caddy --quie
 HTTPS="${COMANDAS_HTTPS_PUERTO:-443}"
 HTTP="${COMANDAS_HTTP_PUERTO:-80}"
 ENV_FILE="$DIR/.env.production"
-MARCA="# Lo pone deploy/https.sh: sólo se entra por Caddy (https://IP)."
+MARCA="# Lo pone deploy/https.sh --solo-https: sólo se entra por Caddy (https://IP)."
 
 if [ "$(id -u)" -eq 0 ] && [ -z "${COMANDAS_PERMITIR_ROOT:-}" ]; then echo "Córrelo como tu usuario normal, sin sudo." >&2; exit 1; fi
 [ -f "$ENV_FILE" ] || { echo "Falta .env.production: primero  bash deploy/instalar.sh" >&2; exit 1; }
@@ -32,11 +33,12 @@ if [ "$(id -u)" -eq 0 ] && [ -z "${COMANDAS_PERMITIR_ROOT:-}" ]; then echo "Cór
 PUERTO="$(grep -E '^PORT=' "$ENV_FILE" | tail -1 | cut -d= -f2 || true)"
 PUERTO="${PUERTO:-3000}"
 
-# HOST en .env.production: 127.0.0.1 = sólo por Caddy; sin la línea, el servicio usa 0.0.0.0.
+# Con --solo-https: HOST=127.0.0.1 en .env.production, debajo de la marca (la última línea manda).
+# Sólo se quita lo que puso este script; un HOST que alguien puso a mano se queda.
 quitar_host() {
   local tmp
   tmp="$(mktemp)"
-  grep -v '^HOST=' "$ENV_FILE" | grep -vxF "$MARCA" >"$tmp" || true
+  awk -v marca="$MARCA" '$0 == marca { saltar = 1; next } saltar && /^HOST=/ { saltar = 0; next } { saltar = 0; print }' "$ENV_FILE" >"$tmp"
   cat "$tmp" >"$ENV_FILE"
   rm -f "$tmp"
 }
@@ -64,7 +66,15 @@ fi
 # ---------- La IP ----------
 IPS=()
 for ip in $(hostname -I); do case "$ip" in *:*) ;; *) IPS+=("$ip") ;; esac; done
-IP="${1:-}"
+IP=""
+SOLO_HTTPS=""
+for arg in "$@"; do
+  case "$arg" in
+    --solo-https) SOLO_HTTPS=1 ;;
+    -*) echo "No conozco la opción $arg (hay: --solo-https, quitar)." >&2; exit 1 ;;
+    *) IP="$arg" ;;
+  esac
+done
 if [ -z "$IP" ]; then
   if [ "${#IPS[@]}" -eq 1 ]; then
     IP="${IPS[0]}"
@@ -82,7 +92,11 @@ fi
 
 echo "Se va a poner HTTPS en https://$IP"
 echo "  - El certificado vale sólo para esa IP: tiene que ser fija (resérvala en el router; ver README)."
-echo "  - Desde ahora se entra por https://$IP; http://$IP:$PUERTO deja de funcionar."
+if [ -n "$SOLO_HTTPS" ]; then
+  echo "  - Desde ahora sólo se entra por https://$IP; http://$IP:$PUERTO deja de funcionar."
+else
+  echo "  - http://$IP:$PUERTO sigue funcionando igual, para los aparatos que no instalen el certificado."
+fi
 if [ -z "${COMANDAS_SIN_PREGUNTAR:-}" ]; then
   read -r -p "¿Seguir? [s/N] " respuesta
   case "$respuesta" in s | S | si | sí | SI | Sí) ;; *) echo "Cancelado."; exit 0 ;; esac
@@ -130,10 +144,14 @@ $SUDO mkdir -p "$(dirname "$CADDYFILE")"
 $SUDO install -m 0644 "$NUEVO" "$CADDYFILE"
 rm -f "$NUEVO"
 
-echo "==> Comandas sólo por Caddy (HOST=127.0.0.1)"
+ANTES="$(cat "$ENV_FILE")"
 quitar_host
-printf '%s\nHOST=127.0.0.1\n' "$MARCA" >>"$ENV_FILE"
-eval "$REINICIAR_COMANDAS"
+if [ -n "$SOLO_HTTPS" ]; then
+  echo "==> Comandas sólo por Caddy (HOST=127.0.0.1)"
+  printf '%s\nHOST=127.0.0.1\n' "$MARCA" >>"$ENV_FILE"
+fi
+# Sólo se reinicia si cambió de dónde escucha (unos segundos de "Sin conexión").
+if [ "$ANTES" != "$(cat "$ENV_FILE")" ]; then eval "$REINICIAR_COMANDAS"; fi
 eval "$ARRANCAR_CADDY"
 esperar_salud || { echo "Comandas no respondió en 30 s: journalctl -u comandas -n 50" >&2; exit 1; }
 
@@ -155,16 +173,21 @@ if [ -z "$listo" ]; then
   echo "Revisa:  journalctl -u caddy -n 50   (y para volver como estaba:  bash deploy/https.sh quitar)" >&2
   exit 1
 fi
-if curl -fsS --noproxy '*' -m 3 "http://$IP:$PUERTO/api/salud" >/dev/null 2>&1; then
+SIGUE_HTTP=""
+if curl -fsS --noproxy '*' -m 3 "http://$IP:$PUERTO/api/salud" >/dev/null 2>&1; then SIGUE_HTTP=1; fi
+if [ -n "$SOLO_HTTPS" ] && [ -n "$SIGUE_HTTP" ]; then
   echo "    Ojo: http://$IP:$PUERTO todavía responde; revisa HOST en .env.production." >&2
+elif [ -z "$SOLO_HTTPS" ] && [ -z "$SIGUE_HTTP" ]; then
+  echo "    Ojo: http://$IP:$PUERTO no responde; revisa HOST en .env.production (debe ser 0.0.0.0 o no estar)." >&2
 fi
 CADUCA="$(openssl x509 -enddate -noout -in "$CERT" 2>/dev/null | cut -d= -f2 || true)"
 
 cat <<FIN
 
 Listo: https://$IP funciona${CADUCA:+ (el certificado de la autoridad vale hasta $CADUCA)}.
+$(if [ -z "$SOLO_HTTPS" ] && [ -n "$SIGUE_HTTP" ]; then echo "http://$IP:$PUERTO sigue funcionando igual: los aparatos que no hagas hoy siguen como siempre."; fi)
 
-En CADA teléfono y tablet, una vez:
+En cada teléfono o tablet que quieras a pantalla completa, una vez:
   1. Abre  http://$IP/certificado  (con http, sin la s) y se baja rustico-certificado.crt
   2. Instálalo como AUTORIDAD:
      Android: Ajustes → Seguridad → Más ajustes → Cifrado y credenciales → Instalar un certificado
@@ -172,7 +195,8 @@ En CADA teléfono y tablet, una vez:
      iPhone:  Ajustes → Perfil descargado → Instalar; luego Ajustes → General → Información
               → Ajustes de confianza de certificados → actívalo.
   3. Cierra Chrome por completo (Ajustes → Apps → Chrome → Forzar detención), para que lo tome.
-  4. Borra las apps que estaban instaladas desde http://…:$PUERTO
+  4. Borra en ese aparato las apps que estaban instaladas desde http://…:$PUERTO (son de la
+     dirección vieja y siguen abriendo con barra)
   5. Abre  https://$IP/caja  (o /mesero, /cocina, o https://$IP para la principal):
      debe verse el candado, sin "No seguro". Luego ⋮ → "Instalar app".
      Si sólo ofrece "Agregar a pantalla de inicio" o ves "No seguro", repite 2 y 3.

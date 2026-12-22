@@ -239,7 +239,7 @@ if (!caddyfile.includes("deploy/https.sh") || !sitioHttps || !sitioHttp) {
     else if (problema) mal(`No se entra por ${url}: ${problema}`, "journalctl -u caddy -n 50   (para volver a http: bash deploy/https.sh quitar)");
     else bien(`Se entra por ${url} con su certificado (cada teléfono lo baja de http://${ip}/certificado)`);
   }
-  if (process.env.HOST !== "127.0.0.1") ojo(`También se puede entrar sin cifrar por http://${ip}:${puerto}`, "bash deploy/https.sh lo cierra (HOST=127.0.0.1)");
+  if (process.env.HOST !== "127.0.0.1") bien(`http://${ip}:${puerto} sigue abierto (sin cifrar) para los aparatos sin certificado`);
 }
 
 // ---------- Disco y reloj ----------
