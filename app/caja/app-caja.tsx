@@ -16,7 +16,7 @@ import { nombreCuenta } from "@/lib/formato";
 import { Cobrar } from "./cobrar";
 import { Corte, ResumenVista } from "./corte";
 import { Efectivo } from "./efectivo";
-import { NotasCaja } from "./notas";
+import { AvisosPantalla } from "../avisos";
 import { DialogoTurno } from "./turno";
 
 /** Cobrar va en verde, el color de Caja. */
@@ -61,8 +61,8 @@ export default function AppCaja() {
   const [impresora, setImpresora] = useState<EstadoImpresora | null>(null);
   const [impresoraCaja, setImpresoraCaja] = useState<EstadoImpresora | null>(null);
   const timerAviso = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  /** Cambia cuando hay que volver a pedir las notas (llegó una, otra caja la leyó, reconexión). */
-  const [recargaNotas, setRecargaNotas] = useState(0);
+  /** Cambia cuando hay que volver a pedir los avisos de /backstage (llegó uno, reconexión). */
+  const [recargaAvisos, setRecargaAvisos] = useState(0);
 
   const avisar = useCallback((texto: string, error = false) => {
     clearTimeout(timerAviso.current);
@@ -97,7 +97,7 @@ export default function AppCaja() {
       setImpresora(e.impresora);
       setImpresoraCaja(e.impresoraCaja ?? null);
     }
-    if (e.tipo === "hola" || e.tipo === "notas") setRecargaNotas((n) => n + 1);
+    if (e.tipo === "hola" || e.tipo === "avisos") setRecargaAvisos((n) => n + 1);
     if (["hola", "turno", "cuenta.actualizada", "comanda.creada", "comanda.actualizada"].includes(e.tipo)) {
       clearTimeout(timerRecarga.current);
       timerRecarga.current = setTimeout(cargar, 250);
@@ -221,7 +221,7 @@ export default function AppCaja() {
         />
       )}
 
-      <NotasCaja recarga={recargaNotas} />
+      <AvisosPantalla recarga={recargaAvisos} />
 
       {impresora && (!impresora.configurada || !impresora.ok) && (
         <div className="mt-3">

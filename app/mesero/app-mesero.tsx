@@ -21,6 +21,7 @@ import { esMesaParaLlevar, VistaMesa } from "./cuenta";
 import type { Cuenta } from "@/lib/cuentas";
 import { etiquetasDe, faltaPara, indexar, precioUnitario, productosParaMostrar } from "./menu";
 import { useConexion } from "./conexion";
+import { AvisosPantalla } from "../avisos";
 import { useEventos } from "@/lib/cliente/use-eventos";
 import { useEscape } from "@/lib/use-escape";
 import type { EstadoImpresora, Impresion } from "@/lib/eventos-tipos";
@@ -237,11 +238,14 @@ export default function AppMesero() {
 
   // Avisos de "lista para servir" de las rondas que tomó este mesero.
   const [listas, setListas] = useState<{ id: number; texto: string }[]>([]);
+  /** Cambia cuando hay que volver a pedir los avisos de /backstage. */
+  const [recargaAvisos, setRecargaAvisos] = useState(0);
 
   useEventos((ev) => {
     if (ev.tipo === "hola" || ev.tipo === "impresora") setImpresora(ev.impresora);
     // El admin cambió el menú o las mesas (o se reconectó y pudo perderse el aviso).
     if (ev.tipo === "catalogo" || ev.tipo === "hola") cargarCatalogo();
+    if (ev.tipo === "avisos" || ev.tipo === "hola") setRecargaAvisos((n) => n + 1);
     if (["hola", "comanda.creada", "comanda.actualizada", "cuenta.actualizada", "cocina.servidas"].includes(ev.tipo)) cargarCuentas();
     if (ev.tipo === "impresion" && ev.comandaId != null) {
       const id = ev.comandaId;
@@ -405,6 +409,7 @@ export default function AppMesero() {
 
   const barraConexion = (
     <>
+      {hayEmpleado && <AvisosPantalla recarga={recargaAvisos} />}
       {conectado === false && (
         <div className="sticky top-0 z-30 bg-red-700 px-4 py-2 text-center text-sm font-semibold text-white">Sin conexión con el servidor</div>
       )}

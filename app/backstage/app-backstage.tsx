@@ -7,16 +7,16 @@ import { Entrada } from "../mesero/entrada";
 import type { Empleado } from "../mesero/almacen";
 import { claseBotonPrincipal } from "../admin/ui";
 import { Consultas } from "./consultas";
-import { Notas, type EnviarNota } from "./notas";
+import { Avisos, type EnviarAviso } from "./avisos";
 
-/** /backstage: consultas de sólo lectura a la base, con visores, y notas para caja. Sólo admin. */
+/** /backstage: consultas de sólo lectura a la base, con visores, y avisos a pantallas e impresoras. Sólo admin. */
 export default function AppBackstage() {
   const [estado, setEstado] = useState<EstadoBackstage | null>(null);
   /** undefined = revisando; null = hay que entrar con PIN. */
   const [yo, setYo] = useState<Empleado | null | undefined>(undefined);
   const [noPuede, setNoPuede] = useState(false);
   const [errorCarga, setErrorCarga] = useState(false);
-  const [pestana, setPestana] = useState<"consultas" | "notas">("consultas");
+  const [pestana, setPestana] = useState<"consultas" | "avisos">("consultas");
 
   const cargar = useCallback(() => {
     fetch("/api/backstage", { cache: "no-store" })
@@ -37,19 +37,19 @@ export default function AppBackstage() {
     cargar();
   }, [cargar]);
 
-  // Cuando una caja da "Enterado", la lista de notas se actualiza sola.
+  // Cuando alguien da "Enterado", la lista de avisos se actualiza sola.
   const conectado = useEventos((e) => {
-    if (e.tipo === "notas" || e.tipo === "hola") cargar();
+    if (e.tipo === "avisos" || e.tipo === "hola") cargar();
   }, !!yo);
 
   const sinSesion = useCallback(() => setYo(null), []);
 
-  const enviarNota: EnviarNota = async (n) => {
+  const enviarAviso: EnviarAviso = async (a) => {
     try {
       const r = await fetch("/api/backstage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accion: "nota.enviar", ...n }),
+        body: JSON.stringify({ accion: "aviso.enviar", ...a }),
         signal: AbortSignal.timeout(10_000),
       });
       const j = await r.json().catch(() => ({}));
@@ -94,7 +94,7 @@ export default function AppBackstage() {
   }
   if (!estado || !yo) return <p className="p-6 text-stone-500">Cargando…</p>;
 
-  const sinLeer = estado.notas.filter((n) => !n.leidaEn).length;
+  const sinLeer = estado.avisos.filter((a) => a.destinos.some((d) => !d.leidoEn)).length;
 
   return (
     <main className="flex flex-1 flex-col">
@@ -119,7 +119,7 @@ export default function AppBackstage() {
           {(
             [
               ["consultas", "Consultas"],
-              ["notas", sinLeer ? `Notas a caja (${sinLeer} sin leer)` : "Notas a caja"],
+              ["avisos", sinLeer ? `Avisos (${sinLeer} sin leer)` : "Avisos"],
             ] as const
           ).map(([id, nombre]) => (
             <button
@@ -135,7 +135,7 @@ export default function AppBackstage() {
         </nav>
       </header>
       <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-5">
-        {pestana === "consultas" ? <Consultas estado={estado} onSinSesion={sinSesion} /> : <Notas estado={estado} enviar={enviarNota} />}
+        {pestana === "consultas" ? <Consultas estado={estado} onSinSesion={sinSesion} /> : <Avisos estado={estado} enviar={enviarAviso} />}
       </div>
     </main>
   );
