@@ -41,11 +41,12 @@ Para atender a más restaurantes sin ir a cada laptop a correr comandos. La lapt
 
 ## Backstage (diciembre de 2026)
 
-`/backstage` es para el dueño o quien administra el sistema: consultas a la base, visores de comandas y notas a caja.
+`/backstage` es para el dueño o quien administra el sistema: consultas a la base, visores de comandas y avisos.
 
 - Sólo administradores, dentro del local, igual que Admin: no se abre a internet.
 - Las consultas no pueden cambiar nada (base en sólo lectura) y corren en otro proceso con tiempo límite, para no frenar el servicio.
 - Un administrador ve **toda** la base, incluso los PIN guardados (cifrados con scrypt, pero de 6 dígitos). Quien entra a backstage ya puede cambiar PINs desde Admin; aun así, dar el rol de admin sólo a quien corresponde.
+- Los avisos se mandan a personas, no a aparatos: le salen a quien tenga la sesión abierta, en cualquier pantalla. Cada quien da su propio "Enterado". A la impresora se manda aparte (cocina, caja o las dos), por si el aviso es para quien no está en una pantalla.
 
 ## PIN equivocado: se bloquea la cuenta hasta que un admin la desbloquee
 

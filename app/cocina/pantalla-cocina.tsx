@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Comanda } from "@/lib/comandas";
 import { useEscape } from "@/lib/use-escape";
 import type { EstadoImpresora, EventoCambio, Impresion } from "@/lib/eventos-tipos";
+import { AvisosPantalla } from "../avisos";
 import { useEventos } from "@/lib/cliente/use-eventos";
 import type { Empleado } from "../mesero/almacen";
 import { Entrada } from "../mesero/entrada";
@@ -124,7 +125,10 @@ export default function PantallaCocina() {
 
   useEffect(() => () => clearTimeout(timerRecarga.current), []);
 
+  const [recargaAvisos, setRecargaAvisos] = useState(0);
   const conectado = useEventos((e) => {
+    if (e.tipo === "hola" || e.tipo === "avisos") setRecargaAvisos((n) => n + 1);
+    if (e.tipo === "avisos") return;
     if (e.tipo === "hola" || e.tipo === "impresora") setImpresora(e.impresora);
     if (e.tipo === "hola") recargar();
     else if (cargando.current) enEspera.current.push(e);
@@ -204,6 +208,7 @@ export default function PantallaCocina() {
 
   return (
     <main className="flex-1 bg-stone-900 p-4 text-stone-50">
+      {yo && <AvisosPantalla recarga={recargaAvisos} grande />}
       <header className="mb-4 flex items-center gap-3">
         <h1 className="text-2xl font-bold">Cocina</h1>
         <span className={`flex items-center gap-1.5 text-sm ${conectado ? "text-green-400" : "text-red-400"}`}>

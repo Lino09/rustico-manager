@@ -410,9 +410,10 @@ export function plantillaCorte(c: ContenidoCorte, posibleDuplicado: boolean): Bl
   return bloques;
 }
 
-// ---------- Nota para caja (desde /backstage) ----------
+// ---------- Aviso desde /backstage ('nota' sale en caja; 'aviso', en cocina) ----------
 
-type ContenidoNota = { texto: string; de: string; para: string | null; creadaEn: string };
+/** titulo: "AVISO"; las notas a caja de antes no lo traen. */
+type ContenidoNota = { titulo?: string; texto: string; de: string; para: string | null; creadaEn: string };
 
 function esContenidoNota(x: unknown): x is ContenidoNota {
   const c = x as ContenidoNota;
@@ -422,7 +423,7 @@ function esContenidoNota(x: unknown): x is ContenidoNota {
 function plantillaNota(c: ContenidoNota, posibleDuplicado: boolean): Bloque[] {
   const bloques: Bloque[] = [];
   if (posibleDuplicado) bloques.push({ t: "aviso", texto: "POSIBLE DUPLICADO" });
-  bloques.push({ t: "aviso", texto: "NOTA PARA CAJA" });
+  bloques.push({ t: "aviso", texto: c.titulo ?? "NOTA PARA CAJA" });
   if (c.para) bloques.push({ t: "texto", texto: `Para: ${c.para}`, negrita: true });
   bloques.push({ t: "espacio" }, { t: "texto", texto: c.texto, grande: true }, { t: "espacio" }, { t: "linea" });
   bloques.push({ t: "texto", texto: `De: ${c.de} · ${fechaHora(c.creadaEn)}` });
@@ -456,7 +457,8 @@ export function renderizar(tipo: string, contenidoJson: string, posibleDuplicado
       if (!esContenidoCorte(contenido)) throw new ErrorPermanente("contenido de corte inválido");
       return plantillaCorte(contenido, posibleDuplicado);
     case "nota":
-      if (!esContenidoNota(contenido)) throw new ErrorPermanente("contenido de nota inválido");
+    case "aviso":
+      if (!esContenidoNota(contenido)) throw new ErrorPermanente("contenido de aviso inválido");
       return plantillaNota(contenido, posibleDuplicado);
     default:
       throw new ErrorPermanente(`no hay plantilla para el tipo '${tipo}'`);

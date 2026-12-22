@@ -1,8 +1,22 @@
 // /backstage: consultas de sólo lectura (en otro proceso, con tiempo límite), visores de tickets y
-// notas a caja con su "Enterado".
+// avisos a las pantallas que se elijan (cada quien da su "Enterado") y/o a las impresoras.
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
-import { asegurarTurno, catalogo, clienteCon, entrar, escucharEventos, pedir, URL_BASE, uuid } from "./ayuda.mjs";
+import Database from "better-sqlite3";
+import { migraciones, migrar } from "../lib/db/migraciones.mjs";
+import {
+  asegurarTurno,
+  catalogo,
+  clienteCon,
+  entrar,
+  escucharEventos,
+  esperar,
+  impresoraDePrueba,
+  pedir,
+  servidorPropio,
+  URL_BASE,
+  uuid,
+} from "./ayuda.mjs";
 
 let admin, caja, mesero, menu;
 before(async () => {
@@ -23,9 +37,12 @@ test("sólo un administrador entra", async () => {
   assert.equal(r.status, 200, JSON.stringify(r.j));
   const comandas = r.j.estado.tablas.find((t) => t.nombre === "comandas");
   assert.ok(comandas.columnas.includes("total_centavos"));
-  assert.ok(r.j.estado.tablas.some((t) => t.nombre === "notas_caja"));
-  assert.ok(r.j.estado.cajeros.some((e) => e.nombre === "Caja Prueba"));
-  assert.ok(!r.j.estado.cajeros.some((e) => e.rol === "mesero"));
+  assert.ok(r.j.estado.tablas.some((t) => t.nombre === "avisos"));
+  // Todos los activos, por grupo: meseros, caja, cocina, admin.
+  const roles = r.j.estado.personas.map((p) => p.rol);
+  assert.deepEqual([...new Set(roles)], ["mesero", "caja", "cocina", "admin"].filter((x) => roles.includes(x)));
+  for (const n of ["Mesero Prueba", "Caja Prueba", "Admin Prueba"]) assert.ok(r.j.estado.personas.some((p) => p.nombre === n), n);
+  assert.deepEqual(r.j.estado.impresoras, { configurada: false, cajaAparte: false });
 });
 
 test("una consulta trae columnas con su tabla de origen y las filas", async () => {
@@ -114,71 +131,185 @@ test("una consulta que no termina se corta a los 15 s, y mientras el servidor si
   assert.ok(Date.now() - inicio < 25_000);
 });
 
-test("notas a caja: salen en caja, avisan en vivo y se quitan con Enterado", async () => {
-  const eventos = await escucharEventos(caja);
+const personaId = async (nombre) => (await admin.get("/api/backstage")).j.estado.personas.find((p) => p.nombre === nombre).id;
+const enviar = (a) => admin.post("/api/backstage", { accion: "aviso.enviar", impresoras: [], ...a });
+const pendientes = async (cliente) => (await cliente.get("/api/avisos")).j.avisos.map((a) => a.id);
+
+test("un aviso a meseros y caja: sale a cada quien, en vivo, y cada uno da su Enterado", async () => {
+  const [idMesero, idCaja] = [await personaId("Mesero Prueba"), await personaId("Caja Prueba")];
+  const eventos = await escucharEventos(mesero);
   try {
-    const r = await admin.post("/api/backstage", { accion: "nota.enviar", texto: "Se acabó el cambio de $500", paraEmpleadoId: null, imprimir: false });
+    const r = await enviar({ texto: "Mesa 4 pidió que no le pongan cebolla a nada", empleadoIds: [idMesero, idCaja] });
     assert.equal(r.status, 200, JSON.stringify(r.j));
-    const nota = r.j.nota;
-    assert.equal(nota.de, "Admin Prueba");
-    assert.equal(nota.para, null);
-    assert.equal(nota.leidaEn, null);
-    await eventos.esperar((e) => e.tipo === "notas", "el aviso de nota nueva");
+    const aviso = r.j.aviso;
+    assert.equal(aviso.de, "Admin Prueba");
+    // Mesero Prueba es el único mesero: se nombra, no "todos los meseros".
+    assert.equal(aviso.paraTexto, "Mesero Prueba, Caja Prueba");
+    assert.deepEqual(aviso.impresoras, []);
+    assert.deepEqual(
+      aviso.destinos.map((d) => [d.nombre, d.leidoEn]),
+      [
+        ["Caja Prueba", null],
+        ["Mesero Prueba", null],
+      ],
+    );
+    await eventos.esperar((e) => e.tipo === "avisos", "el evento de aviso nuevo");
 
-    let p = await caja.get("/api/notas");
-    assert.equal(p.status, 200);
-    assert.ok(p.j.notas.some((n) => n.id === nota.id && n.texto === "Se acabó el cambio de $500"));
-    assert.equal((await mesero.get("/api/notas")).status, 403, "los meseros no ven las notas de caja");
+    assert.ok((await pendientes(mesero)).includes(aviso.id));
+    assert.ok((await pendientes(caja)).includes(aviso.id));
+    assert.ok(!(await pendientes(admin)).includes(aviso.id), "a quien no se eligió no le sale");
+    assert.equal((await clienteCon().get("/api/avisos")).status, 401);
 
-    p = await caja.post("/api/notas", { accion: "leida", id: nota.id });
+    // El mesero da Enterado: a él se le quita; a caja todavía no.
+    const p = await mesero.post("/api/avisos", { accion: "leido", id: aviso.id });
     assert.equal(p.status, 200, JSON.stringify(p.j));
-    assert.ok(!p.j.notas.some((n) => n.id === nota.id));
-    const enBackstage = (await admin.get("/api/backstage")).j.estado.notas.find((n) => n.id === nota.id);
-    assert.equal(enBackstage.leidaPor, "Caja Prueba");
-    assert.ok(enBackstage.leidaEn);
-    // Dar "Enterado" otra vez no hace nada.
-    assert.equal((await caja.post("/api/notas", { accion: "leida", id: nota.id })).status, 200);
+    assert.ok(!p.j.avisos.some((a) => a.id === aviso.id));
+    assert.ok((await pendientes(caja)).includes(aviso.id));
+    let b = (await admin.get("/api/backstage")).j.estado.avisos.find((a) => a.id === aviso.id);
+    assert.ok(b.destinos.find((d) => d.nombre === "Mesero Prueba").leidoEn);
+    assert.equal(b.destinos.find((d) => d.nombre === "Caja Prueba").leidoEn, null);
+
+    // Alguien a quien no le tocó no puede darlo por leído por otros.
+    await admin.post("/api/avisos", { accion: "leido", id: aviso.id });
+    assert.ok((await pendientes(caja)).includes(aviso.id));
+    await caja.post("/api/avisos", { accion: "leido", id: aviso.id });
+    b = (await admin.get("/api/backstage")).j.estado.avisos.find((a) => a.id === aviso.id);
+    assert.ok(b.destinos.every((d) => d.leidoEn));
+    // Otra vez no hace nada.
+    assert.equal((await caja.post("/api/avisos", { accion: "leido", id: aviso.id })).status, 200);
   } finally {
     eventos.cerrar();
   }
 });
 
-test("una nota para alguien en específico sólo la ve esa persona", async () => {
-  const estado = (await admin.get("/api/backstage")).j.estado;
-  const yo = estado.cajeros.find((e) => e.nombre === "Admin Prueba");
-  const r = await admin.post("/api/backstage", { accion: "nota.enviar", texto: "Sólo para el admin", paraEmpleadoId: yo.id, imprimir: false });
-  assert.equal(r.status, 200, JSON.stringify(r.j));
-  assert.ok(!(await caja.get("/api/notas")).j.notas.some((n) => n.id === r.j.nota.id));
-  assert.ok((await admin.get("/api/notas")).j.notas.some((n) => n.id === r.j.nota.id));
-  // Caja no puede darla por leída en su nombre.
-  await caja.post("/api/notas", { accion: "leida", id: r.j.nota.id });
-  assert.ok((await admin.get("/api/notas")).j.notas.some((n) => n.id === r.j.nota.id));
-  await admin.post("/api/notas", { accion: "leida", id: r.j.nota.id });
+test("sin impresora configurada, un aviso sólo para imprimir no se puede mandar", async () => {
+  const r = await enviar({ texto: "Revisen el gas", empleadoIds: [], impresoras: ["cocina"] });
+  assert.equal(r.status, 400);
+  assert.match(r.j.error, /no hay impresora/);
 });
 
-test("una nota impresa sale en la impresora de caja, con su ticket", async () => {
-  const r = await admin.post("/api/backstage", { accion: "nota.enviar", texto: "Revisen el fondo antes del corte", paraEmpleadoId: null, imprimir: true });
-  assert.equal(r.status, 200, JSON.stringify(r.j));
-  const q = await consulta(admin, `SELECT id AS ticket_id FROM trabajos_impresion WHERE tipo = 'nota' ORDER BY id DESC LIMIT 1`);
-  const id = q.j.filas[0][0];
-  const t = (await admin.get(`/api/backstage?ticket=${id}`)).j.tickets[0];
-  assert.equal(t.titulo, "Nota para caja");
-  assert.equal(t.impresora, "caja");
-  const texto = t.renglones.map((x) => x.texto).join("\n");
-  assert.match(texto, /NOTA PARA CAJA/);
-  assert.match(texto, /Revisen el fondo/);
-  assert.match(texto, /De: Admin Prueba/);
-  await caja.post("/api/notas", { accion: "leida", id: r.j.nota.id });
-});
-
-test("notas inválidas", async () => {
-  const meseroId = (await consulta(admin, "SELECT id FROM empleados WHERE rol = 'mesero' LIMIT 1")).j.filas[0][0];
-  let r = await admin.post("/api/backstage", { accion: "nota.enviar", texto: "hola", paraEmpleadoId: meseroId, imprimir: false });
+test("avisos inválidos", async () => {
+  let r = await enviar({ texto: "hola", empleadoIds: [999999] });
   assert.equal(r.status, 422);
-  assert.match(r.j.error, /no entra a Caja/);
-  r = await admin.post("/api/backstage", { accion: "nota.enviar", texto: "  ", paraEmpleadoId: null, imprimir: false });
+  assert.match(r.j.error, /ya no está activo/);
+  r = await enviar({ texto: "  ", empleadoIds: [await personaId("Caja Prueba")] });
   assert.equal(r.status, 400);
-  r = await admin.post("/api/backstage", { accion: "nota.enviar", texto: "x".repeat(301), paraEmpleadoId: null, imprimir: false });
+  r = await enviar({ texto: "x".repeat(301), empleadoIds: [await personaId("Caja Prueba")] });
   assert.equal(r.status, 400);
-  assert.equal((await caja.post("/api/backstage", { accion: "nota.enviar", texto: "hola", paraEmpleadoId: null, imprimir: false })).status, 403);
+  r = await enviar({ texto: "hola", empleadoIds: [] });
+  assert.equal(r.status, 400);
+  assert.match(r.j.error, /Elige a quién/);
+  r = await enviar({ texto: "hola", empleadoIds: [], impresoras: ["sala"] });
+  assert.equal(r.status, 400);
+  assert.equal((await caja.post("/api/backstage", { accion: "aviso.enviar", texto: "hola", empleadoIds: [], impresoras: [] })).status, 403);
+});
+
+test("impresoras por separado: cada aviso sale sólo en la que se eligió", async () => {
+  const [impCocina, impCaja] = await Promise.all([impresoraDePrueba(), impresoraDePrueba()]);
+  const srv = await servidorPropio({ PRINTER_URL: impCocina.url, PRINTER_CAJA_URL: impCaja.url });
+  try {
+    const yo = await entrar("Admin Prueba", srv.url);
+    const estado = (await yo.get("/api/backstage")).j.estado;
+    assert.deepEqual(estado.impresoras, { configurada: true, cajaAparte: true });
+    const mandar = (texto, impresoras, empleadoIds = []) => yo.post("/api/backstage", { accion: "aviso.enviar", texto, empleadoIds, impresoras });
+    const en = (imp, texto) => imp.trabajos.some((t) => t.includes(texto));
+
+    // Sólo cocina, sin pantalla.
+    let r = await mandar("SOLO COCINA gas", ["cocina"]);
+    assert.equal(r.status, 200, JSON.stringify(r.j));
+    assert.equal(r.j.aviso.paraTexto, "");
+    assert.deepEqual(r.j.aviso.destinos, []);
+    await esperar(() => en(impCocina, "SOLO COCINA"), 5000, "el aviso en cocina");
+    // Sólo caja, y además en la pantalla de caja.
+    const idCaja = estado.personas.find((p) => p.nombre === "Caja Prueba").id;
+    r = await mandar("SOLO CAJA fondo", ["caja"], [idCaja]);
+    assert.equal(r.status, 200, JSON.stringify(r.j));
+    await esperar(() => en(impCaja, "SOLO CAJA"), 5000, "el aviso en caja");
+    // Las dos.
+    await mandar("LAS DOS cierre", ["cocina", "caja"]);
+    await esperar(() => en(impCocina, "LAS DOS") && en(impCaja, "LAS DOS"), 5000, "el aviso en las dos");
+
+    assert.ok(!en(impCaja, "SOLO COCINA"), "lo de cocina no sale en caja");
+    assert.ok(!en(impCocina, "SOLO CAJA"), "lo de caja no sale en cocina");
+    const ticket = impCocina.trabajos.find((t) => t.includes("SOLO COCINA"));
+    assert.match(ticket, /AVISO/);
+    assert.match(ticket, /De: Admin Prueba/);
+    assert.match(impCaja.trabajos.find((t) => t.includes("SOLO CAJA")), /Para: Caja Prueba/);
+
+    // En backstage, el ticket se ve como "Aviso" y en su impresora.
+    const q = await yo.post("/api/backstage", {
+      accion: "consulta",
+      sql: "SELECT id AS ticket_id, tipo FROM trabajos_impresion WHERE tipo IN ('aviso', 'nota') ORDER BY id",
+    });
+    const tickets = await Promise.all(q.j.filas.map(async ([id]) => (await yo.get(`/api/backstage?ticket=${id}`)).j.tickets[0]));
+    assert.deepEqual(
+      tickets.map((t) => [t.titulo, t.impresora]),
+      [
+        ["Aviso", "cocina"],
+        ["Aviso", "caja"],
+        ["Aviso", "cocina"],
+        ["Aviso", "caja"],
+      ],
+    );
+  } finally {
+    await srv.cerrar();
+    await impCocina.apagar();
+    await impCaja.apagar();
+  }
+});
+
+test("con una sola impresora, pedir cocina y caja imprime una vez", async () => {
+  const imp = await impresoraDePrueba();
+  const srv = await servidorPropio({ PRINTER_URL: imp.url });
+  try {
+    const yo = await entrar("Admin Prueba", srv.url);
+    assert.deepEqual((await yo.get("/api/backstage")).j.estado.impresoras, { configurada: true, cajaAparte: false });
+    const r = await yo.post("/api/backstage", { accion: "aviso.enviar", texto: "UNA VEZ", empleadoIds: [], impresoras: ["cocina", "caja"] });
+    assert.equal(r.status, 200, JSON.stringify(r.j));
+    assert.deepEqual(r.j.aviso.impresoras, ["cocina"]);
+    await esperar(() => imp.trabajos.some((t) => t.includes("UNA VEZ")), 5000, "el aviso impreso");
+    await new Promise((res) => setTimeout(res, 500));
+    assert.equal(imp.trabajos.filter((t) => t.includes("UNA VEZ")).length, 1);
+  } finally {
+    await srv.cerrar();
+    await imp.apagar();
+  }
+});
+
+test("migración 22: las notas a caja de antes pasan a avisos, con quién las leyó", () => {
+  const db = new Database(":memory:");
+  db.pragma("foreign_keys = ON");
+  // Hasta la 21, con dos cajeros, un mesero y dos notas: una a todas las cajas ya leída, otra a una persona.
+  const hasta21 = migraciones.slice(0, 21);
+  db.transaction(() => {
+    for (const m of hasta21) db.exec(m);
+    db.pragma(`user_version = ${hasta21.length}`);
+  })();
+  const emp = db.prepare("INSERT INTO empleados (nombre, rol, pin_hash) VALUES (?, ?, 'x')");
+  const [c1, c2, m1, a1] = [["Caja Uno", "caja"], ["Caja Dos", "caja"], ["Mesero", "mesero"], ["Jefe", "admin"]].map(([n, r]) => Number(emp.run(n, r).lastInsertRowid));
+  db.prepare("INSERT INTO notas_caja (texto, de_empleado_id, para_empleado_id, imprimir, leida_en, leida_por) VALUES (?, ?, ?, ?, ?, ?)").run("A todas", a1, null, 1, "2026-12-20T10:00:00.000Z", c2);
+  db.prepare("INSERT INTO notas_caja (texto, de_empleado_id, para_empleado_id, imprimir) VALUES (?, ?, ?, 0)").run("A Caja Uno", a1, c1);
+
+  migrar(db, () => {});
+  const avisos = db.prepare("SELECT id, texto, para_texto, impresoras FROM avisos ORDER BY id").all();
+  assert.deepEqual(
+    avisos.map((a) => [a.texto, a.para_texto, a.impresoras]),
+    [
+      ["A todas", "caja", '["caja"]'],
+      ["A Caja Uno", "Caja Uno", "[]"],
+    ],
+  );
+  const destinos = db.prepare("SELECT aviso_id, empleado_id, leido_en FROM aviso_destinos ORDER BY aviso_id, empleado_id").all();
+  assert.deepEqual(
+    destinos.map((d) => [d.aviso_id, d.empleado_id, d.leido_en]),
+    [
+      [avisos[0].id, c1, "2026-12-20T10:00:00.000Z"],
+      [avisos[0].id, c2, "2026-12-20T10:00:00.000Z"],
+      [avisos[0].id, a1, "2026-12-20T10:00:00.000Z"],
+      [avisos[1].id, c1, null],
+    ],
+  );
+  assert.ok(!destinos.some((d) => d.empleado_id === m1), "los meseros no estaban en 'todas las cajas'");
+  assert.deepEqual(db.pragma("foreign_key_check"), []);
+  db.close();
 });

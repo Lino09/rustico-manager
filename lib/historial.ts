@@ -42,7 +42,8 @@ function tituloTicket(tipo: string, c: Record<string, unknown>): string {
     case "corte":
       return "Corte de caja";
     case "nota":
-      return "Nota para caja";
+    case "aviso":
+      return c.titulo === "AVISO" ? "Aviso" : "Nota para caja";
     default:
       return tipo;
   }

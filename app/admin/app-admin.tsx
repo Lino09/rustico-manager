@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Accion, EstadoAdmin } from "@/lib/admin";
+import { AvisosPantalla } from "../avisos";
 import { useEventos } from "@/lib/cliente/use-eventos";
 import type { EstadoImpresora } from "@/lib/eventos-tipos";
 import { AvisoImpresora } from "../aviso-impresora";
@@ -44,7 +45,9 @@ export default function AppAdmin() {
   const [impresoraCaja, setImpresoraCaja] = useState<EstadoImpresora | null>(null);
   // `cargar` se declara abajo; el evento llega mucho después del primer render.
   const recargar = useRef<() => void>(() => {});
+  const [recargaAvisos, setRecargaAvisos] = useState(0);
   useEventos((e) => {
+    if (e.tipo === "hola" || e.tipo === "avisos") setRecargaAvisos((n) => n + 1);
     if (e.tipo === "hola" || e.tipo === "impresora") {
       setImpresora(e.impresora);
       setImpresoraCaja(e.impresoraCaja ?? null);
@@ -154,6 +157,7 @@ export default function AppAdmin() {
 
   return (
     <main className="flex flex-1 flex-col">
+      <AvisosPantalla recarga={recargaAvisos} />
       <header className="sticky top-0 z-20 border-b border-stone-200 bg-stone-50/85 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 pt-3">
           <span className="firma-neon text-4xl leading-none" aria-hidden>

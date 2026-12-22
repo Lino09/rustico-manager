@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { z } from "zod";
 import { sesionActual, type Empleado } from "@/lib/auth";
-import { correrConsulta, enviarNota, estadoBackstage, NotaSchema } from "@/lib/backstage";
+import { AvisoSchema, correrConsulta, enviarAviso, estadoBackstage } from "@/lib/backstage";
 import { ErrorDeNegocio } from "@/lib/errores";
 import { ZONA } from "@/lib/fechas";
 import { ticketPorId, ticketsDeComanda } from "@/lib/historial";
@@ -45,10 +45,10 @@ export async function GET(request: Request) {
 
 const AccionSchema = z.discriminatedUnion("accion", [
   z.object({ accion: z.literal("consulta"), sql: z.string().max(20_000, "La consulta es demasiado larga") }),
-  NotaSchema,
+  AvisoSchema,
 ]);
 
-/** { accion: "consulta", sql } → el resultado. { accion: "nota.enviar", … } → la nota y el estado. */
+/** { accion: "consulta", sql } → el resultado. { accion: "aviso.enviar", … } → el aviso y el estado. */
 export async function POST(request: Request) {
   const ajena = rechazarPeticionAjena(request);
   if (ajena) return ajena;
@@ -59,8 +59,8 @@ export async function POST(request: Request) {
   try {
     const a = parsed.data;
     if (a.accion === "consulta") return Response.json(await correrConsulta(a.sql));
-    const nota = enviarNota(a, yo);
-    return Response.json({ nota, estado: estadoBackstage() });
+    const aviso = enviarAviso(a, yo);
+    return Response.json({ aviso, estado: estadoBackstage() });
   } catch (e) {
     return error(e, parsed.data.accion);
   }
