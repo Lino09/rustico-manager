@@ -40,6 +40,8 @@ export type RecetaProducto = {
   categoria: string | null;
   precioCentavos: number;
   activo: boolean;
+  /** Trae otros platillos: sin receta propia, gasta la de cada uno. */
+  esCombo: boolean;
   items: ItemReceta[];
   /** Costo de los insumos con costo capturado. */
   costoCentavos: number;
@@ -154,19 +156,31 @@ function recetasDe(columna: "producto_id" | "opcion_id", ids: number[]): Map<num
  */
 export function descontarVenta(
   comandaId: number,
-  lineas: { lineaId: number; productoId: number; cantidad: number; opcionIds: number[] }[],
+  lineas: {
+    lineaId: number;
+    productoId: number;
+    cantidad: number;
+    opcionIds: number[];
+    /** Si es un combo, lo que trae: se descuenta la receta de cada platillo. */
+    combo?: { productoId: number; cantidad: number; opcionIds: number[] }[];
+  }[],
   empleadoId: number,
 ) {
-  const deProducto = recetasDe("producto_id", [...new Set(lineas.map((l) => l.productoId))]);
-  const deOpcion = recetasDe("opcion_id", [...new Set(lineas.flatMap((l) => l.opcionIds))]);
+  const deProducto = recetasDe("producto_id", [...new Set(lineas.flatMap((l) => [l.productoId, ...(l.combo ?? []).map((p) => p.productoId)]))]);
+  const deOpcion = recetasDe("opcion_id", [...new Set(lineas.flatMap((l) => [...l.opcionIds, ...(l.combo ?? []).flatMap((p) => p.opcionIds)]))]);
   for (const l of lineas) {
     const porInsumo = new Map<number, number>();
-    for (const it of [...(deProducto.get(l.productoId) ?? []), ...l.opcionIds.flatMap((o) => deOpcion.get(o) ?? [])]) {
-      porInsumo.set(it.insumoId, (porInsumo.get(it.insumoId) ?? 0) + it.cantidad);
+    // Un combo con receta propia (capturada en Inventario) gasta ésa, no además la de sus platillos.
+    const partes = l.combo && !deProducto.has(l.productoId) ? l.combo : [{ productoId: l.productoId, cantidad: 1, opcionIds: l.opcionIds }];
+    for (const p of partes) {
+      // Por platillo: "sin pan" en uno que no lleva pan no debe sumar pan ni restarle al de junto.
+      const suyo = new Map<number, number>();
+      for (const it of [...(deProducto.get(p.productoId) ?? []), ...p.opcionIds.flatMap((o) => deOpcion.get(o) ?? [])]) {
+        suyo.set(it.insumoId, (suyo.get(it.insumoId) ?? 0) + it.cantidad);
+      }
+      for (const [insumoId, n] of suyo) if (n > 0) porInsumo.set(insumoId, (porInsumo.get(insumoId) ?? 0) + n * p.cantidad);
     }
     for (const [insumoId, porPieza] of porInsumo) {
-      // "Sin pan" en un platillo que no lleva pan no debe sumar pan.
-      if (porPieza <= 0) continue;
       mover({ insumoId, tipo: "venta", cantidad: -porPieza * l.cantidad, comandaId, lineaId: l.lineaId, empleadoId });
     }
   }
@@ -231,11 +245,12 @@ export function estadoInventario(): EstadoInventario {
   const productos = (
     c
       .prepare(
-        `SELECT p.id AS productoId, p.nombre, ca.nombre AS categoria, p.precio_centavos AS precioCentavos, p.activo
+        `SELECT p.id AS productoId, p.nombre, ca.nombre AS categoria, p.precio_centavos AS precioCentavos, p.activo,
+                EXISTS (SELECT 1 FROM combo_platillos WHERE combo_id = p.id) AS esCombo
          FROM productos p LEFT JOIN categorias ca ON ca.id = p.categoria_id
          ORDER BY p.activo DESC, ca.orden IS NULL, ca.orden, p.orden, p.nombre`,
       )
-      .all() as { productoId: number; nombre: string; categoria: string | null; precioCentavos: number; activo: number }[]
+      .all() as { productoId: number; nombre: string; categoria: string | null; precioCentavos: number; activo: number; esCombo: number }[]
   ).map((p) => {
     const items = itemsDe("productoId", p.productoId);
     let costoCentavos = 0;
@@ -249,7 +264,7 @@ export function estadoInventario(): EstadoInventario {
       const n = Math.max(0, Math.floor(ins.stock / it.cantidad + 1e-9));
       alcanza = alcanza == null ? n : Math.min(alcanza, n);
     }
-    return { ...p, activo: p.activo === 1, items, costoCentavos: Math.round(costoCentavos), costoCompleto, alcanza };
+    return { ...p, activo: p.activo === 1, esCombo: p.esCombo === 1, items, costoCentavos: Math.round(costoCentavos), costoCompleto, alcanza };
   });
 
   const opciones = (

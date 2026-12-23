@@ -1,0 +1,176 @@
+// El combo: el mesero elige la pizza y la salsa; cocina ve cada platillo, se cobra un solo precio
+// y el inventario descuenta la receta de cada cosa. Con servidor e impresora propios.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import Database from "better-sqlite3";
+import { migrar } from "../lib/db/migraciones.mjs";
+import { accionAdmin, asegurarTurno, catalogo, entrar, esperar, impresoraDePrueba, servidorPropio, uuid } from "./ayuda.mjs";
+
+let srv, imp, mesero, admin, menu, combo;
+const prod = (codigo) => menu.productos.find((p) => p.codigo === codigo);
+const opcion = (grupo, nombre) => menu.grupos.find((g) => g.nombre === grupo).opciones.find((o) => o.nombre === nombre).id;
+before(async () => {
+  imp = await impresoraDePrueba();
+  srv = await servidorPropio({ PRINTER_URL: imp.url });
+  let caja;
+  [mesero, caja, admin] = await Promise.all([entrar("Mesero Prueba", srv.url), entrar("Caja Prueba", srv.url), entrar("Admin Prueba", srv.url)]);
+  await asegurarTurno(caja);
+  menu = await catalogo(srv.url);
+  combo = prod("CMB-1");
+});
+after(async () => {
+  await srv?.cerrar();
+  await imp?.apagar();
+});
+
+const enviar = (opciones, cantidad = 1, productoId = combo.id) =>
+  mesero.post("/api/comandas", { envioId: uuid(), mesaId: menu.mesas[0].id, cuenta: { tipo: "nueva", nombre: uuid().slice(0, 6) }, lineas: [{ productoId, cantidad, opciones }] });
+const inventario = async (a) => {
+  const r = await admin.post("/api/inventario", a);
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  return r.j.estado;
+};
+const guardar = async (codigo, cambios) => {
+  const e = (await admin.get("/api/admin")).j;
+  const p = (e.estado ?? e).productos.find((x) => x.codigo === codigo);
+  const { nombre, precioCentavos, categoriaId, descripcion, grupos, combo: trae } = p;
+  return admin.post("/api/admin", { accion: "producto.guardar", id: p.id, nombre, codigo, precioCentavos, categoriaId, descripcion, grupos, combo: trae, ...cambios });
+};
+
+let comanda;
+test("un combo cobra $450 y cocina ve la pizza grande, las alitas con su salsa y la hamburguesa", async () => {
+  const r = await enviar([opcion("Pizza clásica", "Peperoni"), opcion("Salsa", "BBQ")], 2);
+  assert.equal(r.status, 201, JSON.stringify(r.j));
+  comanda = r.j.comanda;
+  assert.equal(comanda.totalCentavos, 90_000);
+  assert.deepEqual(comanda.lineas.map((l) => l.nombre), ["Combo"]);
+  assert.deepEqual(comanda.lineas[0].opciones.map((o) => o.nombre), ["Pizza Peperoni (Grande)", "Alitas (BBQ)", "Hamburguesa clásica"]);
+  const ticket = await esperar(() => imp.trabajos.find((t) => t.includes(`Comanda #${comanda.id} `)));
+  for (const t of ["PIZZA PEPERONI (GRANDE)", "ALITAS (BBQ)", "HAMBURGUESA CL"]) assert.ok(ticket.includes(t), t);
+});
+
+test("sin elegir pizza o salsa no pasa", async () => {
+  assert.equal((await enviar([opcion("Pizza clásica", "Peperoni")])).status, 422);
+  assert.equal((await enviar([opcion("Salsa", "BBQ")])).status, 422);
+});
+
+test("el inventario descuenta la receta de cada platillo y la cancelación la devuelve", async () => {
+  const crear = async (nombre) => (await inventario({ accion: "insumo.guardar", nombre, unidad: "g", minimo: 0 })).insumos.find((i) => i.nombre === nombre).id;
+  const masa = await crear("Masa combo");
+  const pollo = await crear("Pollo combo");
+  const carne = await crear("Carne combo");
+  const salsa = await crear("Salsa combo");
+  for (const [dueno, insumoId, cantidad] of [
+    [{ productoId: prod("PZC-HAW").id }, masa, 100],
+    [{ opcionId: opcion("Tamaño", "Grande") }, masa, 50],
+    [{ productoId: prod("PZC-PEP").id }, masa, 999], // no es la elegida
+    [{ productoId: prod("ALI-ALI").id }, pollo, 300],
+    [{ opcionId: opcion("Salsa", "Búfalo") }, salsa, 40],
+    [{ productoId: prod("HAM-CLA").id }, carne, 150],
+  ]) await inventario({ accion: "receta.guardar", ...dueno, items: [{ insumoId, cantidad }] });
+  const stock = async () => {
+    const { insumos } = (await admin.get("/api/inventario")).j.estado;
+    return [masa, pollo, salsa, carne].map((id) => insumos.find((i) => i.id === id).stock);
+  };
+
+  const r = await enviar([opcion("Pizza clásica", "Hawaiana"), opcion("Salsa", "Búfalo")], 2);
+  assert.equal(r.status, 201, JSON.stringify(r.j));
+  assert.deepEqual(await stock(), [-300, -600, -80, -300]);
+
+  const c = await admin.post("/api/comandas/acciones", {
+    envioId: uuid(),
+    accion: "cancelar",
+    comandaId: r.j.comanda.id,
+    motivo: "Prueba",
+    lineaId: r.j.comanda.lineas[0].id,
+    cantidad: 1,
+  });
+  assert.equal(c.status, 200, JSON.stringify(c.j));
+  assert.deepEqual(await stock(), [-150, -300, -40, -150]);
+
+  // Con receta propia del combo, sólo se gasta ésa.
+  await inventario({ accion: "receta.guardar", productoId: combo.id, items: [{ insumoId: carne, cantidad: 1 }] });
+  await enviar([opcion("Pizza clásica", "Hawaiana"), opcion("Salsa", "BBQ")]);
+  assert.deepEqual(await stock(), [-150, -300, -40, -151]);
+  await inventario({ accion: "receta.guardar", productoId: combo.id, items: [] });
+});
+
+test("agotado: una pizza sólo se quita de las opciones; las alitas agotan el combo", async () => {
+  const agotar = (codigo, agotado) => accionAdmin(admin, { accion: "producto.agotado", id: prod(codigo).id, agotado });
+  const pep = opcion("Pizza clásica", "Peperoni");
+  await agotar("PZC-PEP", true);
+  let c = (await catalogo(srv.url)).productos.find((p) => p.id === combo.id);
+  assert.equal(c.agotado, false);
+  assert.deepEqual(c.opcionesAgotadas, [pep]);
+  const r = await enviar([pep, opcion("Salsa", "BBQ")]);
+  assert.equal(r.status, 422);
+  assert.match(r.j.error, /ya no hay Pizza Peperoni; elige otra/);
+  assert.equal((await enviar([opcion("Pizza clásica", "Margarita"), opcion("Salsa", "BBQ")])).status, 201);
+  await agotar("PZC-PEP", false);
+
+  await agotar("ALI-ALI", true);
+  c = (await catalogo(srv.url)).productos.find((p) => p.id === combo.id);
+  assert.equal(c.agotado, true);
+  assert.equal((await enviar([pep, opcion("Salsa", "BBQ")])).status, 422);
+  await agotar("ALI-ALI", false);
+});
+
+test("Admin arma otro combo; no deja huecos ni combos dentro de combos", async () => {
+  const salsa = menu.grupos.find((g) => g.nombre === "Salsa").id;
+  const tamano = menu.grupos.find((g) => g.nombre === "Tamaño").id;
+  const parte = (codigo, mas = {}) => ({ productoId: prod(codigo).id, cantidad: 1, opcionId: null, fijas: [], ...mas });
+  const nuevo = (cambios) =>
+    admin.post("/api/admin", { accion: "producto.guardar", nombre: "Combo dos", codigo: "CMB-2", precioCentavos: 30_000, categoriaId: null, descripcion: null, grupos: [salsa, tamano], ...cambios });
+
+  let r = await nuevo({ grupos: [], combo: [parte("ALI-ALI")] });
+  assert.equal(r.status, 422);
+  assert.match(r.j.error, /falta decidir Salsa/);
+  r = await nuevo({ combo: [parte("CMB-1")] });
+  assert.match(r.j.error, /es un combo/);
+  r = await nuevo({ combo: [parte("ALI-ALI", { opcionId: opcion("Pizza clásica", "Peperoni") })] });
+  assert.match(r.j.error, /depende de una opción/);
+  r = await guardar("HAM-CLA", { combo: [parte("PZC-PEP", { fijas: [opcion("Tamaño", "Chica")] })] });
+  assert.match(r.j.error, /ya va en Combo/);
+
+  // La misma salsa para dos platillos y el tamaño con costo extra, cobrado una vez.
+  r = await nuevo({ combo: [parte("ALI-ALI", { cantidad: 2 }), parte("PZC-PEP"), parte("PZC-HAW", { fijas: [opcion("Tamaño", "Chica")] })] });
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  const id = (await catalogo(srv.url)).productos.find((p) => p.codigo === "CMB-2").id;
+  const p = await enviar([opcion("Salsa", "BBQ"), opcion("Tamaño", "Grande")], 1, id);
+  assert.equal(p.j.comanda.totalCentavos, 40_000);
+  assert.deepEqual(p.j.comanda.lineas[0].opciones.map((o) => [o.nombre, o.precioExtraCentavos]), [
+    ["2 Alitas (BBQ)", 0],
+    ["Pizza Peperoni (Grande)", 10_000],
+    ["Pizza Hawaiana (Chica)", 0],
+  ]);
+});
+
+test("lo que lleva un combo no se quita del menú ni se borra su opción fija; sin 'combo' no se toca", async () => {
+  let r = await admin.post("/api/admin", { accion: "producto.activo", id: prod("HAM-CLA").id, activo: false });
+  assert.equal(r.status, 409);
+  r = await admin.post("/api/admin", { accion: "opcion.borrar", id: opcion("Tamaño", "Grande") });
+  assert.equal(r.status, 409);
+  r = await guardar("CMB-1", { precioCentavos: 46_000, combo: undefined });
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  const p = await enviar([opcion("Pizza clásica", "Peperoni"), opcion("Salsa", "BBQ")]);
+  assert.equal(p.j.comanda.totalCentavos, 46_000);
+  assert.equal(p.j.comanda.lineas[0].opciones.length, 3);
+});
+
+test("una base que ya tenía el menú queda con el combo armado al actualizar", async () => {
+  const propio = await servidorPropio();
+  try {
+    await propio.matar();
+    const db = new Database(propio.dbPath);
+    const ver = () => db.prepare(`SELECT combo_id, producto_id, cantidad, opcion_id, fijas FROM combo_platillos ORDER BY orden, id`).all();
+    const delArchivo = ver();
+    assert.equal(delArchivo.length, 6);
+    db.exec(`DROP TABLE combo_platillos`);
+    db.pragma("user_version = 22");
+    migrar(db, () => {});
+    assert.deepEqual(ver(), delArchivo);
+    db.close();
+  } finally {
+    await propio.cerrar();
+  }
+});

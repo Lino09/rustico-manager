@@ -503,8 +503,8 @@ function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
   const [editando, setEditando] = useState<{ tipo: "producto" | "opcion"; id: number; titulo: string; items: ItemReceta[] } | null>(null);
 
   const q = buscar.trim().toLowerCase();
-  const productos = estado.productos.filter((p) => p.activo && (!q || p.nombre.toLowerCase().includes(q)) && (!soloSin || p.items.length === 0));
-  const sinReceta = estado.productos.filter((p) => p.activo && p.items.length === 0).length;
+  const productos = estado.productos.filter((p) => p.activo && (!q || p.nombre.toLowerCase().includes(q)) && (!soloSin || (p.items.length === 0 && !p.esCombo)));
+  const sinReceta = estado.productos.filter((p) => p.activo && p.items.length === 0 && !p.esCombo).length;
   const opciones = estado.opciones.filter((o) => o.activa && (!q || `${o.grupo} ${o.nombre}`.toLowerCase().includes(q)));
 
   if (estado.insumos.length === 0) {
@@ -534,7 +534,9 @@ function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
               >
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{p.nombre}</span>
-                  <span className={`block text-xs ${p.items.length ? "text-stone-600" : "text-amber-700"}`}>{p.items.length ? resumen(p.items, porId) : "Sin receta"}</span>
+                  <span className={`block text-xs ${p.items.length || p.esCombo ? "text-stone-600" : "text-amber-700"}`}>
+                    {p.items.length ? resumen(p.items, porId) : p.esCombo ? "Combo: gasta la receta de cada platillo que trae" : "Sin receta"}
+                  </span>
                   {p.items.length > 0 && p.costoCentavos > 0 && (
                     <span className="block text-xs text-stone-500">
                       Costo {pesos(p.costoCentavos)}

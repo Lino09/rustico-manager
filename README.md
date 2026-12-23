@@ -58,6 +58,12 @@ En Admin → Inventario:
 
 Platillo sin receta = no descuenta nada (se puede ir armando poco a poco).
 
+## Combos
+
+Un combo es un platillo que trae otros, a un solo precio. El de Rústico ($450) ya viene armado: pizza clásica **grande** a elegir, alitas con su salsa y hamburguesa clásica. El mesero toca "Combo" y elige pizza y salsa; en cocina (ticket y pantalla) sale cada platillo ("Pizza Hawaiana (Grande)", "Alitas (BBQ)", "Hamburguesa clásica") y el inventario descuenta la receta de cada uno. Si al combo se le captura receta propia, se descuenta ésa en lugar de las de sus platillos.
+
+Se cambia, o se arma otro, en Admin → Platillos → el platillo → "¿Es un combo?": qué trae, si va siempre o sólo con cierta opción, y qué tamaño o salsa va fijo o lo elige el mesero (si esa opción tiene costo extra, se suma). Si se agota una pizza, sólo ésa deja de poder elegirse; si se agota algo que va siempre, se agota el combo. Todo el combo sale en el ticket de cocina, también si trae una bebida. En reportes cuenta como "Combo".
+
 ## Lo que incluye un platillo
 
 En Admin → Categorías, cada categoría tiene **"+ Incluye…"**: ahí se eligen los platillos que van sin costo con cada uno de esa categoría (p. ej. Almuerzos incluye fruta y café). Al enviar a cocina, si la ronda trae algo de esa categoría, el mesero ve "¿Cuántos van?" con uno por platillo ya puesto y lo ajusta con − y +. Lo incluido va en $0, sale abajo de la comanda en "INCLUYE" (lo que es bebida, en el ticket de bebidas), no cuenta como persona y sí descuenta inventario; en la cuenta aparece como "incluido" y en reportes se ve cuántos se dieron. Sólo se puede incluir lo que la categoría tiene configurado y platillos sin opciones para elegir; pedido aparte se cobra normal.

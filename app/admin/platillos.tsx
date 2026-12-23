@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { AdminGrupo, AdminProducto, EstadoAdmin } from "@/lib/admin";
-import { pesos } from "../mesero/almacen";
+import { nuevoUuid, pesos } from "../mesero/almacen";
 import { normalizar } from "../mesero/menu";
 import {
   aCentavos,
@@ -103,6 +103,7 @@ export function Platillos({ estado, hacer }: { estado: EstadoAdmin; hacer: Hacer
                   <span className={`block font-semibold ${p.activo ? "" : "text-stone-400 line-through"}`}>{p.nombre}</span>
                   <span className="block text-xs text-stone-500">
                     {pesos(p.precioCentavos)} · {p.codigo}
+                    {p.combo.length > 0 && " · combo"}
                     {p.grupos.length > 0 && ` · elige ${p.grupos.map((g) => grupo.get(g)?.nombre.toLowerCase()).join(", ")}`}
                   </span>
                 </button>
@@ -166,10 +167,15 @@ function FormPlatillo({
   const [codigo, setCodigo] = useState(producto?.codigo ?? "");
   const [descripcion, setDescripcion] = useState(producto?.descripcion ?? "");
   const [grupos, setGrupos] = useState<number[]>(producto?.grupos ?? []);
+  const [combo, setCombo] = useState<Trae[]>(() => (producto?.combo ?? []).map((t) => ({ ...t, clave: nuevoUuid() })));
   const [guardando, setGuardando] = useState(false);
 
+  // Lo que falta decidir de cada platillo del combo (la salsa de las alitas) lo elige el mesero.
+  const porElegir = gruposPorElegir(combo, estado);
+  const gruposFinales = [...grupos, ...porElegir.filter((g) => !grupos.includes(g))];
+
   const centavos = aCentavos(precio);
-  const valido = nombre.trim() !== "" && centavos !== null;
+  const valido = nombre.trim() !== "" && centavos !== null && combo.every((t) => t.productoId > 0);
 
   async function guardar() {
     if (!valido || guardando) return;
@@ -182,7 +188,8 @@ function FormPlatillo({
       categoriaId,
       codigo: codigo.trim() || undefined,
       descripcion: descripcion.trim() || null,
-      grupos,
+      grupos: gruposFinales,
+      combo: combo.map(({ productoId, cantidad, opcionId, fijas }) => ({ productoId, cantidad, opcionId, fijas })),
     });
     setGuardando(false);
     if (ok) onCerrar();
@@ -265,7 +272,8 @@ function FormPlatillo({
             <label key={g.id} className="flex items-start gap-3 rounded-lg px-2 py-2 active:bg-stone-50">
               <input
                 type="checkbox"
-                checked={grupos.includes(g.id)}
+                checked={gruposFinales.includes(g.id)}
+                disabled={porElegir.includes(g.id)}
                 onChange={(e) => setGrupos((gs) => (e.target.checked ? [...gs, g.id] : gs.filter((x) => x !== g.id)))}
                 className="mt-1 h-5 w-5 accent-orange-600"
               />
@@ -274,6 +282,128 @@ function FormPlatillo({
           ))}
         </div>
       </fieldset>
+      <EditorCombo productoId={producto?.id} combo={combo} setCombo={setCombo} grupos={gruposFinales} estado={estado} />
     </Hoja>
+  );
+}
+
+type Trae = AdminProducto["combo"][number] & { clave: string };
+
+const gruposPorElegir = (combo: Trae[], estado: EstadoAdmin): number[] => [
+  ...new Set(
+    combo.flatMap((t) => {
+      const fijos = estado.grupos.filter((g) => g.opciones.some((o) => t.fijas.includes(o.id))).map((g) => g.id);
+      return (estado.productos.find((p) => p.id === t.productoId)?.grupos ?? []).filter((g) => !fijos.includes(g));
+    }),
+  ),
+];
+
+/** Lo que trae un combo: siempre, o sólo si el cliente elige cierta opción. */
+function EditorCombo({
+  productoId,
+  combo,
+  setCombo,
+  grupos,
+  estado,
+}: {
+  productoId?: number;
+  combo: Trae[];
+  setCombo: (f: (c: Trae[]) => Trae[]) => void;
+  grupos: number[];
+  estado: EstadoAdmin;
+}) {
+  const cambiar = (clave: string, cambio: Partial<Trae>) => setCombo((c) => c.map((t) => (t.clave === clave ? { ...t, ...cambio } : t)));
+  const elegibles = estado.productos.filter((p) => p.id !== productoId && p.combo.length === 0 && (p.activo || combo.some((t) => t.productoId === p.id)));
+  return (
+    <fieldset>
+      <legend className="mb-1 text-sm font-semibold text-stone-700">¿Es un combo? Platillos que trae</legend>
+      <p className="mb-2 text-xs text-stone-500">Se cobra el precio de arriba. Cocina ve cada platillo y el inventario descuenta la receta de cada uno.</p>
+      <ul className="space-y-2">
+        {combo.map((t, i) => {
+          const p = estado.productos.find((x) => x.id === t.productoId);
+          return (
+            <li key={t.clave} className="space-y-2 rounded-xl p-2 ring-1 ring-stone-200">
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={t.cantidad}
+                  onChange={(e) => cambiar(t.clave, { cantidad: Math.min(20, Math.max(1, Math.trunc(Number(e.target.value)) || 1)) })}
+                  aria-label={`Cantidad del platillo ${i + 1}`}
+                  className={`${claseInput} w-16! shrink-0`}
+                />
+                <select
+                  value={t.productoId || ""}
+                  onChange={(e) => cambiar(t.clave, { productoId: Number(e.target.value), fijas: [] })}
+                  aria-label={`Platillo ${i + 1} del combo`}
+                  className={claseInput}
+                >
+                  <option value="" disabled>
+                    Elige un platillo…
+                  </option>
+                  {elegibles.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.nombre}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setCombo((c) => c.filter((x) => x.clave !== t.clave))}
+                  aria-label={`Quitar ${p?.nombre ?? "platillo"} del combo`}
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-2xl leading-none text-stone-500 active:bg-stone-100"
+                >
+                  ×
+                </button>
+              </div>
+              <select
+                value={t.opcionId ?? ""}
+                onChange={(e) => cambiar(t.clave, { opcionId: e.target.value ? Number(e.target.value) : null })}
+                aria-label={`Cuándo va ${p?.nombre ?? "el platillo"}`}
+                className={claseInput}
+              >
+                <option value="">Va siempre</option>
+                {estado.grupos
+                  .filter((g) => grupos.includes(g.id) || g.opciones.some((o) => o.id === t.opcionId))
+                  .flatMap((g) => g.opciones.filter((o) => o.activa || o.id === t.opcionId).map((o) => (
+                    <option key={o.id} value={o.id}>
+                      Sólo si eligen {g.nombre}: {o.nombre}
+                    </option>
+                  )))}
+              </select>
+              {p?.grupos.map((gid) => {
+                const g = estado.grupos.find((x) => x.id === gid);
+                if (!g) return null;
+                const deEste = (id: number) => g.opciones.some((o) => o.id === id);
+                return (
+                  <select
+                    key={gid}
+                    value={t.fijas.find(deEste) ?? ""}
+                    onChange={(e) => cambiar(t.clave, { fijas: [...t.fijas.filter((id) => !deEste(id)), ...(e.target.value ? [Number(e.target.value)] : [])] })}
+                    aria-label={`${g.nombre} de ${p.nombre}`}
+                    className={claseInput}
+                  >
+                    <option value="">{g.nombre}: la elige el mesero</option>
+                    {g.opciones.filter((o) => o.activa || t.fijas.includes(o.id)).map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {g.nombre}: siempre {o.nombre}
+                      </option>
+                    ))}
+                  </select>
+                );
+              })}
+            </li>
+          );
+        })}
+      </ul>
+      <button
+        type="button"
+        onClick={() => setCombo((c) => [...c, { clave: nuevoUuid(), productoId: 0, cantidad: 1, opcionId: null, fijas: [] }])}
+        className={`${claseBotonSecundario} mt-2`}
+      >
+        + Platillo al combo
+      </button>
+    </fieldset>
   );
 }

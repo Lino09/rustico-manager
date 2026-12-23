@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { armarCombo, combosDe } from "./combos";
 import { db } from "./db";
 import { despertarColaImpresion } from "./impresion/senal";
 import { publicar } from "./eventos";
@@ -63,6 +64,8 @@ export type Producto = {
   agotado: boolean;
   /** Ids de los grupos de opciones que hay que elegir, en orden. */
   grupos: number[];
+  /** Sólo combos: opciones que hoy no se pueden elegir porque su platillo está agotado. */
+  opcionesAgotadas?: number[];
 };
 /**
  * esBebida: sus platillos no cuentan para estimar cuántas personas son.
@@ -199,6 +202,7 @@ export function listarMenu(): Menu {
       const f = c as Omit<Categoria, "esBebida" | "incluye"> & { esBebida: number; incluye: string };
       return { ...f, esBebida: f.esBebida === 1, incluye: JSON.parse(f.incluye) as number[] };
     });
+  const combos = combosDe("todos");
   const productos = (
     conexion
       .prepare(
@@ -212,7 +216,17 @@ export function listarMenu(): Menu {
          ORDER BY c.orden IS NULL, c.orden, p.orden, p.nombre`,
       )
       .all() as (Omit<Producto, "grupos" | "agotado"> & { grupos: string; agotado: number })[]
-  ).map((p) => ({ ...p, agotado: p.agotado === 1, grupos: JSON.parse(p.grupos) as number[] }));
+  ).map((p) => {
+    const trae = combos.get(p.id) ?? [];
+    const sinOpcion = trae.filter((x) => !x.disponible && x.opcionId !== null).map((x) => x.opcionId!);
+    return {
+      ...p,
+      // Un combo se agota con cualquiera de los platillos que siempre trae.
+      agotado: p.agotado === 1 || trae.some((x) => !x.disponible && x.opcionId === null),
+      grupos: JSON.parse(p.grupos) as number[],
+      ...(sinOpcion.length ? { opcionesAgotadas: sinOpcion } : {}),
+    };
+  });
 
   const usados = [...new Set(productos.flatMap((p) => p.grupos))];
   const grupos = conexion
@@ -546,6 +560,18 @@ export function crearComanda(
 
     validarIncluidos(e.lineas, porId);
     const elegidas = validarOpciones(e.lineas, porId);
+    const combos = combosDe(ids);
+    const armados = e.lineas.map((l, i) => {
+      const trae = combos.get(l.productoId);
+      if (!trae) return null;
+      const combo = armarCombo(trae, elegidas[i]);
+      const falta = combo.van.find((p) => !p.disponible);
+      if (falta) {
+        const nombre = porId.get(l.productoId)!.nombre;
+        throw new ErrorDeNegocio(`${nombre}: ya no hay ${falta.nombre}${falta.opcionId === null ? "" : "; elige otra"}`, 422, { opcionesNoDisponibles: true });
+      }
+      return combo;
+    });
     const precioDe = (i: number) =>
       e.lineas[i].incluido ? 0 : porId.get(e.lineas[i].productoId)!.precioCentavos + elegidas[i].reduce((s, o) => s + o.precioExtraCentavos, 0);
     const total = e.lineas.reduce((s, l, i) => s + precioDe(i) * l.cantidad, 0);
@@ -568,8 +594,9 @@ export function crearComanda(
     const paraInventario = e.lineas.map((l, i) => {
       const p = porId.get(l.productoId)!;
       const { lastInsertRowid: lineaId } = insertarLinea.run(comandaId, p.id, p.nombre, precioDe(i), l.cantidad, l.notas || null, l.incluido ? 1 : 0);
-      for (const o of elegidas[i]) insertarOpcion.run(lineaId, o.id, o.grupo, o.nombre, o.precioExtraCentavos);
-      return { lineaId: Number(lineaId), productoId: p.id, cantidad: l.cantidad, opcionIds: elegidas[i].map((o) => o.id) };
+      const detalle = armados[i]?.detalle ?? elegidas[i].map((o) => ({ ...o, opcionId: o.id }));
+      for (const o of detalle) insertarOpcion.run(lineaId, o.opcionId, o.grupo, o.nombre, o.precioExtraCentavos);
+      return { lineaId: Number(lineaId), productoId: p.id, cantidad: l.cantidad, opcionIds: elegidas[i].map((o) => o.id), combo: armados[i]?.platillos };
     });
     // Lo que gasta de cada insumo (carne, pan…), en la misma transacción.
     descontarVenta(comandaId, paraInventario, meseroId);

@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { combosConOpcionFija, combosDe, combosQueLlevan, guardarCombo, type ComboAdmin } from "./combos";
 import { db } from "./db";
 import { hashPin, PIN_VALIDO, type Empleado, type Rol } from "./auth";
 import { ErrorDeNegocio } from "./comandas";
@@ -28,6 +29,8 @@ export type AdminProducto = {
   /** true = está en el menú pero hoy no hay. */
   agotado: boolean;
   grupos: number[];
+  /** Los platillos que trae, si es un combo; [] = platillo normal. */
+  combo: ComboAdmin;
 };
 export type AdminOpcion = { id: number; nombre: string; precioExtraCentavos: number; activa: boolean };
 export type AdminGrupo = { id: number; nombre: string; minimo: number; maximo: number; opciones: AdminOpcion[] };
@@ -65,6 +68,7 @@ export function estadoAdmin(): EstadoAdmin {
     }[]
   ).map((x) => ({ ...x, activa: bool(x.activa), esBebida: bool(x.esBebida), incluye: JSON.parse(x.incluye) as number[] }));
 
+  const combos = combosDe("todos");
   const productos = (
     c
       .prepare(
@@ -75,8 +79,14 @@ export function estadoAdmin(): EstadoAdmin {
          FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id
          ORDER BY c.orden IS NULL, c.orden, p.orden, p.nombre`,
       )
-      .all() as (Omit<AdminProducto, "activo" | "agotado" | "grupos"> & { activo: number; agotado: number; grupos: string })[]
-  ).map((p) => ({ ...p, activo: bool(p.activo), agotado: bool(p.agotado), grupos: JSON.parse(p.grupos) as number[] }));
+      .all() as (Omit<AdminProducto, "activo" | "agotado" | "grupos" | "combo"> & { activo: number; agotado: number; grupos: string })[]
+  ).map((p) => ({
+    ...p,
+    activo: bool(p.activo),
+    agotado: bool(p.agotado),
+    grupos: JSON.parse(p.grupos) as number[],
+    combo: (combos.get(p.id) ?? []).map((x) => ({ productoId: x.productoId, cantidad: x.cantidad, opcionId: x.opcionId, fijas: x.fijas.map((f) => f.id) })),
+  }));
 
   const opciones = c
     .prepare(
@@ -140,6 +150,8 @@ export const AccionSchema = z.discriminatedUnion("accion", [
     categoriaId: id.nullable(),
     descripcion: z.string().trim().max(300).nullable(),
     grupos: z.array(id).max(10),
+    /** Lo que trae un combo; sin él (pantalla vieja) no se toca. */
+    combo: z.array(z.object({ productoId: id, cantidad: z.number().int().min(1).max(20), opcionId: id.nullable(), fijas: z.array(id).max(10) })).max(40).optional(),
   }),
   z.object({ accion: z.literal("producto.agotado"), id, agotado: z.boolean() }),
   z.object({ accion: z.literal("producto.activo"), id, activo: z.boolean() }),
@@ -293,19 +305,24 @@ function aplicar(a: Accion, yo: Empleado) {
       c.prepare(`DELETE FROM producto_grupos WHERE producto_id = ?`).run(productoId);
       const ligar = c.prepare(`INSERT INTO producto_grupos (producto_id, grupo_id, orden) VALUES (?, ?, ?)`);
       [...new Set(a.grupos)].forEach((g, i) => ligar.run(productoId, g, i));
+      if (a.combo) guardarCombo(productoId, a.grupos, a.combo);
       return;
     }
     case "producto.agotado":
       existe("productos", a.id);
       c.prepare(`UPDATE productos SET agotado = ? WHERE id = ?`).run(a.agotado ? 1 : 0, a.id);
       return;
-    case "producto.activo":
+    case "producto.activo": {
       existe("productos", a.id);
+      const combo = a.activo ? "" : combosQueLlevan(a.id);
+      if (combo) throw new ErrorDeNegocio(`Va en ${combo}; quítalo de ahí primero`, 409);
       // Al volver al menú, vuelve disponible.
       c.prepare(`UPDATE productos SET activo = ?, agotado = 0 WHERE id = ?`).run(a.activo ? 1 : 0, a.id);
       return;
+    }
     case "producto.borrar":
       existe("productos", a.id);
+      c.prepare(`DELETE FROM combo_platillos WHERE combo_id = ?`).run(a.id);
       c.prepare(`DELETE FROM producto_grupos WHERE producto_id = ?`).run(a.id);
       c.prepare(`DELETE FROM recetas WHERE producto_id = ?`).run(a.id);
       c.prepare(`DELETE FROM categoria_incluye WHERE producto_id = ?`).run(a.id);
@@ -396,11 +413,15 @@ function aplicar(a: Accion, yo: Empleado) {
       existe("opciones", a.id);
       c.prepare(`UPDATE opciones SET activa = ? WHERE id = ?`).run(a.activa ? 1 : 0, a.id);
       return;
-    case "opcion.borrar":
+    case "opcion.borrar": {
       existe("opciones", a.id);
+      const combo = combosConOpcionFija(a.id);
+      if (combo) throw new ErrorDeNegocio(`Está fija en ${combo}; cámbialo ahí primero`, 409);
+      c.prepare(`DELETE FROM combo_platillos WHERE opcion_id = ?`).run(a.id);
       c.prepare(`DELETE FROM recetas WHERE opcion_id = ?`).run(a.id);
       c.prepare(`DELETE FROM opciones WHERE id = ?`).run(a.id);
       return;
+    }
 
     case "mesa.guardar":
       if (a.id == null) {
