@@ -6,7 +6,9 @@ import { ErrorDeNegocio } from "./comandas";
 import { NOMBRE_RESTAURANTE } from "./cuentas";
 import { diaDeNegocio } from "./fechas";
 import { publicar } from "./eventos";
-import { ajustesTicket, guardarAjustesTicket, guardarListas, MAX_MENSAJE_TICKET, type AjustesTicket } from "./ajustes";
+import { ajustesTicket, guardarAjustesTicket, guardarImpresoras, guardarListas, impresorasGuardadas, MAX_MENSAJE_TICKET, type AjustesTicket } from "./ajustes";
+import { configImpresoras, direccionAUrl, mismaImpresora, urlADireccion } from "./impresion/config";
+import { reconfigurarImpresoras } from "./impresion/senal";
 import { DIAS_DEL_MES, MAX_DIAS, MAX_EN_LISTA, MAX_FRASE } from "./temporadas";
 
 // ---------- Lo que ve la pantalla de admin (todo, incluso lo desactivado) ----------
@@ -39,6 +41,8 @@ export type EstadoAdmin = {
   empleados: AdminEmpleado[];
   /** hoy: día de negocio, para que Admin muestre qué mensaje saldría. */
   ticket: AjustesTicket & { hoy: string; restaurante: string };
+  /** Direcciones como se escriben ("192.168.1.60"). cocina "" = no hay; caja null = la misma que cocina. */
+  impresoras: { cocina: string; caja: string | null; guardadasEnAdmin: boolean };
 };
 
 const bool = (n: unknown) => n === 1;
@@ -107,7 +111,16 @@ export function estadoAdmin(): EstadoAdmin {
       .all() as { id: number; nombre: string; rol: Rol; activo: number; bloqueadoHasta: string | null }[]
   ).map(({ bloqueadoHasta, ...e }) => ({ ...e, activo: bool(e.activo), bloqueado: !!bloqueadoHasta && bloqueadoHasta > ahora }));
 
-  return { categorias, productos, grupos, mesas, empleados, ticket: { ...ajustesTicket(), hoy: diaDeNegocio(Date.now()), restaurante: NOMBRE_RESTAURANTE } };
+  const { cocina, caja } = configImpresoras();
+  return {
+    categorias,
+    productos,
+    grupos,
+    mesas,
+    empleados,
+    ticket: { ...ajustesTicket(), hoy: diaDeNegocio(Date.now()), restaurante: NOMBRE_RESTAURANTE },
+    impresoras: { cocina: urlADireccion(cocina.url), caja: caja && urlADireccion(caja.url), guardadasEnAdmin: impresorasGuardadas().cocina !== null },
+  };
 }
 
 // ---------- Acciones ----------
@@ -161,6 +174,12 @@ export const AccionSchema = z.discriminatedUnion("accion", [
   }),
   z.object({ accion: z.literal("empleado.activo"), id, activo: z.boolean() }),
   z.object({ accion: z.literal("empleado.desbloquear"), id }),
+  z.object({
+    accion: z.literal("impresoras.guardar"),
+    cocina: z.string().trim().max(100),
+    /** null = cuentas y cortes salen en la de cocina. */
+    caja: z.string().trim().max(100).nullable(),
+  }),
   z.object({
     accion: z.literal("ticket.guardar"),
     mensaje: z.string().max(MAX_MENSAJE_TICKET, `El mensaje puede tener hasta ${MAX_MENSAJE_TICKET} letras`),
@@ -439,6 +458,14 @@ function aplicar(a: Accion, yo: Empleado) {
       c.prepare(`UPDATE empleados SET fallos = 0, bloqueado_hasta = NULL WHERE id = ?`).run(a.id);
       return;
     }
+    case "impresoras.guardar": {
+      // Dejar cocina sin impresora daría por impresas las comandas pendientes sin que salgan en papel.
+      if (!a.cocina) throw new ErrorDeNegocio("Falta la IP de la impresora de cocina", 400);
+      const cocina = urlDeImpresora(a.cocina, "cocina");
+      const caja = a.caja === null ? "" : urlDeImpresora(a.caja, "caja");
+      guardarImpresoras({ cocina, caja: caja && mismaImpresora(caja, cocina) ? "" : caja });
+      return;
+    }
     case "ticket.listas":
       guardarListas({ fechas: a.fechas, frases: a.frases });
       return;
@@ -446,6 +473,12 @@ function aplicar(a: Accion, yo: Empleado) {
       guardarAjustesTicket({ mensaje: a.mensaje.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n"), fechasEspeciales: a.fechasEspeciales });
       return;
   }
+}
+
+export function urlDeImpresora(direccion: string, cual: "cocina" | "caja"): string {
+  const url = direccionAUrl(direccion);
+  if (!url) throw new ErrorDeNegocio(`La IP de la impresora de ${cual} está mal escrita: son cuatro números con puntos, como 192.168.1.60`, 400);
+  return url;
 }
 
 /** Aplica la acción en una transacción y avisa a los teléfonos si cambió el menú o las mesas. */
@@ -461,5 +494,6 @@ export function ejecutarAccion(a: Accion, yo: Empleado) {
     }
     throw e;
   }
+  if (a.accion === "impresoras.guardar") return reconfigurarImpresoras(); // ya guardado: la cola lo lee de la base
   if (!a.accion.startsWith("empleado.") && !a.accion.startsWith("ticket.")) publicar({ tipo: "catalogo" });
 }

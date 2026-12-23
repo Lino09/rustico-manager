@@ -10,6 +10,7 @@ import type { Empleado } from "../mesero/almacen";
 import { Entrada } from "../mesero/entrada";
 import { Empleados } from "./empleados";
 import { BotonIncluye, HojaIncluye } from "./incluye";
+import { Impresoras } from "./impresoras";
 import { Inventario } from "./inventario";
 import { Opciones } from "./opciones";
 import { Platillos } from "./platillos";
@@ -28,6 +29,7 @@ const PESTANAS = [
   { id: "empleados", nombre: "Empleados" },
   { id: "inventario", nombre: "Inventario" },
   { id: "ticket", nombre: "Ticket" },
+  { id: "impresoras", nombre: "Impresoras" },
 ] as const;
 type Pestana = (typeof PESTANAS)[number]["id"];
 
@@ -221,6 +223,7 @@ export default function AppAdmin() {
         {pestana === "historial" && <Historial onSinSesion={sinSesion} />}
         {pestana === "platillos" && <Platillos estado={estado} hacer={hacer} />}
         {pestana === "ticket" && <Ticket estado={estado} hacer={hacer} />}
+        {pestana === "impresoras" && <Impresoras estado={estado} hacer={hacer} onSinSesion={sinSesion} />}
         {pestana === "categorias" && (
           <>
             <p className="mb-3 text-sm text-stone-600">

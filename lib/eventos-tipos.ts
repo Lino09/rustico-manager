@@ -7,7 +7,7 @@ export type Impresion = { estado: EstadoImpresion; error: string | null };
 export type EstadoImpresora = {
   ok: boolean;
   error: string | null;
-  /** false = no hay PRINTER_URL: los tickets no salen en papel, sólo en la pantalla de cocina. */
+  /** false = no hay impresora (Admin → Impresoras o PRINTER_URL): los tickets no salen en papel, sólo en la pantalla de cocina. */
   configurada: boolean;
 };
 

@@ -10,7 +10,7 @@ import { ErrorDeNegocio } from "./errores";
 import { publicar } from "./eventos";
 import { ZONA } from "./fechas";
 import { despertarColaImpresion } from "./impresion/senal";
-import { impresoraCaja, impresoraCocina } from "./impresion/salida";
+import { configImpresoras } from "./impresion/config";
 import {
   MAX_AVISO,
   type Aviso,
@@ -147,10 +147,11 @@ export function enviarAviso(a: z.infer<typeof AvisoSchema>, yo: Empleado): Aviso
   const ids = [...new Set(a.empleadoIds)];
   const elegidos = ids.map((id) => activos.find((p) => p.id === id));
   if (elegidos.some((p) => !p)) throw new ErrorDeNegocio("Alguien de la lista ya no está activo; vuelve a cargar la página");
-  const configurada = !!impresoraCocina.url;
+  const { cocina, caja } = configImpresoras();
+  const configurada = !!cocina.url;
   // Sin impresora de caja aparte, "cocina" y "caja" son la misma: sale una vez.
   let impresoras = [...new Set(a.impresoras)];
-  if (!impresoraCaja && impresoras.length) impresoras = ["cocina"];
+  if (!caja && impresoras.length) impresoras = ["cocina"];
   if (!configurada) impresoras = [];
   if (!ids.length && !impresoras.length) {
     throw new ErrorDeNegocio(configurada ? "Elige a quién le sale o en qué impresora" : "Elige a quién le sale (no hay impresora configurada)", 400);
@@ -199,12 +200,13 @@ export function marcarAvisoLeido(id: number, yo: Empleado) {
 // ---------- Todo lo de la pantalla ----------
 
 export function estadoBackstage(): EstadoBackstage {
+  const { cocina, caja } = configImpresoras();
   return {
     zona: ZONA,
     tablas: tablas(),
     avisos: conDestinos(db().prepare(`${SELECT_AVISOS} ORDER BY a.id DESC LIMIT 30`).all() as FilaAviso[]),
     personas: personas(),
-    impresoras: { configurada: !!impresoraCocina.url, cajaAparte: !!impresoraCaja },
+    impresoras: { configurada: !!cocina.url, cajaAparte: !!caja },
     limiteFilas: LIMITE_FILAS,
   };
 }

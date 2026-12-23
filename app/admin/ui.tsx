@@ -90,6 +90,7 @@ export function Interruptor({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       aria-pressed={encendido}
       aria-label={`${etiqueta}: ${encendido ? si : no}`}
