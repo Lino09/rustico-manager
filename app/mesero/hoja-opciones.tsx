@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { pesos, type Producto } from "./almacen";
-import { faltaPara, ordenarOpciones, precioUnitario, type IndiceMenu } from "./menu";
+import { faltaPara, nombreCon, ordenarOpciones, precioUnitario, type IndiceMenu } from "./menu";
 import { useEscape } from "@/lib/use-escape";
 
 /** Hoja que sube desde abajo para elegir tamaño, salsa, término… antes de agregar. */
@@ -47,7 +47,7 @@ export function HojaOpciones({
       >
         <div className="sticky top-0 flex items-start gap-3 border-b border-stone-100 bg-superficie px-5 pb-3 pt-5">
           <div className="flex-1">
-            <h2 className="text-xl font-bold">{producto.nombre}</h2>
+            <h2 className="text-xl font-bold">{nombreCon(producto, elegidas, indice)}</h2>
             {producto.descripcion && <p className="mt-0.5 text-sm text-stone-500">{producto.descripcion}</p>}
           </div>
           <button onClick={onCerrar} className="-mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-2xl leading-none text-stone-500 active:bg-stone-100" aria-label="Cerrar">
