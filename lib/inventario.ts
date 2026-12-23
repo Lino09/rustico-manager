@@ -162,16 +162,19 @@ export function descontarVenta(
     cantidad: number;
     opcionIds: number[];
     /** Si es un combo, lo que trae: se descuenta la receta de cada platillo. */
-    combo?: { productoId: number; cantidad: number; opcionIds: number[] }[];
+    combo?: { productoId: number; cantidad: number; opcionIds: number[]; elegidoCon: number | null }[];
   }[],
   empleadoId: number,
 ) {
   const deProducto = recetasDe("producto_id", [...new Set(lineas.flatMap((l) => [l.productoId, ...(l.combo ?? []).map((p) => p.productoId)]))]);
-  const deOpcion = recetasDe("opcion_id", [...new Set(lineas.flatMap((l) => [...l.opcionIds, ...(l.combo ?? []).flatMap((p) => p.opcionIds)]))]);
+  const deOpcion = recetasDe("opcion_id", [...new Set(lineas.flatMap((l) => [...l.opcionIds, ...(l.combo ?? []).flatMap((p) => [...p.opcionIds, ...(p.elegidoCon ? [p.elegidoCon] : [])])]))]);
   for (const l of lineas) {
     const porInsumo = new Map<number, number>();
     // Un combo con receta propia (capturada en Inventario) gasta ésa, no además la de sus platillos.
-    const partes = l.combo && !deProducto.has(l.productoId) ? l.combo : [{ productoId: l.productoId, cantidad: 1, opcionIds: l.opcionIds }];
+    // Si un platillo no tiene receta pero la opción con que se eligió ("Clásica") sí, se gasta la de la opción.
+    const partes = l.combo && !deProducto.has(l.productoId)
+      ? l.combo.map((p) => (p.elegidoCon && !deProducto.has(p.productoId) ? { ...p, opcionIds: [...p.opcionIds, p.elegidoCon] } : p))
+      : [{ productoId: l.productoId, cantidad: 1, opcionIds: l.opcionIds }];
     for (const p of partes) {
       // Por platillo: "sin pan" en uno que no lleva pan no debe sumar pan ni restarle al de junto.
       const suyo = new Map<number, number>();

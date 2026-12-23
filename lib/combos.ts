@@ -65,7 +65,7 @@ export function armarCombo(trae: PlatilloDeCombo[], elegidas: Elegida[]) {
     for (const o of nuevas) usadas.add(o.id);
     return nuevas.reduce((s, o) => s + o.precioExtraCentavos, 0);
   };
-  const platillos: { productoId: number; opcionIds: number[]; cantidad: number }[] = [];
+  const platillos: { productoId: number; opcionIds: number[]; cantidad: number; elegidoCon: number | null }[] = [];
   const detalle: Detalle[] = [];
   for (const p of van) {
     const suyas = elegidas.filter((o) => !deEleccion.has(o.id) && p.grupos.includes(o.grupoId) && !p.fijas.some((f) => f.grupoId === o.grupoId));
@@ -77,7 +77,7 @@ export function armarCombo(trae: PlatilloDeCombo[], elegidas: Elegida[]) {
       nombre: `${p.cantidad > 1 ? `${p.cantidad} ` : ""}${p.nombre}${nombres ? ` (${nombres})` : ""}`,
       precioExtraCentavos: extra(elegidas.filter((o) => o.id === p.opcionId || suyas.includes(o))),
     });
-    platillos.push({ productoId: p.productoId, opcionIds: [...p.fijas, ...suyas].map((o) => o.id), cantidad: p.cantidad });
+    platillos.push({ productoId: p.productoId, opcionIds: [...p.fijas, ...suyas].map((o) => o.id), cantidad: p.cantidad, elegidoCon: p.opcionId });
   }
   for (const o of elegidas) if (!usadas.has(o.id)) detalle.push({ opcionId: o.id, grupo: o.grupo, nombre: o.nombre, precioExtraCentavos: o.precioExtraCentavos });
   return { van, detalle, platillos };
@@ -85,14 +85,16 @@ export function armarCombo(trae: PlatilloDeCombo[], elegidas: Elegida[]) {
 
 /**
  * "Combo regular" o "Combo especial" (con algo que cuesta extra): así sale en cocina, la cuenta y el ticket.
- * Un combo sin opciones de costo extra se queda con su nombre. El teléfono hace lo mismo (app/mesero/menu.ts).
+ * Un combo sin opciones de costo extra, o que ya se llama "… especial", se queda con su nombre. El teléfono hace lo mismo (app/mesero/menu.ts).
  */
 export function nombreDeCombo(comboId: number, nombre: string, elegidas: { precioExtraCentavos: number }[]): string {
+  if (/especial/i.test(nombre)) return nombre;
   if (elegidas.some((o) => o.precioExtraCentavos > 0)) return `${nombre} especial`;
   const hayEspecial = db()
     .prepare(
-      `SELECT 1 FROM producto_grupos pg JOIN opciones o ON o.grupo_id = pg.grupo_id AND o.activa = 1 AND o.precio_extra_centavos > 0
-       WHERE pg.producto_id = ? LIMIT 1`,
+      `SELECT 1 FROM producto_grupos pg JOIN opciones o ON o.grupo_id = pg.grupo_id AND o.activa = 1
+       LEFT JOIN producto_opcion_extra x ON x.producto_id = pg.producto_id AND x.opcion_id = o.id
+       WHERE pg.producto_id = ? AND coalesce(x.extra_centavos, o.precio_extra_centavos) > 0 LIMIT 1`,
     )
     .get(comboId);
   return hayEspecial ? `${nombre} regular` : nombre;
@@ -153,4 +155,22 @@ export function combosConOpcionFija(opcionId: number): string {
     )
     .all(opcionId) as { nombre: string }[];
   return filas.map((f) => f.nombre).join(", ");
+}
+
+// ---------- Extras propios de un platillo ----------
+
+/** Por platillo, lo que cobra de más por cada opción cuando no es lo normal de la opción. */
+export function extrasPropios(productoIds: number[] | "todos"): Map<number, Record<number, number>> {
+  const filas = db()
+    .prepare(
+      `SELECT producto_id AS productoId, opcion_id AS opcionId, extra_centavos AS extra FROM producto_opcion_extra
+       ${productoIds === "todos" ? "" : "WHERE producto_id IN (SELECT value FROM json_each(?))"}`,
+    )
+    .all(...(productoIds === "todos" ? [] : [JSON.stringify(productoIds)])) as { productoId: number; opcionId: number; extra: number }[];
+  const mapa = new Map<number, Record<number, number>>();
+  for (const f of filas) {
+    if (!mapa.has(f.productoId)) mapa.set(f.productoId, {});
+    mapa.get(f.productoId)![f.opcionId] = f.extra;
+  }
+  return mapa;
 }

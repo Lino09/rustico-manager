@@ -168,6 +168,9 @@ function FormPlatillo({
   const [descripcion, setDescripcion] = useState(producto?.descripcion ?? "");
   const [grupos, setGrupos] = useState<number[]>(producto?.grupos ?? []);
   const [combo, setCombo] = useState<Trae[]>(() => (producto?.combo ?? []).map((t) => ({ ...t, clave: nuevoUuid() })));
+  const [extras, setExtras] = useState<Record<number, string>>(() =>
+    Object.fromEntries(Object.entries(producto?.extras ?? {}).map(([id, c]) => [id, c ? aTextoPesos(c) : "0"])),
+  );
   const [guardando, setGuardando] = useState(false);
 
   // Lo que falta decidir de cada platillo del combo (la salsa de las alitas) lo elige el mesero.
@@ -175,7 +178,7 @@ function FormPlatillo({
   const gruposFinales = [...grupos, ...porElegir.filter((g) => !grupos.includes(g))];
 
   const centavos = aCentavos(precio);
-  const valido = nombre.trim() !== "" && centavos !== null && combo.every((t) => t.productoId > 0);
+  const valido = nombre.trim() !== "" && centavos !== null && combo.every((t) => t.productoId > 0) && Object.values(extras).every((x) => !x.trim() || aCentavos(x) !== null);
 
   async function guardar() {
     if (!valido || guardando) return;
@@ -190,6 +193,9 @@ function FormPlatillo({
       descripcion: descripcion.trim() || null,
       grupos: gruposFinales,
       combo: combo.map(({ productoId, cantidad, opcionId, fijas }) => ({ productoId, cantidad, opcionId, fijas })),
+      extras: Object.entries(extras)
+        .filter(([, x]) => x.trim())
+        .map(([id, x]) => ({ opcionId: Number(id), extraCentavos: aCentavos(x) ?? 0 })),
     });
     setGuardando(false);
     if (ok) onCerrar();
@@ -282,6 +288,7 @@ function FormPlatillo({
           ))}
         </div>
       </fieldset>
+      <ExtrasPropios grupos={estado.grupos.filter((g) => gruposFinales.includes(g.id))} extras={extras} setExtras={setExtras} />
       <EditorCombo productoId={producto?.id} combo={combo} setCombo={setCombo} grupos={gruposFinales} estado={estado} />
     </Hoja>
   );
@@ -293,10 +300,51 @@ const gruposPorElegir = (combo: Trae[], estado: EstadoAdmin): number[] => [
   ...new Set(
     combo.flatMap((t) => {
       const fijos = estado.grupos.filter((g) => g.opciones.some((o) => t.fijas.includes(o.id))).map((g) => g.id);
-      return (estado.productos.find((p) => p.id === t.productoId)?.grupos ?? []).filter((g) => !fijos.includes(g));
+      const obligatorio = (id: number) => (estado.grupos.find((g) => g.id === id)?.minimo ?? 0) > 0;
+      return (estado.productos.find((p) => p.id === t.productoId)?.grupos ?? []).filter((g) => obligatorio(g) && !fijos.includes(g));
     }),
   ),
 ];
+
+/** Cuánto sube cada opción sólo en este platillo: "Clásica +$15" puede ser $0 en el combo. */
+function ExtrasPropios({
+  grupos,
+  extras,
+  setExtras,
+}: {
+  grupos: AdminGrupo[];
+  extras: Record<number, string>;
+  setExtras: (f: (e: Record<number, string>) => Record<number, string>) => void;
+}) {
+  if (!grupos.length) return null;
+  return (
+    <details open={Object.values(extras).some((x) => x.trim())} className="rounded-xl p-3 ring-1 ring-stone-200">
+      <summary className="cursor-pointer text-sm font-semibold text-stone-700">Cuánto sube cada opción en este platillo</summary>
+      <p className="my-2 text-xs text-stone-500">Vacío: lo normal de la opción (en gris). Pon 0 para que aquí no suba. Los demás platillos no cambian.</p>
+      {grupos.map((g) => (
+        <div key={g.id} className="mt-3">
+          <p className="mb-1 text-sm font-semibold">{g.nombre}</p>
+          <ul className="space-y-1">
+            {g.opciones.filter((o) => o.activa || extras[o.id]).map((o) => (
+              <li key={o.id} className="flex items-center gap-3">
+                <span className={`min-w-0 flex-1 text-sm ${o.activa ? "" : "text-stone-400 line-through"}`}>{o.nombre}</span>
+                <span className="text-sm text-stone-500">+$</span>
+                <input
+                  value={extras[o.id] ?? ""}
+                  onChange={(e) => setExtras((x) => ({ ...x, [o.id]: e.target.value }))}
+                  inputMode="decimal"
+                  placeholder={o.precioExtraCentavos ? aTextoPesos(o.precioExtraCentavos) : "0"}
+                  aria-label={`Cuánto sube ${o.nombre} (${g.nombre})`}
+                  className={`${claseInput} w-24! shrink-0 ${extras[o.id]?.trim() && aCentavos(extras[o.id]) === null ? "border-red-500" : ""}`}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </details>
+  );
+}
 
 /** Lo que trae un combo: siempre, o sólo si el cliente elige cierta opción. */
 function EditorCombo({
@@ -384,7 +432,7 @@ function EditorCombo({
                     aria-label={`${g.nombre} de ${p.nombre}`}
                     className={claseInput}
                   >
-                    <option value="">{g.nombre}: la elige el mesero</option>
+                    <option value="">{g.nombre}: {grupos.includes(gid) || g.minimo > 0 ? "la elige el mesero" : "no se pregunta"}</option>
                     {g.opciones.filter((o) => o.activa || t.fijas.includes(o.id)).map((o) => (
                       <option key={o.id} value={o.id}>
                         {g.nombre}: siempre {o.nombre}

@@ -19,7 +19,7 @@ import { HojaOpciones } from "./hoja-opciones";
 import { DialogoIncluye, type Incluido } from "./incluye";
 import { esMesaParaLlevar, VistaMesa } from "./cuenta";
 import type { Cuenta } from "@/lib/cuentas";
-import { etiquetasDe, faltaPara, indexar, nombreCon, precioUnitario, productosParaMostrar } from "./menu";
+import { etiquetasDe, faltaPara, indexar, nombreCon, precioUnitario, productosParaMostrar, tieneExtras } from "./menu";
 import { useConexion } from "./conexion";
 import { AvisosPantalla } from "../avisos";
 import { useEventos } from "@/lib/cliente/use-eventos";
@@ -780,7 +780,7 @@ export default function AppMesero() {
                 </span>
                 <span className="flex shrink-0 items-center gap-2 text-stone-500">
                   <span>
-                    {p.grupos.some((g) => indice.grupo.get(g)?.opciones.some((o) => o.precioExtraCentavos > 0)) && "desde "}
+                    {tieneExtras(p, indice) && "desde "}
                     {pesos(p.precioCentavos)}
                   </span>
                   {enPedido.has(p.id) && (
