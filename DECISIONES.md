@@ -22,6 +22,7 @@ No es el sistema oficial: lo prueban en paralelo, igual que Comandas, y el resta
 No usan 2x1, happy hour ni paquetes por día u hora. Los descuentos se dan a mano, con motivo y con el nombre de quien autoriza.
 
 - No construir un motor de promociones.
+- Los combos del menú impreso no son promociones: son un platillo con precio fijo que trae otros (Admin → Platillos).
 - Descuento = porcentaje o monto a la cuenta, o cortesía de un platillo.
 
 ## El admin no se ve desde fuera del local

@@ -50,6 +50,18 @@ function validar(menu) {
       centavos(p.precio);
     }
   }
+  const productos = new Map(menu.categorias.flatMap((c) => c.productos).map((p) => [p.codigo, p]));
+  const opcionesDe = (codigo) => menu.grupos.find((g) => g.codigo === codigo)?.opciones.map((o) => o.nombre) ?? [];
+  for (const p of productos.values()) {
+    for (const t of p.trae ?? []) {
+      const parte = productos.get(t.codigo);
+      if (!parte || parte.trae) salir(`${p.codigo} trae '${t.codigo}', que no existe o es otro combo.`);
+      if (t.si && !(p.grupos ?? []).some((g) => opcionesDe(g).includes(t.si))) salir(`${p.codigo}: '${t.si}' no es una de sus opciones.`);
+      for (const [g, o] of Object.entries(t.fijas ?? {})) {
+        if (!parte.grupos?.includes(g) || !opcionesDe(g).includes(o)) salir(`${p.codigo}: ${t.codigo} no tiene ${g} = ${o}.`);
+      }
+    }
+  }
 }
 
 function cargar(db, menu) {
@@ -106,6 +118,20 @@ function cargar(db, menu) {
         resumen.productos++;
       });
     });
+
+    // Combos: qué trae cada uno ("si" = sólo con esa opción; "fijas" = opciones ya decididas).
+    const idProducto = db.prepare(`SELECT id FROM productos WHERE codigo = ?`).pluck();
+    const idOpcion = db.prepare(`SELECT o.id FROM opciones o JOIN grupos_opciones g ON g.id = o.grupo_id WHERE g.codigo = ? AND o.nombre = ?`).pluck();
+    const ponerParte = db.prepare(`INSERT INTO combo_platillos (combo_id, producto_id, cantidad, opcion_id, fijas, orden) VALUES (?, ?, ?, ?, ?, ?)`);
+    for (const p of menu.categorias.flatMap((c) => c.productos)) {
+      const combo = idProducto.get(p.codigo);
+      db.prepare(`DELETE FROM combo_platillos WHERE combo_id = ?`).run(combo);
+      (p.trae ?? []).forEach((t, i) => {
+        const si = t.si ? p.grupos.map((g) => idOpcion.get(g, t.si)).find((x) => x != null) : null;
+        const fijas = Object.entries(t.fijas ?? {}).map(([g, o]) => idOpcion.get(g, o));
+        ponerParte.run(combo, idProducto.get(t.codigo), t.cantidad ?? 1, si, JSON.stringify(fijas), i);
+      });
+    }
 
     resumen.desactivados = db
       .prepare(`UPDATE productos SET activo = 0 WHERE activo = 1 AND codigo NOT IN (SELECT value FROM json_each(?))`)

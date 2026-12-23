@@ -11,6 +11,8 @@ export type Producto = {
   agotado?: boolean;
   /** Grupos de opciones a elegir (tamaño, salsa…), en orden. */
   grupos: number[];
+  /** Sólo combos: opciones cuyo platillo está agotado hoy. */
+  opcionesAgotadas?: number[];
 };
 /** esBebida: no cuenta para estimar cuántas personas son (catálogos viejos no lo traen). */
 /** incluye: lo que va con cada platillo de la categoría (fruta y café con el almuerzo); catálogos viejos no lo traen. */

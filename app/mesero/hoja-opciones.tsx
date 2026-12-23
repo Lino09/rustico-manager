@@ -70,17 +70,20 @@ export function HojaOpciones({
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   {g.opciones.map((o) => {
                     const activa = elegidas.includes(o.id);
+                    const agotada = producto.opcionesAgotadas?.includes(o.id) ?? false;
                     return (
                       <button
                         key={o.id}
                         role={g.maximo === 1 ? "radio" : "checkbox"}
                         aria-checked={activa}
+                        disabled={agotada && !activa}
                         onClick={() => tocar(gid, o.id)}
                         className={`min-h-14 rounded-xl px-3 py-2 text-left font-medium ring-1 ${
-                          activa ? "bg-orange-700 text-white ring-orange-700" : "bg-stone-50 ring-stone-200 active:bg-stone-100"
+                          activa ? "bg-orange-700 text-white ring-orange-700" : "bg-stone-50 ring-stone-200 active:bg-stone-100 disabled:text-stone-400"
                         }`}
                       >
                         {o.nombre}
+                        {agotada && <span className={`block text-xs font-semibold uppercase ${activa ? "" : "text-red-700"}`}>Agotado</span>}
                         {o.precioExtraCentavos > 0 && (
                           <span className={`block text-sm ${activa ? "text-white/85" : "text-stone-500"}`}>
                             +{pesos(o.precioExtraCentavos)}

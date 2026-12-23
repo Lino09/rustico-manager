@@ -39,7 +39,15 @@
     { "nombre": "Combo", "productos": [
       { "codigo": "CMB-1", "nombre": "Combo", "precio": 450,
         "descripcion": "Pizza clásica grande, orden de alitas y hamburguesa clásica",
-        "grupos": ["pizza-combo", "salsa"] }
+        "grupos": ["pizza-combo", "salsa"],
+        "trae": [
+          { "codigo": "PZC-PEP", "si": "Peperoni", "fijas": { "tamano-pizza": "Grande" } },
+          { "codigo": "PZC-HAW", "si": "Hawaiana", "fijas": { "tamano-pizza": "Grande" } },
+          { "codigo": "PZC-MAR", "si": "Margarita", "fijas": { "tamano-pizza": "Grande" } },
+          { "codigo": "PZC-CFR", "si": "Carnes frías", "fijas": { "tamano-pizza": "Grande" } },
+          { "codigo": "ALI-ALI" },
+          { "codigo": "HAM-CLA" }
+        ] }
     ] },
     { "nombre": "Entradas", "productos": [
       { "codigo": "ENT-ALC", "nombre": "Alcachofas", "precio": 190, "grupos": ["alcachofas-estilo"] },

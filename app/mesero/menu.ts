@@ -22,6 +22,7 @@ export function faltaPara(p: Producto, opciones: number[], ix: IndiceMenu): stri
   for (const id of opciones) {
     const o = ix.opcion.get(id);
     if (!o || !p.grupos.includes(o.grupoId)) return "Una opción ya no existe; elige de nuevo";
+    if (p.opcionesAgotadas?.includes(id)) return `Hoy no hay ${o.nombre}; elige otra`;
   }
   for (const gid of p.grupos) {
     const g = ix.grupo.get(gid);
