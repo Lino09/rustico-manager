@@ -50,7 +50,7 @@ export type Detalle = { opcionId: number | null; grupo: string; nombre: string; 
 
 /**
  * Lo que va en un combo con lo que se eligió:
- * - `detalle`: un renglón por platillo ("Pizza Peperoni (Grande)", "Alitas (BBQ)"). Se guarda como las
+ * - `detalle`: un renglón por platillo ("Pizza Peperoni", "Alitas (BBQ)"). Se guarda como las
  *   opciones de cualquier platillo, así que ticket, cocina, cuenta y traspasos lo muestran sin saber de combos.
  * - `platillos`: con sus opciones, para descontar la receta de cada uno.
  */
@@ -69,7 +69,8 @@ export function armarCombo(trae: PlatilloDeCombo[], elegidas: Elegida[]) {
   const detalle: Detalle[] = [];
   for (const p of van) {
     const suyas = elegidas.filter((o) => !deEleccion.has(o.id) && p.grupos.includes(o.grupoId) && !p.fijas.some((f) => f.grupoId === o.grupoId));
-    const nombres = [...p.fijas, ...suyas].map((o) => o.nombre).join(", ");
+    // Lo fijo (la pizza grande) no se escribe: es así en todos los combos y en cocina ya lo saben.
+    const nombres = suyas.map((o) => o.nombre).join(", ");
     detalle.push({
       opcionId: p.opcionId ?? suyas[0]?.id ?? null,
       grupo: "Combo",
@@ -80,6 +81,21 @@ export function armarCombo(trae: PlatilloDeCombo[], elegidas: Elegida[]) {
   }
   for (const o of elegidas) if (!usadas.has(o.id)) detalle.push({ opcionId: o.id, grupo: o.grupo, nombre: o.nombre, precioExtraCentavos: o.precioExtraCentavos });
   return { van, detalle, platillos };
+}
+
+/**
+ * "Combo regular" o "Combo especial" (con algo que cuesta extra): así sale en cocina, la cuenta y el ticket.
+ * Un combo sin opciones de costo extra se queda con su nombre. El teléfono hace lo mismo (app/mesero/menu.ts).
+ */
+export function nombreDeCombo(comboId: number, nombre: string, elegidas: { precioExtraCentavos: number }[]): string {
+  if (elegidas.some((o) => o.precioExtraCentavos > 0)) return `${nombre} especial`;
+  const hayEspecial = db()
+    .prepare(
+      `SELECT 1 FROM producto_grupos pg JOIN opciones o ON o.grupo_id = pg.grupo_id AND o.activa = 1 AND o.precio_extra_centavos > 0
+       WHERE pg.producto_id = ? LIMIT 1`,
+    )
+    .get(comboId);
+  return hayEspecial ? `${nombre} regular` : nombre;
 }
 
 // ---------- Admin ----------

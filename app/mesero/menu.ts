@@ -38,6 +38,14 @@ export function precioUnitario(p: Producto, opciones: number[], ix: IndiceMenu):
   return p.precioCentavos + opciones.reduce((s, id) => s + (ix.opcion.get(id)?.precioExtraCentavos ?? 0), 0);
 }
 
+/** "Combo regular" / "Combo especial", como lo nombra el servidor (nombreDeCombo en lib/combos.ts). */
+export function nombreCon(p: Producto, opciones: number[], ix: IndiceMenu): string {
+  if (!p.esCombo) return p.nombre;
+  if (opciones.some((id) => (ix.opcion.get(id)?.precioExtraCentavos ?? 0) > 0)) return `${p.nombre} especial`;
+  const hayEspecial = p.grupos.some((g) => ix.grupo.get(g)?.opciones.some((o) => o.precioExtraCentavos > 0));
+  return hayEspecial ? `${p.nombre} regular` : p.nombre;
+}
+
 /** Opciones ordenadas como en el menú (grupo y luego opción): así se comparan y se muestran igual. */
 export function ordenarOpciones(p: Producto, opciones: number[], ix: IndiceMenu): number[] {
   const pos = (id: number) => {

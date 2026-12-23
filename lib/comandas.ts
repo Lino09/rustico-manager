@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { armarCombo, combosDe } from "./combos";
+import { armarCombo, combosDe, nombreDeCombo } from "./combos";
 import { db } from "./db";
 import { despertarColaImpresion } from "./impresion/senal";
 import { publicar } from "./eventos";
@@ -66,6 +66,8 @@ export type Producto = {
   grupos: number[];
   /** Sólo combos: opciones que hoy no se pueden elegir porque su platillo está agotado. */
   opcionesAgotadas?: number[];
+  /** Trae otros platillos: se nombra "regular" o "especial" según lo elegido. */
+  esCombo?: boolean;
 };
 /**
  * esBebida: sus platillos no cuentan para estimar cuántas personas son.
@@ -224,6 +226,7 @@ export function listarMenu(): Menu {
       // Un combo se agota con cualquiera de los platillos que siempre trae.
       agotado: p.agotado === 1 || trae.some((x) => !x.disponible && x.opcionId === null),
       grupos: JSON.parse(p.grupos) as number[],
+      ...(trae.length ? { esCombo: true } : {}),
       ...(sinOpcion.length ? { opcionesAgotadas: sinOpcion } : {}),
     };
   });
@@ -593,7 +596,7 @@ export function crearComanda(
     );
     const paraInventario = e.lineas.map((l, i) => {
       const p = porId.get(l.productoId)!;
-      const { lastInsertRowid: lineaId } = insertarLinea.run(comandaId, p.id, p.nombre, precioDe(i), l.cantidad, l.notas || null, l.incluido ? 1 : 0);
+      const { lastInsertRowid: lineaId } = insertarLinea.run(comandaId, p.id, armados[i] ? nombreDeCombo(p.id, p.nombre, elegidas[i]) : p.nombre, precioDe(i), l.cantidad, l.notas || null, l.incluido ? 1 : 0);
       const detalle = armados[i]?.detalle ?? elegidas[i].map((o) => ({ ...o, opcionId: o.id }));
       for (const o of detalle) insertarOpcion.run(lineaId, o.opcionId, o.grupo, o.nombre, o.precioExtraCentavos);
       return { lineaId: Number(lineaId), productoId: p.id, cantidad: l.cantidad, opcionIds: elegidas[i].map((o) => o.id), combo: armados[i]?.platillos };

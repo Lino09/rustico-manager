@@ -19,7 +19,7 @@ import { HojaOpciones } from "./hoja-opciones";
 import { DialogoIncluye, type Incluido } from "./incluye";
 import { esMesaParaLlevar, VistaMesa } from "./cuenta";
 import type { Cuenta } from "@/lib/cuentas";
-import { etiquetasDe, faltaPara, indexar, precioUnitario, productosParaMostrar } from "./menu";
+import { etiquetasDe, faltaPara, indexar, nombreCon, precioUnitario, productosParaMostrar } from "./menu";
 import { useConexion } from "./conexion";
 import { AvisosPantalla } from "../avisos";
 import { useEventos } from "@/lib/cliente/use-eventos";
@@ -165,8 +165,10 @@ export default function AppMesero() {
     return p ? faltaPara(p, l.opciones, indice) : null;
   };
   const conProblema = (l: LineaPedido) => yaNoHay(l) || faltaEn(l) !== null;
-  const nombreDe = (productoId: number, guardado?: string) =>
-    productoPorId.get(productoId)?.nombre ?? guardado ?? `Producto #${productoId}`;
+  const nombreDe = (productoId: number, guardado?: string, opciones: number[] = []) => {
+    const p = productoPorId.get(productoId);
+    return p ? nombreCon(p, opciones, indice) : (guardado ?? `Producto #${productoId}`);
+  };
   const hayNoDisponibles = pedido.lineas.some(yaNoHay);
   const hayProblemas = pedido.lineas.some(conProblema);
 
@@ -525,7 +527,7 @@ export default function AppMesero() {
               {envio.lineas.map((l, i) => (
                 <li key={i}>
                   <span className="font-medium">
-                    {l.cantidad} × {nombreDe(l.productoId)}
+                    {l.cantidad} × {nombreDe(l.productoId, undefined, l.opciones)}
                   </span>
                   {l.opciones?.length ? (
                     <span className="block pl-5 text-sm font-semibold">{etiquetasDe(l.opciones, indice, l.etiquetas).join(" · ")}</span>
@@ -891,7 +893,7 @@ export default function AppMesero() {
                 )}
                 <div className="flex items-center gap-2">
                   <span className={`flex-1 font-medium ${yaNoHay(l) ? "text-red-700 line-through" : ""}`}>
-                    {nombreDe(l.productoId, l.nombre)}
+                    {nombreDe(l.productoId, l.nombre, l.opciones)}
                   </span>
                   <button
                     onClick={() => cambiarLinea(l.clave, (x) => ({ ...x, cantidad: x.cantidad - 1 }))}
@@ -926,7 +928,7 @@ export default function AppMesero() {
                   l.etiquetas?.length && yaNoHay(l) ? <p className="text-sm text-stone-500">{l.etiquetas.join(" · ")}</p> : null
                 )}
                 <input
-                  aria-label={`Nota para cocina: ${nombreDe(l.productoId, l.nombre)}`}
+                  aria-label={`Nota para cocina: ${nombreDe(l.productoId, l.nombre, l.opciones)}`}
                   value={l.notas}
                   onChange={(ev) => {
                     const notas = ev.target.value.slice(0, 200);
@@ -940,7 +942,7 @@ export default function AppMesero() {
                     <button
                       onClick={() => cambiarLinea(l.clave, (x) => ({ ...x, notas: agregarEsperar(x.notas) }))}
                       className="min-h-10 text-sm font-semibold text-orange-700 underline"
-                      aria-label={`Que cocina espere: ${nombreDe(l.productoId, l.nombre)}`}
+                      aria-label={`Que cocina espere: ${nombreDe(l.productoId, l.nombre, l.opciones)}`}
                     >
                       + Esperar
                     </button>

@@ -39,26 +39,36 @@ const guardar = async (codigo, cambios) => {
 };
 
 let comanda;
-test("un combo cobra $450 y cocina ve la pizza grande, las alitas con su salsa y la hamburguesa", async () => {
+test("un combo cobra $450 y cocina ve la pizza, las alitas con su salsa y la hamburguesa", async () => {
   const r = await enviar([opcion("Pizza", "Peperoni"), opcion("Salsa", "BBQ"), opcion("Hamburguesa", HAM)], 2);
   assert.equal(r.status, 201, JSON.stringify(r.j));
   comanda = r.j.comanda;
   assert.equal(comanda.totalCentavos, 90_000);
-  assert.deepEqual(comanda.lineas.map((l) => l.nombre), ["Combo"]);
-  assert.deepEqual(comanda.lineas[0].opciones.map((o) => o.nombre), ["Pizza Peperoni (Grande)", "Alitas (BBQ)", "Hamburguesa clásica"]);
+  assert.deepEqual(comanda.lineas.map((l) => l.nombre), ["Combo regular"]);
+  assert.deepEqual(comanda.lineas[0].opciones.map((o) => o.nombre), ["Pizza Peperoni", "Alitas (BBQ)", "Hamburguesa clásica"]);
   const ticket = await esperar(() => imp.trabajos.find((t) => t.includes(`Comanda #${comanda.id} `)));
-  for (const t of ["PIZZA PEPERONI (GRANDE)", "ALITAS (BBQ)", "HAMBURGUESA CL"]) assert.ok(ticket.includes(t), t);
+  for (const t of ["2 x Combo regular", "PIZZA PEPERONI", "ALITAS (BBQ)", "HAMBURGUESA CL"]) assert.ok(ticket.includes(t), t);
+});
+
+test("la cuenta dice Combo regular y lo elegido, con un solo precio", async () => {
+  const r = await mesero.post("/api/cuentas", { accion: "imprimir", cuentaId: comanda.cuentaId });
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  const ticket = await esperar(() => imp.trabajos.find((t) => t.includes("Combo regular") && !t.includes("Comanda #")));
+  assert.match(ticket, /Pizza Peperoni, Alitas \(BBQ\)/);
+  assert.equal(ticket.match(/900\.00/g).length >= 1, true);
+  assert.doesNotMatch(ticket, /450\.00|\+\$/);
 });
 
 test("pizza especial o hamburguesa especial suben $50 cada una", async () => {
   const pedido = async (pizza, hamburguesa) => {
     const r = await enviar([opcion("Pizza", pizza), opcion("Salsa", "BBQ"), opcion("Hamburguesa", hamburguesa)]);
     assert.equal(r.status, 201, JSON.stringify(r.j));
+    assert.equal(r.j.comanda.lineas[0].nombre, "Combo especial");
     return [r.j.comanda.totalCentavos, ...r.j.comanda.lineas[0].opciones.map((o) => o.nombre)];
   };
-  assert.deepEqual(await pedido("Arrachera", HAM), [50_000, "Pizza Arrachera (Grande)", "Alitas (BBQ)", HAM]);
-  assert.deepEqual(await pedido("Hawaiana", "Hamburguesa hawaiana"), [50_000, "Pizza Hawaiana (Grande)", "Alitas (BBQ)", "Hamburguesa hawaiana"]);
-  assert.deepEqual(await pedido("4 quesos", "Hamburguesa suprema"), [55_000, "Pizza 4 quesos (Grande)", "Alitas (BBQ)", "Hamburguesa suprema"]);
+  assert.deepEqual(await pedido("Arrachera", HAM), [50_000, "Pizza Arrachera", "Alitas (BBQ)", HAM]);
+  assert.deepEqual(await pedido("Hawaiana", "Hamburguesa hawaiana"), [50_000, "Pizza Hawaiana", "Alitas (BBQ)", "Hamburguesa hawaiana"]);
+  assert.deepEqual(await pedido("4 quesos", "Hamburguesa suprema"), [55_000, "Pizza 4 quesos", "Alitas (BBQ)", "Hamburguesa suprema"]);
 });
 
 test("sin elegir pizza, salsa o hamburguesa no pasa", async () => {
@@ -154,7 +164,7 @@ test("Admin arma otro combo; no deja huecos ni combos dentro de combos", async (
   assert.deepEqual(p.j.comanda.lineas[0].opciones.map((o) => [o.nombre, o.precioExtraCentavos]), [
     ["2 Alitas (BBQ)", 0],
     ["Pizza Peperoni (Grande)", 10_000],
-    ["Pizza Hawaiana (Chica)", 0],
+    ["Pizza Hawaiana", 0],
   ]);
 });
 
