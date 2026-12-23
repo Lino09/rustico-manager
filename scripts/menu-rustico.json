@@ -17,8 +17,13 @@
       "opciones": [{ "nombre": "Arrachera" }, { "nombre": "Chistorra" }] },
     { "codigo": "tocino-chorizo", "nombre": "Carne", "minimo": 1, "maximo": 1,
       "opciones": [{ "nombre": "Tocino" }, { "nombre": "Chorizo" }] },
-    { "codigo": "pizza-combo", "nombre": "Pizza clásica", "minimo": 1, "maximo": 1,
-      "opciones": [{ "nombre": "Peperoni" }, { "nombre": "Hawaiana" }, { "nombre": "Margarita" }, { "nombre": "Carnes frías" }] }
+    { "codigo": "pizza-combo", "nombre": "Pizza", "minimo": 1, "maximo": 1,
+      "opciones": [{ "nombre": "Peperoni" }, { "nombre": "Hawaiana" }, { "nombre": "Margarita" }, { "nombre": "Carnes frías" },
+        { "nombre": "4 quesos", "extra": 50 }, { "nombre": "Arrachera", "extra": 50 }, { "nombre": "Mexicana", "extra": 50 }, { "nombre": "Boneless", "extra": 50 },
+        { "nombre": "Carbonara", "extra": 50 }, { "nombre": "Pastor", "extra": 50 }, { "nombre": "Camarón", "extra": 50 }] },
+    { "codigo": "hamburguesa-combo", "nombre": "Hamburguesa", "minimo": 1, "maximo": 1,
+      "opciones": [{ "nombre": "Hamburguesa clásica" }, { "nombre": "Hamburguesa de pollo", "extra": 50 }, { "nombre": "Hamburguesa hawaiana", "extra": 50 },
+        { "nombre": "Hamburguesa mexicana", "extra": 50 }, { "nombre": "Hamburguesa alemana", "extra": 50 }, { "nombre": "Hamburguesa suprema", "extra": 50 }] }
   ],
   "categorias": [
     { "nombre": "Pizzas clásicas", "productos": [
@@ -38,15 +43,27 @@
     ] },
     { "nombre": "Combo", "productos": [
       { "codigo": "CMB-1", "nombre": "Combo", "precio": 450,
-        "descripcion": "Pizza clásica grande, orden de alitas y hamburguesa clásica",
-        "grupos": ["pizza-combo", "salsa"],
+        "descripcion": "Pizza grande, orden de alitas y hamburguesa. Pizza u hamburguesa especial: +$50 cada una",
+        "grupos": ["pizza-combo", "salsa", "hamburguesa-combo"],
         "trae": [
           { "codigo": "PZC-PEP", "si": "Peperoni", "fijas": { "tamano-pizza": "Grande" } },
           { "codigo": "PZC-HAW", "si": "Hawaiana", "fijas": { "tamano-pizza": "Grande" } },
           { "codigo": "PZC-MAR", "si": "Margarita", "fijas": { "tamano-pizza": "Grande" } },
           { "codigo": "PZC-CFR", "si": "Carnes frías", "fijas": { "tamano-pizza": "Grande" } },
+          { "codigo": "PZE-4QS", "si": "4 quesos", "fijas": { "tamano-pizza": "Grande" } },
+          { "codigo": "PZE-ARR", "si": "Arrachera", "fijas": { "tamano-pizza": "Grande" } },
+          { "codigo": "PZE-MEX", "si": "Mexicana", "fijas": { "tamano-pizza": "Grande" } },
+          { "codigo": "PZE-BON", "si": "Boneless", "fijas": { "tamano-pizza": "Grande" } },
+          { "codigo": "PZE-CAR", "si": "Carbonara", "fijas": { "tamano-pizza": "Grande" } },
+          { "codigo": "PZE-PAS", "si": "Pastor", "fijas": { "tamano-pizza": "Grande" } },
+          { "codigo": "PZE-CAM", "si": "Camarón", "fijas": { "tamano-pizza": "Grande" } },
           { "codigo": "ALI-ALI" },
-          { "codigo": "HAM-CLA" }
+          { "codigo": "HAM-CLA", "si": "Hamburguesa clásica" },
+          { "codigo": "HAM-POL", "si": "Hamburguesa de pollo" },
+          { "codigo": "HAM-HAW", "si": "Hamburguesa hawaiana" },
+          { "codigo": "HAM-MEX", "si": "Hamburguesa mexicana" },
+          { "codigo": "HAM-ALE", "si": "Hamburguesa alemana" },
+          { "codigo": "HAM-SUP", "si": "Hamburguesa suprema" }
         ] }
     ] },
     { "nombre": "Entradas", "productos": [

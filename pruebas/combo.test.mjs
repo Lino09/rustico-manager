@@ -23,6 +23,7 @@ after(async () => {
   await imp?.apagar();
 });
 
+const HAM = "Hamburguesa clásica";
 const enviar = (opciones, cantidad = 1, productoId = combo.id) =>
   mesero.post("/api/comandas", { envioId: uuid(), mesaId: menu.mesas[0].id, cuenta: { tipo: "nueva", nombre: uuid().slice(0, 6) }, lineas: [{ productoId, cantidad, opciones }] });
 const inventario = async (a) => {
@@ -39,7 +40,7 @@ const guardar = async (codigo, cambios) => {
 
 let comanda;
 test("un combo cobra $450 y cocina ve la pizza grande, las alitas con su salsa y la hamburguesa", async () => {
-  const r = await enviar([opcion("Pizza clásica", "Peperoni"), opcion("Salsa", "BBQ")], 2);
+  const r = await enviar([opcion("Pizza", "Peperoni"), opcion("Salsa", "BBQ"), opcion("Hamburguesa", HAM)], 2);
   assert.equal(r.status, 201, JSON.stringify(r.j));
   comanda = r.j.comanda;
   assert.equal(comanda.totalCentavos, 90_000);
@@ -49,9 +50,21 @@ test("un combo cobra $450 y cocina ve la pizza grande, las alitas con su salsa y
   for (const t of ["PIZZA PEPERONI (GRANDE)", "ALITAS (BBQ)", "HAMBURGUESA CL"]) assert.ok(ticket.includes(t), t);
 });
 
-test("sin elegir pizza o salsa no pasa", async () => {
-  assert.equal((await enviar([opcion("Pizza clásica", "Peperoni")])).status, 422);
-  assert.equal((await enviar([opcion("Salsa", "BBQ")])).status, 422);
+test("pizza especial o hamburguesa especial suben $50 cada una", async () => {
+  const pedido = async (pizza, hamburguesa) => {
+    const r = await enviar([opcion("Pizza", pizza), opcion("Salsa", "BBQ"), opcion("Hamburguesa", hamburguesa)]);
+    assert.equal(r.status, 201, JSON.stringify(r.j));
+    return [r.j.comanda.totalCentavos, ...r.j.comanda.lineas[0].opciones.map((o) => o.nombre)];
+  };
+  assert.deepEqual(await pedido("Arrachera", HAM), [50_000, "Pizza Arrachera (Grande)", "Alitas (BBQ)", HAM]);
+  assert.deepEqual(await pedido("Hawaiana", "Hamburguesa hawaiana"), [50_000, "Pizza Hawaiana (Grande)", "Alitas (BBQ)", "Hamburguesa hawaiana"]);
+  assert.deepEqual(await pedido("4 quesos", "Hamburguesa suprema"), [55_000, "Pizza 4 quesos (Grande)", "Alitas (BBQ)", "Hamburguesa suprema"]);
+});
+
+test("sin elegir pizza, salsa o hamburguesa no pasa", async () => {
+  assert.equal((await enviar([opcion("Pizza", "Peperoni")])).status, 422);
+  assert.equal((await enviar([opcion("Salsa", "BBQ"), opcion("Hamburguesa", HAM)])).status, 422);
+  assert.equal((await enviar([opcion("Pizza", "Peperoni"), opcion("Salsa", "BBQ")])).status, 422);
 });
 
 test("el inventario descuenta la receta de cada platillo y la cancelación la devuelve", async () => {
@@ -73,7 +86,7 @@ test("el inventario descuenta la receta de cada platillo y la cancelación la de
     return [masa, pollo, salsa, carne].map((id) => insumos.find((i) => i.id === id).stock);
   };
 
-  const r = await enviar([opcion("Pizza clásica", "Hawaiana"), opcion("Salsa", "Búfalo")], 2);
+  const r = await enviar([opcion("Pizza", "Hawaiana"), opcion("Salsa", "Búfalo"), opcion("Hamburguesa", HAM)], 2);
   assert.equal(r.status, 201, JSON.stringify(r.j));
   assert.deepEqual(await stock(), [-300, -600, -80, -300]);
 
@@ -90,28 +103,28 @@ test("el inventario descuenta la receta de cada platillo y la cancelación la de
 
   // Con receta propia del combo, sólo se gasta ésa.
   await inventario({ accion: "receta.guardar", productoId: combo.id, items: [{ insumoId: carne, cantidad: 1 }] });
-  await enviar([opcion("Pizza clásica", "Hawaiana"), opcion("Salsa", "BBQ")]);
+  await enviar([opcion("Pizza", "Hawaiana"), opcion("Salsa", "BBQ"), opcion("Hamburguesa", HAM)]);
   assert.deepEqual(await stock(), [-150, -300, -40, -151]);
   await inventario({ accion: "receta.guardar", productoId: combo.id, items: [] });
 });
 
 test("agotado: una pizza sólo se quita de las opciones; las alitas agotan el combo", async () => {
   const agotar = (codigo, agotado) => accionAdmin(admin, { accion: "producto.agotado", id: prod(codigo).id, agotado });
-  const pep = opcion("Pizza clásica", "Peperoni");
+  const pep = opcion("Pizza", "Peperoni");
   await agotar("PZC-PEP", true);
   let c = (await catalogo(srv.url)).productos.find((p) => p.id === combo.id);
   assert.equal(c.agotado, false);
   assert.deepEqual(c.opcionesAgotadas, [pep]);
-  const r = await enviar([pep, opcion("Salsa", "BBQ")]);
+  const r = await enviar([pep, opcion("Salsa", "BBQ"), opcion("Hamburguesa", HAM)]);
   assert.equal(r.status, 422);
   assert.match(r.j.error, /ya no hay Pizza Peperoni; elige otra/);
-  assert.equal((await enviar([opcion("Pizza clásica", "Margarita"), opcion("Salsa", "BBQ")])).status, 201);
+  assert.equal((await enviar([opcion("Pizza", "Margarita"), opcion("Salsa", "BBQ"), opcion("Hamburguesa", HAM)])).status, 201);
   await agotar("PZC-PEP", false);
 
   await agotar("ALI-ALI", true);
   c = (await catalogo(srv.url)).productos.find((p) => p.id === combo.id);
   assert.equal(c.agotado, true);
-  assert.equal((await enviar([pep, opcion("Salsa", "BBQ")])).status, 422);
+  assert.equal((await enviar([pep, opcion("Salsa", "BBQ"), opcion("Hamburguesa", HAM)])).status, 422);
   await agotar("ALI-ALI", false);
 });
 
@@ -127,7 +140,7 @@ test("Admin arma otro combo; no deja huecos ni combos dentro de combos", async (
   assert.match(r.j.error, /falta decidir Salsa/);
   r = await nuevo({ combo: [parte("CMB-1")] });
   assert.match(r.j.error, /es un combo/);
-  r = await nuevo({ combo: [parte("ALI-ALI", { opcionId: opcion("Pizza clásica", "Peperoni") })] });
+  r = await nuevo({ combo: [parte("ALI-ALI", { opcionId: opcion("Pizza", "Peperoni") })] });
   assert.match(r.j.error, /depende de una opción/);
   r = await guardar("HAM-CLA", { combo: [parte("PZC-PEP", { fijas: [opcion("Tamaño", "Chica")] })] });
   assert.match(r.j.error, /ya va en Combo/);
@@ -152,7 +165,7 @@ test("lo que lleva un combo no se quita del menú ni se borra su opción fija; s
   assert.equal(r.status, 409);
   r = await guardar("CMB-1", { precioCentavos: 46_000, combo: undefined });
   assert.equal(r.status, 200, JSON.stringify(r.j));
-  const p = await enviar([opcion("Pizza clásica", "Peperoni"), opcion("Salsa", "BBQ")]);
+  const p = await enviar([opcion("Pizza", "Peperoni"), opcion("Salsa", "BBQ"), opcion("Hamburguesa", HAM)]);
   assert.equal(p.j.comanda.totalCentavos, 46_000);
   assert.equal(p.j.comanda.lineas[0].opciones.length, 3);
 });
@@ -162,13 +175,40 @@ test("una base que ya tenía el menú queda con el combo armado al actualizar", 
   try {
     await propio.matar();
     const db = new Database(propio.dbPath);
-    const ver = () => db.prepare(`SELECT combo_id, producto_id, cantidad, opcion_id, fijas FROM combo_platillos ORDER BY orden, id`).all();
+    const ver = () => ({
+      trae: db.prepare(`SELECT p.codigo, cp.cantidad, o.nombre AS si, o.precio_extra_centavos AS extra, cp.fijas
+        FROM combo_platillos cp JOIN productos p ON p.id = cp.producto_id LEFT JOIN opciones o ON o.id = cp.opcion_id ORDER BY cp.orden, cp.id`).all(),
+      grupos: db.prepare(`SELECT g.codigo, g.nombre FROM producto_grupos pg JOIN grupos_opciones g ON g.id = pg.grupo_id JOIN productos p ON p.id = pg.producto_id
+        WHERE p.codigo = 'CMB-1' ORDER BY pg.orden`).all(),
+      descripcion: db.prepare(`SELECT descripcion FROM productos WHERE codigo = 'CMB-1'`).pluck().get(),
+    });
     const delArchivo = ver();
-    assert.equal(delArchivo.length, 6);
-    db.exec(`DROP TABLE combo_platillos`);
+    assert.equal(delArchivo.trae.length, 11 + 1 + 6);
+    // Como estaba el menú antes de los combos.
+    db.exec(`
+      DROP TABLE combo_platillos;
+      DELETE FROM producto_grupos WHERE grupo_id IN (SELECT id FROM grupos_opciones WHERE codigo = 'hamburguesa-combo');
+      DELETE FROM opciones WHERE grupo_id IN (SELECT id FROM grupos_opciones WHERE codigo = 'hamburguesa-combo');
+      DELETE FROM grupos_opciones WHERE codigo = 'hamburguesa-combo';
+      DELETE FROM opciones WHERE precio_extra_centavos > 0 AND grupo_id = (SELECT id FROM grupos_opciones WHERE codigo = 'pizza-combo');
+      UPDATE grupos_opciones SET nombre = 'Pizza clásica' WHERE codigo = 'pizza-combo';
+      UPDATE productos SET descripcion = 'Pizza clásica grande, orden de alitas y hamburguesa clásica' WHERE codigo = 'CMB-1';
+    `);
+    db.pragma("journal_mode = DELETE"); // en WAL la copia no se puede abrir en memoria
+    const antes = db.serialize();
     db.pragma("user_version = 22");
     migrar(db, () => {});
     assert.deepEqual(ver(), delArchivo);
+    assert.deepEqual(db.pragma("foreign_key_check"), []);
+
+    // Con el combo ya cambiado en Admin (la hamburguesa quitada), la 24 no le mueve nada.
+    const otra = new Database(antes);
+    otra.exec(`DELETE FROM productos WHERE codigo = 'HAM-CLA'`);
+    otra.pragma("user_version = 22");
+    migrar(otra, () => {});
+    assert.equal(otra.prepare(`SELECT count(*) FROM combo_platillos`).pluck().get(), 5);
+    assert.equal(otra.prepare(`SELECT count(*) FROM grupos_opciones WHERE codigo = 'hamburguesa-combo'`).pluck().get(), 0);
+    otra.close();
     db.close();
   } finally {
     await propio.cerrar();
