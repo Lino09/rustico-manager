@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { combosConOpcionFija, combosDe, combosQueLlevan, guardarCombo, type ComboAdmin } from "./combos";
+import { combosConOpcionFija, combosDe, combosQueLlevan, extrasPropios, guardarCombo, type ComboAdmin } from "./combos";
 import { db } from "./db";
 import { hashPin, PIN_VALIDO, type Empleado, type Rol } from "./auth";
 import { ErrorDeNegocio } from "./comandas";
@@ -31,6 +31,8 @@ export type AdminProducto = {
   grupos: number[];
   /** Los platillos que trae, si es un combo; [] = platillo normal. */
   combo: ComboAdmin;
+  /** Opciones que en este platillo cuestan distinto de lo normal (id → centavos). */
+  extras: Record<number, number>;
 };
 export type AdminOpcion = { id: number; nombre: string; precioExtraCentavos: number; activa: boolean };
 export type AdminGrupo = { id: number; nombre: string; minimo: number; maximo: number; opciones: AdminOpcion[] };
@@ -69,6 +71,7 @@ export function estadoAdmin(): EstadoAdmin {
   ).map((x) => ({ ...x, activa: bool(x.activa), esBebida: bool(x.esBebida), incluye: JSON.parse(x.incluye) as number[] }));
 
   const combos = combosDe("todos");
+  const extras = extrasPropios("todos");
   const productos = (
     c
       .prepare(
@@ -79,12 +82,13 @@ export function estadoAdmin(): EstadoAdmin {
          FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id
          ORDER BY c.orden IS NULL, c.orden, p.orden, p.nombre`,
       )
-      .all() as (Omit<AdminProducto, "activo" | "agotado" | "grupos" | "combo"> & { activo: number; agotado: number; grupos: string })[]
+      .all() as (Omit<AdminProducto, "activo" | "agotado" | "grupos" | "combo" | "extras"> & { activo: number; agotado: number; grupos: string })[]
   ).map((p) => ({
     ...p,
     activo: bool(p.activo),
     agotado: bool(p.agotado),
     grupos: JSON.parse(p.grupos) as number[],
+    extras: extras.get(p.id) ?? {},
     combo: (combos.get(p.id) ?? []).map((x) => ({ productoId: x.productoId, cantidad: x.cantidad, opcionId: x.opcionId, fijas: x.fijas.map((f) => f.id) })),
   }));
 
@@ -152,6 +156,8 @@ export const AccionSchema = z.discriminatedUnion("accion", [
     grupos: z.array(id).max(10),
     /** Lo que trae un combo; sin él (pantalla vieja) no se toca. */
     combo: z.array(z.object({ productoId: id, cantidad: z.number().int().min(1).max(20), opcionId: id.nullable(), fijas: z.array(id).max(10) })).max(40).optional(),
+    /** Extras propios de este platillo; sin él (pantalla vieja) no se tocan. */
+    extras: z.array(z.object({ opcionId: id, extraCentavos: centavos })).max(200).optional(),
   }),
   z.object({ accion: z.literal("producto.agotado"), id, agotado: z.boolean() }),
   z.object({ accion: z.literal("producto.activo"), id, activo: z.boolean() }),
@@ -306,6 +312,15 @@ function aplicar(a: Accion, yo: Empleado) {
       const ligar = c.prepare(`INSERT INTO producto_grupos (producto_id, grupo_id, orden) VALUES (?, ?, ?)`);
       [...new Set(a.grupos)].forEach((g, i) => ligar.run(productoId, g, i));
       if (a.combo) guardarCombo(productoId, a.grupos, a.combo);
+      if (a.extras) {
+        c.prepare(`DELETE FROM producto_opcion_extra WHERE producto_id = ?`).run(productoId);
+        // Sólo opciones de los grupos que el platillo sí tiene.
+        const poner = c.prepare(
+          `INSERT OR REPLACE INTO producto_opcion_extra (producto_id, opcion_id, extra_centavos)
+           SELECT pg.producto_id, o.id, ? FROM opciones o JOIN producto_grupos pg ON pg.grupo_id = o.grupo_id WHERE o.id = ? AND pg.producto_id = ?`,
+        );
+        for (const x of a.extras) poner.run(x.extraCentavos, x.opcionId, productoId);
+      }
       return;
     }
     case "producto.agotado":

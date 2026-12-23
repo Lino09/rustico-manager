@@ -196,6 +196,7 @@ test("una base que ya tenía el menú queda con el combo armado al actualizar", 
     assert.equal(delArchivo.trae.length, 11 + 1 + 6);
     // Como estaba el menú antes de los combos.
     db.exec(`
+      DROP TABLE producto_opcion_extra;
       DROP TABLE combo_platillos;
       DELETE FROM producto_grupos WHERE grupo_id IN (SELECT id FROM grupos_opciones WHERE codigo = 'hamburguesa-combo');
       DELETE FROM opciones WHERE grupo_id IN (SELECT id FROM grupos_opciones WHERE codigo = 'hamburguesa-combo');
@@ -220,6 +221,76 @@ test("una base que ya tenía el menú queda con el combo armado al actualizar", 
     assert.equal(otra.prepare(`SELECT count(*) FROM grupos_opciones WHERE codigo = 'hamburguesa-combo'`).pluck().get(), 0);
     otra.close();
     db.close();
+  } finally {
+    await propio.cerrar();
+  }
+});
+
+test("los combos que Rústico hizo en Admin: la opción ya no les mueve el precio", async () => {
+  const propio = await servidorPropio();
+  try {
+    await propio.matar();
+    const db = new Database(propio.dbPath);
+    // El menú como lo tienen: otros códigos, "Topings" opcionales y extras en la opción.
+    db.exec(`
+      DROP TABLE producto_opcion_extra;
+      DELETE FROM combo_platillos;
+      UPDATE productos SET activo = 0;
+      INSERT INTO grupos_opciones (id, codigo, nombre, minimo, maximo) VALUES
+        (901, 'g901', 'Hamburguesas', 1, 1), (902, 'g902', 'Salsas', 1, 2), (903, 'g903', 'Topings clásicas', 0, 2), (904, 'g904', 'Topings especiales', 0, 3);
+      INSERT INTO opciones (id, grupo_id, nombre, precio_extra_centavos, orden, activa) VALUES
+        (9011, 901, 'Clásica', 1500, 0, 1), (9012, 901, 'Pollo', 3000, 1, 1), (9013, 901, 'Suprema', 6500, 2, 0),
+        (9021, 902, 'BBQ', 0, 0, 1), (9031, 903, 'Peperoni', 0, 0, 1), (9032, 903, 'Hawaiana', 0, 1, 1),
+        (9041, 904, 'Arrachera', 0, 0, 1), (9042, 904, 'ESPECIAL', 5000, 1, 1);
+      INSERT INTO productos (id, codigo, nombre, precio_centavos) VALUES
+        (932, 'P32', 'Alitas', 15000), (995, 'P95', 'Combo rústico', 45000), (996, 'P96', 'Combo rústico especial', 50000),
+        (919, 'P119', 'Pizza GR', 20000), (941, 'P41', 'Hamburguesa clásica', 11500), (942, 'P42', 'Hamburguesa suprema', 16500);
+      INSERT INTO producto_grupos (producto_id, grupo_id, orden) VALUES
+        (932, 902, 0), (995, 901, 0), (995, 902, 1), (995, 903, 2), (996, 901, 0), (996, 902, 1), (996, 904, 2), (919, 903, 0), (919, 904, 1);
+    `);
+    db.pragma("user_version = 24");
+    migrar(db, () => {});
+    assert.deepEqual(db.pragma("foreign_key_check"), []);
+    db.close();
+    await propio.arrancar();
+
+    const m = await entrar("Mesero Prueba", propio.url);
+    const a = await entrar("Admin Prueba", propio.url);
+    await asegurarTurno(await entrar("Caja Prueba", propio.url));
+    const mesa = (await catalogo(propio.url)).mesas[0].id;
+    const pedir = async (productoId, opciones) => {
+      const r = await m.post("/api/comandas", { envioId: uuid(), mesaId: mesa, lineas: [{ productoId, cantidad: 1, opciones }] });
+      assert.equal(r.status, 201, JSON.stringify(r.j));
+      const l = r.j.comanda.lineas[0];
+      return [r.j.comanda.totalCentavos, l.nombre, ...l.opciones.map((o) => o.nombre)];
+    };
+    const casos = async () => {
+      assert.deepEqual(await pedir(995, [9011, 9021, 9031, 9032]), [45_000, "Combo rústico regular", "Pizza GR (Peperoni, Hawaiana)", "Alitas (BBQ)", "Hamburguesa clásica"]);
+      assert.deepEqual(await pedir(995, [9013, 9021, 9031]), [50_000, "Combo rústico especial", "Pizza GR (Peperoni)", "Alitas (BBQ)", "Hamburguesa suprema"]);
+      assert.deepEqual(await pedir(996, [9011, 9021, 9041, 9042]), [50_000, "Combo rústico especial", "Pizza GR (Arrachera, ESPECIAL)", "Alitas (BBQ)", "Hamburguesa clásica"]);
+      // Mitad clásica, mitad especial.
+      assert.deepEqual(await pedir(996, [9011, 9021, 9031, 9041]), [50_000, "Combo rústico especial", "Pizza GR (Arrachera, Peperoni)", "Alitas (BBQ)", "Hamburguesa clásica"]);
+      // Sin platillo propio en el menú, la opción sale tal cual.
+      assert.deepEqual(await pedir(996, [9012, 9021, 9041]), [55_000, "Combo rústico especial", "Pizza GR (Arrachera)", "Alitas (BBQ)", "Pollo"]);
+      // Fuera del combo, la opción cuesta lo de siempre.
+      assert.equal((await pedir(919, [9041, 9042]))[0], 25_000);
+    };
+    await casos();
+
+    // Guardarlo desde Admin sin cambiarle nada lo deja igual; y se puede poner otro extra.
+    const p = (await a.get("/api/admin")).j;
+    const combo = (p.estado ?? p).productos.find((x) => x.id === 995);
+    const { id, nombre, codigo, precioCentavos, categoriaId, descripcion, grupos, combo: trae, extras } = combo;
+    const lista = Object.entries(extras).map(([o, c]) => ({ opcionId: Number(o), extraCentavos: c }));
+    const guardarla = async (nuevos) => {
+      const r = await a.post("/api/admin", { accion: "producto.guardar", id, nombre, codigo, precioCentavos, categoriaId, descripcion, grupos, combo: trae, extras: nuevos });
+      assert.equal(r.status, 200, JSON.stringify(r.j));
+    };
+    await guardarla(lista);
+    await casos();
+    await guardarla([{ opcionId: 9013, extraCentavos: 7_000 }]);
+    assert.equal((await pedir(995, [9013, 9021, 9031]))[0], 52_000);
+    assert.equal((await pedir(995, [9011, 9021, 9031]))[0], 46_500, "sin extra propio, el de la opción");
   } finally {
     await propio.cerrar();
   }

@@ -34,16 +34,21 @@ export function faltaPara(p: Producto, opciones: number[], ix: IndiceMenu): stri
   return null;
 }
 
+/** Lo que sube una opción en este platillo (puede ser distinto de lo normal de la opción). */
+export const extraDe = (p: Producto, id: number, ix: IndiceMenu): number => p.extras?.[id] ?? ix.opcion.get(id)?.precioExtraCentavos ?? 0;
+
+export const tieneExtras = (p: Producto, ix: IndiceMenu): boolean =>
+  p.grupos.some((g) => ix.grupo.get(g)?.opciones.some((o) => extraDe(p, o.id, ix) > 0));
+
 export function precioUnitario(p: Producto, opciones: number[], ix: IndiceMenu): number {
-  return p.precioCentavos + opciones.reduce((s, id) => s + (ix.opcion.get(id)?.precioExtraCentavos ?? 0), 0);
+  return p.precioCentavos + opciones.reduce((s, id) => s + extraDe(p, id, ix), 0);
 }
 
 /** "Combo regular" / "Combo especial", como lo nombra el servidor (nombreDeCombo en lib/combos.ts). */
 export function nombreCon(p: Producto, opciones: number[], ix: IndiceMenu): string {
-  if (!p.esCombo) return p.nombre;
-  if (opciones.some((id) => (ix.opcion.get(id)?.precioExtraCentavos ?? 0) > 0)) return `${p.nombre} especial`;
-  const hayEspecial = p.grupos.some((g) => ix.grupo.get(g)?.opciones.some((o) => o.precioExtraCentavos > 0));
-  return hayEspecial ? `${p.nombre} regular` : p.nombre;
+  if (!p.esCombo || /especial/i.test(p.nombre)) return p.nombre;
+  if (opciones.some((id) => extraDe(p, id, ix) > 0)) return `${p.nombre} especial`;
+  return tieneExtras(p, ix) ? `${p.nombre} regular` : p.nombre;
 }
 
 /** Opciones ordenadas como en el menú (grupo y luego opción): así se comparan y se muestran igual. */

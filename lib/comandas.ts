@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { armarCombo, combosDe, nombreDeCombo } from "./combos";
+import { armarCombo, combosDe, extrasPropios, nombreDeCombo } from "./combos";
 import { db } from "./db";
 import { despertarColaImpresion } from "./impresion/senal";
 import { publicar } from "./eventos";
@@ -68,6 +68,8 @@ export type Producto = {
   opcionesAgotadas?: number[];
   /** Trae otros platillos: se nombra "regular" o "especial" según lo elegido. */
   esCombo?: boolean;
+  /** Opciones que en este platillo cuestan distinto de lo normal (id → centavos). */
+  extras?: Record<number, number>;
 };
 /**
  * esBebida: sus platillos no cuentan para estimar cuántas personas son.
@@ -205,6 +207,7 @@ export function listarMenu(): Menu {
       return { ...f, esBebida: f.esBebida === 1, incluye: JSON.parse(f.incluye) as number[] };
     });
   const combos = combosDe("todos");
+  const extras = extrasPropios("todos");
   const productos = (
     conexion
       .prepare(
@@ -227,6 +230,7 @@ export function listarMenu(): Menu {
       agotado: p.agotado === 1 || trae.some((x) => !x.disponible && x.opcionId === null),
       grupos: JSON.parse(p.grupos) as number[],
       ...(trae.length ? { esCombo: true } : {}),
+      ...(extras.has(p.id) ? { extras: extras.get(p.id) } : {}),
       ...(sinOpcion.length ? { opcionesAgotadas: sinOpcion } : {}),
     };
   });
@@ -418,6 +422,7 @@ function validarOpciones(
     ).map((o) => [o.id, o]),
   );
 
+  const extras = extrasPropios(productoIds);
   return lineas.map((l) => {
     const producto = porId.get(l.productoId)!;
     const grupos = gruposDe.get(l.productoId) ?? [];
@@ -441,7 +446,7 @@ function validarOpciones(
       if (delGrupo.length > g.maximo) {
         throw new ErrorDeNegocio(`${producto.nombre}: máximo ${g.maximo} en ${g.nombre}`);
       }
-      resultado.push(...delGrupo);
+      resultado.push(...delGrupo.map((o) => ({ ...o, precioExtraCentavos: extras.get(l.productoId)?.[o.id] ?? o.precioExtraCentavos })));
     }
     return resultado;
   });

@@ -14,6 +14,8 @@ export type Producto = {
   /** Sólo combos: opciones cuyo platillo está agotado hoy. */
   opcionesAgotadas?: number[];
   esCombo?: boolean;
+  /** Opciones que en este platillo cuestan distinto de lo normal (id → centavos). */
+  extras?: Record<number, number>;
 };
 /** esBebida: no cuenta para estimar cuántas personas son (catálogos viejos no lo traen). */
 /** incluye: lo que va con cada platillo de la categoría (fruta y café con el almuerzo); catálogos viejos no lo traen. */
