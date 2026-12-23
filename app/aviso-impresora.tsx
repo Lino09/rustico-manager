@@ -33,8 +33,7 @@ export function AvisoImpresora({
         Las comandas sólo aparecen en la pantalla de cocina. Si cocina no la está viendo, hay que avisarle de viva voz.
         {detalle && (
           <span className="mt-1 block text-xs">
-            Para conectarla, en el servidor pon <code className="font-mono">PRINTER_URL=tcp://IP-de-la-impresora:9100</code> en{" "}
-            <code className="font-mono">.env.production</code> y reinicia el servicio.
+            Para conectarla, pon su IP en la pestaña Impresoras.
           </span>
         )}
       </div>

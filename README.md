@@ -107,7 +107,7 @@ En Admin → **Historial** se elige un día (hoy, ayer o cualquier fecha) y sale
 
 ## Si cocina no usa la pantalla
 
-Nada espera a que cocina marque "Listo": se puede trabajar sólo con los tickets impresos. Una ronda sin marcar se da por servida sola cuando su cuenta ya se cobró y pasaron `COCINA_MINUTOS_SERVIDA` minutos (40 por defecto), o al día siguiente. Los avisos de CAMBIO DE MESA sólo llevan rondas de ese lapso. Al cancelar algo sin marcar, se pregunta si ya se había preparado, para saber si los insumos regresan al inventario. Sin `PRINTER_URL`, caja, admin y el mesero avisan que no hay impresora.
+Nada espera a que cocina marque "Listo": se puede trabajar sólo con los tickets impresos. Una ronda sin marcar se da por servida sola cuando su cuenta ya se cobró y pasaron `COCINA_MINUTOS_SERVIDA` minutos (40 por defecto), o al día siguiente. Los avisos de CAMBIO DE MESA sólo llevan rondas de ese lapso. Al cancelar algo sin marcar, se pregunta si ya se había preparado, para saber si los insumos regresan al inventario. Sin impresora puesta, caja, admin y el mesero avisan que no hay impresora.
 
 ## Respaldos
 
@@ -244,39 +244,25 @@ Escribe la IP en una etiqueta pegada a la impresora, por ejemplo "Cocina · 192.
 
 Entra al router desde el navegador (casi siempre `192.168.1.1` o `192.168.0.1`; la contraseña suele venir en una etiqueta abajo del router) y busca **"Reserva de DHCP"**, "IP estática", "Asignación de direcciones" o "DHCP reservation". Ahí aparece la impresora entre los equipos conectados: resérvale su IP para que no cambie. Lo mismo para la computadora de Comandas, si no se hizo al instalar.
 
+Si el módem no deja reservarla (algunos de Telmex dan error), ponle la IP fija en la propia impresora con el programa del fabricante. Que quede **fuera** del rango que reparte el módem: si reparte de la `.64` a la `.253`, sirve por ejemplo `192.168.1.50`. Así nunca choca con otro aparato.
+
 ### 3. Ponerla en Comandas
 
-```bash
-nano .env.production
-```
+En Admin → **Impresoras**: escribe la IP de cocina y toca **Imprimir prueba**; si sale el papel donde debe, **Guardar**. Si hay otra en caja, enciende "¿Hay otra impresora en caja?" y haz lo mismo. No hay que reiniciar, y lo que estaba esperando sale en la impresora nueva.
 
-El sistema sabe cuál es cuál por la línea donde pones cada IP:
+También se pueden poner en `.env.production` (`PRINTER_URL` y `PRINTER_CAJA_URL`, y luego `sudo systemctl restart comandas`), pero lo guardado en Admin manda. La versión anterior a esta función sólo lee `.env.production`: si algún día se usa `bash deploy/actualizar.sh regresar`, revisa que ahí estén bien.
 
-```
-# Cocina: comandas y avisos de cambio de mesa
-PRINTER_URL=tcp://192.168.1.87:9100
-# Caja: cuentas y cortes (sólo si hay una segunda impresora; si no, se deja comentada)
-PRINTER_CAJA_URL=tcp://192.168.1.88:9100
-```
-
-Escribe cada comentario en su propio renglón, nunca después de la IP. Guarda con `Ctrl+O` y Enter, sal con `Ctrl+X`, y luego:
-
-```bash
-sudo systemctl restart comandas
-npm run revisar
-```
-
-Debe salir `✔ La impresora de cocina responde y tiene papel` (y la de caja, si hay). Para comprobar en papel: pide algo desde un teléfono de mesero, y tiene que salir en cocina. Luego, en esa mesa, toca "Imprimir cuenta", que con dos impresoras sale en caja. Si salen al revés, intercambia las dos IP en `.env.production` y reinicia.
+`npm run revisar` debe decir `✔ La impresora de cocina responde y tiene papel` (y la de caja, si hay). Para comprobar todo: pide algo desde un teléfono de mesero, y tiene que salir en cocina. Luego, en esa mesa, toca "Imprimir cuenta", que con dos impresoras sale en caja.
 
 | Pasa esto | Revisa |
 | --- | --- |
 | `revisar` dice que no responde | Cable conectado al router, la IP exactamente como en la hoja de prueba, y que termine en `:9100` |
 | Salen signos raros en vez de ñ o acentos | Prueba otra tabla en `PRINTER_CHARSET` (por ejemplo `PC858_EURO` o `WPC1252`), reinicia y pide algo. Para la de caja, `PRINTER_CAJA_CHARSET` |
-| Dejó de imprimir otro día | ¿Cambió su IP? Saca la hoja de prueba: si no coincide con `.env.production`, falta reservarla en el router |
+| Dejó de imprimir otro día | ¿Cambió su IP? Saca la hoja de prueba: si no coincide con Admin → Impresoras, corrígela ahí y fíjala para que no vuelva a cambiar |
 
 ### Con dos impresoras
 
-Cada impresora tiene su cola: si una se queda sin papel o se apaga, la otra sigue imprimiendo, y lo de la que falló espera hasta que vuelva (las cuentas no se pasan a cocina). Caja y Admin avisan cuál falla; el mesero, al imprimir una cuenta, ve que sale "en caja". `npm run revisar` revisa las dos. Con una sola impresora basta `PRINTER_URL`: todo sale por ella.
+Cada impresora tiene su cola: si una se queda sin papel o se apaga, la otra sigue imprimiendo, y lo de la que falló espera hasta que vuelva (las cuentas no se pasan a cocina). Caja y Admin avisan cuál falla; el mesero, al imprimir una cuenta, ve que sale "en caja". `npm run revisar` revisa las dos. Con una sola, todo sale por ella.
 
 ## Configuración
 

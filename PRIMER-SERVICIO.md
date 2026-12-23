@@ -9,7 +9,8 @@ Si algo de aquí falla, no se abre con Comandas ese día: se anota qué pasó y 
 - [ ] La laptop tiene IP fija (reservada en el router) y la impresora también (las dos, si hay una en caja).
 - [ ] `bash deploy/instalar.sh` terminó sin errores.
 - [ ] **Reiniciar la laptop una vez** (para que cerrar la tapa no la duerma) y comprobar que Comandas arrancó solo: abrir la dirección en un teléfono sin tocar la laptop.
-- [ ] `.env.production` tiene `PRINTER_URL` con la IP de la impresora y `RESPALDO_COPIA` con la carpeta de la memoria USB.
+- [ ] En Admin → Impresoras está la IP de cada impresora y "Imprimir prueba" saca papel en la correcta.
+- [ ] `.env.production` tiene `RESPALDO_COPIA` con la carpeta de la memoria USB.
 - [ ] Primer admin creado con PIN de 6 números; menú cargado; empleados dados de alta, cada uno con su PIN dicho en persona.
 - [ ] `npm run revisar` sale sin ningún ✖. Los ⚠ se leen y se decide si importan.
 

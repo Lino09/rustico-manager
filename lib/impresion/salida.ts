@@ -1,53 +1,10 @@
 import net from "node:net";
-import { CharacterSet, BreakLine, PrinterTypes, ThermalPrinter } from "node-thermal-printer";
+import { BreakLine, PrinterTypes, ThermalPrinter } from "node-thermal-printer";
 import type { Renglon } from "../historial-tipos";
+import { type ConfigImpresora, urlADireccion } from "./config";
 import type { Bloque } from "./plantillas";
 
 const ANCHO = Number(process.env.PRINTER_WIDTH) || 48; // 80 mm, fuente A
-
-/** Una impresora térmica por red. `url` vacía = sin impresora: los tickets salen en la consola. */
-export type ConfigImpresora = {
-  nombre: "cocina" | "caja";
-  url: string;
-  charset: CharacterSet;
-  /** Error de configuración (se muestra en las pantallas como problema de impresora). */
-  errorConfig: string | null;
-};
-
-function configImpresora(nombre: ConfigImpresora["nombre"], variable: string, url: string, charset: string | undefined): ConfigImpresora {
-  return {
-    nombre,
-    url,
-    // PC850 cubre ñ y acentos en la mayoría de las Epson y compatibles. Si salen
-    // símbolos raros, probar WPC1252 o PC858_EURO.
-    charset: (charset || "PC850_MULTILINGUAL") as CharacterSet,
-    errorConfig:
-      url && !/^tcp:\/\/[^\s/:]+(:\d{1,5})?\/?$/.test(url) ? `${variable} mal escrita ("${url}"); debe ser como tcp://192.168.1.60:9100` : null,
-  };
-}
-
-/** La de cocina: comandas y avisos de cambio de mesa (y todo lo demás si no hay de caja). */
-export const impresoraCocina = configImpresora("cocina", "PRINTER_URL", process.env.PRINTER_URL?.trim() ?? "", process.env.PRINTER_CHARSET);
-
-/** ¿Es la misma impresora? `tcp://ip`, `tcp://ip:9100` y `tcp://ip:9100/` lo son. */
-export function mismaImpresora(a: string, b: string): boolean {
-  const clave = (u: string) => {
-    try {
-      const x = new URL(u);
-      return `${x.hostname.toLowerCase()}:${x.port || "9100"}`;
-    } catch {
-      return u;
-    }
-  };
-  return clave(a) === clave(b);
-}
-
-const urlCaja = process.env.PRINTER_CAJA_URL?.trim() ?? "";
-/** La de caja (cuentas y cortes), si es otra impresora. null = todo sale por la de cocina. */
-export const impresoraCaja: ConfigImpresora | null =
-  urlCaja && !mismaImpresora(urlCaja, impresoraCocina.url)
-    ? configImpresora("caja", "PRINTER_CAJA_URL", urlCaja, process.env.PRINTER_CAJA_CHARSET || process.env.PRINTER_CHARSET)
-    : null;
 
 /** Parte `texto` en renglones de `ancho` caracteres, cortando por palabras. */
 export function envolver(texto: string, ancho: number): string[] {
@@ -191,6 +148,22 @@ function consultarPapel(direccion: string, timeoutMs = 2000): Promise<EstadoPape
       reject(new Error(`impresora apagada o desconectada (${(e as NodeJS.ErrnoException).code ?? e.message})`));
     });
   });
+}
+
+/** Ticket de prueba de Admin → Impresoras. Lanza si no se pudo. */
+export function probarImpresora(impresora: ConfigImpresora) {
+  const direccion = urlADireccion(impresora.url);
+  return imprimirEnTermica(
+    [
+      { t: "titulo", texto: "PRUEBA" },
+      { t: "texto", texto: `Impresora de ${impresora.nombre}`, grande: true, centrado: true },
+      { t: "texto", texto: direccion, centrado: true },
+      { t: "linea" },
+      { t: "texto", texto: "Acentos: á é í ó ú ñ Ñ ¿? ¡!", centrado: true },
+      { t: "texto", texto: "Si lees esto, la IP es correcta.", centrado: true },
+    ],
+    impresora,
+  );
 }
 
 export async function imprimirEnTermica(bloques: Bloque[], impresora: ConfigImpresora) {

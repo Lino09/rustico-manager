@@ -60,6 +60,16 @@ export function guardarListas(l: ListasTicket) {
   escribir("ticket.listas", JSON.stringify({ fechas, frases }));
 }
 
+/** Impresoras puestas en Admin (tcp://ip:puerto). null = nunca se guardó: manda .env.production. caja "" = no hay aparte. */
+export function impresorasGuardadas(): { cocina: string | null; caja: string | null } {
+  return { cocina: leer("impresora.cocina"), caja: leer("impresora.caja") };
+}
+
+export function guardarImpresoras(i: { cocina: string; caja: string }) {
+  escribir("impresora.cocina", i.cocina);
+  escribir("impresora.caja", i.caja);
+}
+
 /** Lo que va al pie de la cuenta: el mensaje del día y, si hay, el del dueño. */
 export function mensajesDelTicket(restaurante: string, cuentaId: number, instante = Date.now()): string[] {
   const a = ajustesTicket();

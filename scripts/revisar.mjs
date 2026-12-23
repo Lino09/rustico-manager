@@ -11,6 +11,7 @@ import fs from "node:fs";
 import https from "node:https";
 import net from "node:net";
 import path from "node:path";
+import Database from "better-sqlite3";
 import { carpetasRespaldo, listarRespaldos, rutaDb } from "../lib/db/respaldo.mjs";
 
 const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
@@ -137,7 +138,7 @@ const preguntarPapel = (url) =>
 
 async function revisarImpresora(nombre, variable, url, estadoApp) {
   const papel = await preguntarPapel(url);
-  if (papel.error) mal(`La impresora de ${nombre} (${url}) no responde: ${papel.error}`, `¿está prendida, con su cable de red y con la IP fija que dice ${variable}?`);
+  if (papel.error) mal(`La impresora de ${nombre} (${url}) no responde: ${papel.error}`, `¿está prendida, con su cable de red y con la IP que dice ${variable}? Si cambió, corrígela en Admin → Impresoras`);
   else if (papel.estado === "sin") mal(`La impresora de ${nombre} no tiene papel`);
   else if (papel.estado === "poco") ojo(`A la impresora de ${nombre} le queda poco papel`, "ten un rollo a la mano");
   else if (papel.estado === "?") ojo(`La impresora de ${nombre} responde pero no dice si tiene papel`);
@@ -146,8 +147,22 @@ async function revisarImpresora(nombre, variable, url, estadoApp) {
 }
 
 console.log("\nImpresoras");
-const urlImpresora = process.env.PRINTER_URL?.trim();
-const urlCaja = process.env.PRINTER_CAJA_URL?.trim();
+// Lo guardado en Admin → Impresoras manda sobre .env.production, igual que en la app.
+const deAdmin = (() => {
+  try {
+    const base = new Database(rutaDb(), { readonly: true, fileMustExist: true });
+    try {
+      return Object.fromEntries(base.prepare(`SELECT clave, valor FROM ajustes WHERE clave LIKE 'impresora.%'`).all().map((f) => [f.clave, f.valor]));
+    } finally {
+      base.close();
+    }
+  } catch {
+    return {}; // sin base todavía: lo dice la sección de respaldos
+  }
+})();
+const enAdmin = deAdmin["impresora.cocina"] !== undefined;
+const urlImpresora = deAdmin["impresora.cocina"] ?? process.env.PRINTER_URL?.trim();
+const urlCaja = deAdmin["impresora.caja"] ?? process.env.PRINTER_CAJA_URL?.trim();
 // Igual que la app: tcp://ip, tcp://ip:9100 y tcp://ip:9100/ son la misma impresora.
 const clave = (u) => {
   try {
@@ -159,12 +174,12 @@ const clave = (u) => {
 };
 const hayCaja = urlCaja && (!urlImpresora || clave(urlCaja) !== clave(urlImpresora));
 if (!urlImpresora) {
-  mal("No hay impresora configurada: las comandas sólo salen en la pantalla de cocina", "pon PRINTER_URL en .env.production y reinicia: sudo systemctl restart comandas");
+  mal("No hay impresora configurada: las comandas sólo salen en la pantalla de cocina", "pon su IP en Admin → Impresoras");
 } else {
-  await revisarImpresora(hayCaja ? "cocina" : "cocina (y caja)", "PRINTER_URL", urlImpresora, salud?.impresora);
+  await revisarImpresora(hayCaja ? "cocina" : "cocina (y caja)", enAdmin ? "Admin → Impresoras" : "PRINTER_URL", urlImpresora, salud?.impresora);
 }
-if (hayCaja) await revisarImpresora("caja", "PRINTER_CAJA_URL", urlCaja, salud?.impresoraCaja);
-else if (urlImpresora) bien("Cuentas y cortes salen por la misma impresora (para una aparte en caja: PRINTER_CAJA_URL)");
+if (hayCaja) await revisarImpresora("caja", enAdmin ? "Admin → Impresoras" : "PRINTER_CAJA_URL", urlCaja, salud?.impresoraCaja);
+else if (urlImpresora) bien("Cuentas y cortes salen por la misma impresora (para una aparte en caja: Admin → Impresoras)");
 
 // ---------- Respaldos ----------
 console.log("\nRespaldos");
