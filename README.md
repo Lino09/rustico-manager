@@ -60,7 +60,7 @@ Platillo sin receta = no descuenta nada (se puede ir armando poco a poco).
 
 ## Combos
 
-Un combo es un platillo que trae otros, a un solo precio. El de Rústico ($450) ya viene armado: pizza clásica **grande** a elegir, alitas con su salsa y hamburguesa clásica. El mesero toca "Combo" y elige pizza y salsa; en cocina (ticket y pantalla) sale cada platillo ("Pizza Hawaiana (Grande)", "Alitas (BBQ)", "Hamburguesa clásica") y el inventario descuenta la receta de cada uno. Si al combo se le captura receta propia, se descuenta ésa en lugar de las de sus platillos.
+Un combo es un platillo que trae otros, a un solo precio. El de Rústico ($450) ya viene armado: pizza clásica **grande** a elegir, alitas con su salsa y hamburguesa clásica; una pizza especial o una hamburguesa especial suben $50 cada una. El mesero toca "Combo" y elige pizza, salsa y hamburguesa; en cocina (ticket y pantalla) sale cada platillo ("Pizza Hawaiana (Grande)", "Alitas (BBQ)", "Hamburguesa clásica") y el inventario descuenta la receta de cada uno. Si al combo se le captura receta propia, se descuenta ésa en lugar de las de sus platillos.
 
 Se cambia, o se arma otro, en Admin → Platillos → el platillo → "¿Es un combo?": qué trae, si va siempre o sólo con cierta opción, y qué tamaño o salsa va fijo o lo elige el mesero (si esa opción tiene costo extra, se suma). Si se agota una pizza, sólo ésa deja de poder elegirse; si se agota algo que va siempre, se agota el combo. Todo el combo sale en el ticket de cocina, también si trae una bebida. En reportes cuenta como "Combo".
 
