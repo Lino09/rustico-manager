@@ -226,6 +226,42 @@ test("una base que ya tenía el menú queda con el combo armado al actualizar", 
   }
 });
 
+test("una opción del combo que comparte grupo con un platillo viejo y apagado se activa igual", async () => {
+  const propio = await servidorPropio();
+  try {
+    await propio.matar();
+    const db = new Database(propio.dbPath);
+    // Como en Rústico: "Hamburguesas" también la tenía el platillo "Hamburguesa" de antes de
+    // los combos, ya desactivado. La 25 no reactiva ahí por no saber que ese platillo ya no se vende.
+    db.exec(`
+      INSERT INTO grupos_opciones (id, codigo, nombre, minimo, maximo) VALUES (9900, 'g9900prueba', 'Hamburguesas prueba', 1, 1);
+      INSERT INTO opciones (id, grupo_id, nombre, precio_extra_centavos, orden, activa) VALUES
+        (99001, 9900, 'Clásica prueba', 0, 0, 1), (99002, 9900, 'Suprema prueba', 5000, 1, 0);
+      INSERT INTO productos (id, codigo, nombre, precio_centavos, activo) VALUES
+        (9900, 'VIEJOHAMP', 'Hamburguesa prueba', 10000, 0),
+        (9901, 'COMBOP', 'Combo de prueba', 45000, 1),
+        (9902, 'HAMCLAP', 'Hamburguesa clásica prueba', 11500, 1),
+        (9903, 'HAMSUPP', 'Hamburguesa suprema prueba', 16500, 1);
+      INSERT INTO producto_grupos (producto_id, grupo_id, orden) VALUES (9900, 9900, 0), (9901, 9900, 0);
+      INSERT INTO combo_platillos (combo_id, producto_id, opcion_id, orden) VALUES
+        (9901, 9902, 99001, 0), (9901, 9903, 99002, 0);
+    `);
+    db.pragma("user_version = 25");
+    migrar(db, () => {});
+    assert.deepEqual(db.pragma("foreign_key_check"), []);
+    const activa = (id) => db.prepare(`SELECT activa FROM opciones WHERE id = ?`).pluck().get(id);
+    assert.equal(activa(99001), 1, "ya estaba activa");
+    assert.equal(
+      activa(99002),
+      1,
+      "se activa: va armada en un combo cuyo platillo sigue vendiéndose, aunque su grupo también esté en el viejo 'Hamburguesa' ya apagado",
+    );
+    db.close();
+  } finally {
+    await propio.cerrar();
+  }
+});
+
 test("los combos que Rústico hizo en Admin: la opción ya no les mueve el precio", async () => {
   const propio = await servidorPropio();
   try {
