@@ -134,6 +134,8 @@ test("agotado: una pizza sólo se quita de las opciones; las alitas agotan el co
   await agotar("ALI-ALI", true);
   c = (await catalogo(srv.url)).productos.find((p) => p.id === combo.id);
   assert.equal(c.agotado, true);
+  const e = (await admin.get("/api/admin")).j;
+  assert.deepEqual((e.estado ?? e).productos.find((p) => p.id === combo.id).falta, ["Alitas"], "Admin dice por qué");
   assert.equal((await enviar([pep, opcion("Salsa", "BBQ"), opcion("Hamburguesa", HAM)])).status, 422);
   await agotar("ALI-ALI", false);
 });
@@ -171,6 +173,13 @@ test("Admin arma otro combo; no deja huecos ni combos dentro de combos", async (
 test("lo que lleva un combo no se quita del menú ni se borra su opción fija; sin 'combo' no se toca", async () => {
   let r = await admin.post("/api/admin", { accion: "producto.activo", id: prod("HAM-CLA").id, activo: false });
   assert.equal(r.status, 409);
+  r = await admin.post("/api/admin", { accion: "producto.borrar", id: prod("HAM-CLA").id });
+  assert.equal(r.status, 409);
+  assert.match(r.j.error, /Va en Combo; quítalo de ahí primero/);
+  // Con el combo fuera del menú ya no estorba.
+  await accionAdmin(admin, { accion: "producto.activo", id: combo.id, activo: false });
+  await accionAdmin(admin, { accion: "producto.activo", id: prod("HAM-CLA").id, activo: false });
+  for (const p of [prod("HAM-CLA"), combo]) await accionAdmin(admin, { accion: "producto.activo", id: p.id, activo: true });
   r = await admin.post("/api/admin", { accion: "opcion.borrar", id: opcion("Tamaño", "Grande") });
   assert.equal(r.status, 409);
   r = await guardar("CMB-1", { precioCentavos: 46_000, combo: undefined });

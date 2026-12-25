@@ -138,10 +138,10 @@ export function guardarCombo(comboId: number, gruposDelCombo: number[], trae: Co
   });
 }
 
-/** Nombres de los combos que llevan este platillo, o "" si ninguno. */
-export function combosQueLlevan(productoId: number): string {
+/** Nombres de los combos que llevan este platillo, o "" si ninguno. `enMenu`: sólo los que siguen en el menú. */
+export function combosQueLlevan(productoId: number, enMenu = false): string {
   const filas = db()
-    .prepare(`SELECT DISTINCT p.nombre FROM combo_platillos cp JOIN productos p ON p.id = cp.combo_id WHERE cp.producto_id = ?`)
+    .prepare(`SELECT DISTINCT p.nombre FROM combo_platillos cp JOIN productos p ON p.id = cp.combo_id WHERE cp.producto_id = ?${enMenu ? " AND p.activo = 1" : ""}`)
     .all(productoId) as { nombre: string }[];
   return filas.map((f) => f.nombre).join(", ");
 }

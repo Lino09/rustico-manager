@@ -31,6 +31,8 @@ export type AdminProducto = {
   grupos: number[];
   /** Los platillos que trae, si es un combo; [] = platillo normal. */
   combo: ComboAdmin;
+  /** Sólo combos: lo que siempre trae y hoy no hay; mientras tanto el mesero lo ve agotado. */
+  falta: string[];
   /** Opciones que en este platillo cuestan distinto de lo normal (id → centavos). */
   extras: Record<number, number>;
 };
@@ -82,13 +84,14 @@ export function estadoAdmin(): EstadoAdmin {
          FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id
          ORDER BY c.orden IS NULL, c.orden, p.orden, p.nombre`,
       )
-      .all() as (Omit<AdminProducto, "activo" | "agotado" | "grupos" | "combo" | "extras"> & { activo: number; agotado: number; grupos: string })[]
+      .all() as (Omit<AdminProducto, "activo" | "agotado" | "grupos" | "combo" | "extras" | "falta"> & { activo: number; agotado: number; grupos: string })[]
   ).map((p) => ({
     ...p,
     activo: bool(p.activo),
     agotado: bool(p.agotado),
     grupos: JSON.parse(p.grupos) as number[],
     extras: extras.get(p.id) ?? {},
+    falta: (combos.get(p.id) ?? []).filter((x) => x.opcionId === null && !x.disponible).map((x) => x.nombre),
     combo: (combos.get(p.id) ?? []).map((x) => ({ productoId: x.productoId, cantidad: x.cantidad, opcionId: x.opcionId, fijas: x.fijas.map((f) => f.id) })),
   }));
 
@@ -329,20 +332,23 @@ function aplicar(a: Accion, yo: Empleado) {
       return;
     case "producto.activo": {
       existe("productos", a.id);
-      const combo = a.activo ? "" : combosQueLlevan(a.id);
+      const combo = a.activo ? "" : combosQueLlevan(a.id, true);
       if (combo) throw new ErrorDeNegocio(`Va en ${combo}; quítalo de ahí primero`, 409);
       // Al volver al menú, vuelve disponible.
       c.prepare(`UPDATE productos SET activo = ?, agotado = 0 WHERE id = ?`).run(a.activo ? 1 : 0, a.id);
       return;
     }
-    case "producto.borrar":
+    case "producto.borrar": {
       existe("productos", a.id);
+      const combo = combosQueLlevan(a.id);
+      if (combo) throw new ErrorDeNegocio(`Va en ${combo}; quítalo de ahí primero`, 409);
       c.prepare(`DELETE FROM combo_platillos WHERE combo_id = ?`).run(a.id);
       c.prepare(`DELETE FROM producto_grupos WHERE producto_id = ?`).run(a.id);
       c.prepare(`DELETE FROM recetas WHERE producto_id = ?`).run(a.id);
       c.prepare(`DELETE FROM categoria_incluye WHERE producto_id = ?`).run(a.id);
       c.prepare(`DELETE FROM productos WHERE id = ?`).run(a.id);
       return;
+    }
 
     case "categoria.guardar":
       if (a.id == null) {

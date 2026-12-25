@@ -106,6 +106,9 @@ export function Platillos({ estado, hacer }: { estado: EstadoAdmin; hacer: Hacer
                     {p.combo.length > 0 && " · combo"}
                     {p.grupos.length > 0 && ` · elige ${p.grupos.map((g) => grupo.get(g)?.nombre.toLowerCase()).join(", ")}`}
                   </span>
+                  {p.activo && !p.agotado && p.falta.length > 0 && (
+                    <span className="block text-xs font-semibold text-red-700">El mesero lo ve agotado: no hay {p.falta.join(", ")}</span>
+                  )}
                 </button>
                 {p.activo ? (
                   <Interruptor
