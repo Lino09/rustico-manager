@@ -67,6 +67,8 @@ const reinicios = () => (fs.existsSync(path.join(tmp, "reinicios")) ? fs.readFil
 const leerEnv = () => fs.readFileSync(path.join(tmp, ".env.production"), "utf8");
 const correr = (...args) => spawnSync("bash", [path.join(tmp, "deploy", "https.sh"), ...args], { env, encoding: "utf8", timeout: 120_000 });
 // HOST como lo leería el servicio de .env.production.
+/** Lo que contesta el bot de Telegram (scripts/vigia.mjs). */
+const vigia = () => spawnSync(process.execPath, [path.join(RAIZ, "scripts", "vigia.mjs"), "estado"], { env, encoding: "utf8", timeout: 60_000 }).stdout;
 const revisar = (host) =>
   spawnSync(process.execPath, [path.join(RAIZ, "scripts", "revisar.mjs")], { env: { ...env, HOST: host }, encoding: "utf8", timeout: 60_000 }).stdout;
 const seccionHttps = (salida) => salida.split("\nHTTPS\n")[1]?.split("\n\n")[0] ?? "";
@@ -150,6 +152,7 @@ test("https.sh: agrega https con Caddy delante, sin cerrar http; un teléfono co
   assert.match(eventos.texto, /"tipo":"hola"/);
 
   const despues = seccionHttps(revisar("0.0.0.0"));
+  assert.match(vigia(), /✅ Caddy \(HTTPS\) funcionando/);
   assert.match(despues, new RegExp(`✔ Se entra por https://127\\.0\\.0\\.1:${puertoHttps}`));
   assert.match(despues, /✔ http:\/\/127\.0\.0\.1:\d+ sigue abierto/);
   assert.doesNotMatch(despues, /[✖⚠]/);
@@ -201,6 +204,7 @@ test("--solo-https cierra http (HOST=127.0.0.1); correrlo sin la opción lo vuel
 test("revisar avisa si el certificado ya no sirve (p. ej. Caddy apagado)", opciones, () => {
   spawnSync(caddy, ["stop"], { env, stdio: "ignore" });
   assert.match(seccionHttps(revisar("127.0.0.1")), /✖ (No se entra por https|Caddy no está corriendo)/);
+  assert.match(vigia(), /❌ Caddy/);
 });
 
 test("https.sh quitar: vuelve a http, sin Caddy y sin tocar lo demás", opciones, async () => {

@@ -160,6 +160,21 @@ npm run revisar
 
 No cambia nada; sólo revisa y dice qué está bien (✔), qué conviene ver (⚠) y qué hay que arreglar antes de abrir (✖): que el servicio responda y arranque solo, que la máquina no se pueda dormir, que esté conectada a la corriente (y cómo está la batería), que la impresora conteste y tenga papel, que haya respaldos recientes y copia fuera de la máquina, espacio en disco y la hora.
 
+## Saber desde fuera cómo está: bot de Telegram
+
+Opcional. Le escribes "estado" al bot desde donde estés y la laptop contesta si funcionan el sistema, Caddy y las impresoras, si tiene corriente, cuánto disco queda y de cuándo es el último respaldo. También avisa sola cuando algo se cae (a la segunda falla seguida, en uno o dos minutos), cuando se compone y cuando la laptop se prende.
+
+```bash
+bash deploy/telegram.sh            # conectarlo: explica cómo crear el bot y pide su clave
+bash deploy/telegram.sh quitar     # apagarlo y borrar la clave
+journalctl -u comandas-vigia -n 30 # qué ha pasado
+```
+
+- No abre nada a internet: la laptop le pregunta a Telegram si hay mensajes. Sólo contesta al teléfono que se conectó, sólo informa, y nunca manda ventas, empleados ni PIN.
+- "Impresora sin fallas" es lo último que supo Comandas al imprimir; una impresora apagada se nota hasta el siguiente ticket.
+- **Si no contesta**, la laptop está apagada o sin internet, y así tampoco puede avisar. Para enterarte de eso: crea una revisión en healthchecks.io (periodo de 5 minutos), pon su dirección en `VIGIA_PING_URL` (`.env.production`) y corre `sudo systemctl restart comandas-vigia`.
+- La clave del bot es como una contraseña. Si alguien la vio: `/revoke` en @BotFather y `bash deploy/telegram.sh` otra vez.
+
 ## Actualizar a una versión nueva
 
 Se actualiza **solo**. Cada 15 minutos la laptop revisa si hay una versión nueva en GitHub. Si la hay, la compila aparte mientras el servicio sigue normal, y cambia a ella cuando el local está quieto: sin cuentas abiertas y sin pedidos ni cobros en los últimos 20 minutos. Una cuenta que se quedó abierta por olvido no la frena: de 3 a 6 de la mañana basta con los 20 minutos sin movimiento. No hace falta abrir nada a internet: la laptop es la que pregunta.

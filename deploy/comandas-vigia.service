@@ -1,0 +1,24 @@
+# Contesta por Telegram cómo está la laptop y avisa si algo se cae (scripts/vigia.mjs).
+# Lo instala deploy/telegram.sh (reemplaza __DIR__, __USUARIO__ y __NODE__).
+#   journalctl -u comandas-vigia -n 30     ¿qué ha pasado?
+[Unit]
+Description=Comandas: estado y avisos por Telegram
+After=network-online.target
+Wants=network-online.target
+# Sin internet por horas no debe rendirse.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=__USUARIO__
+# De la carpeta del proyecto, no de `actual`: sigue igual aunque se regrese de versión.
+WorkingDirectory=__DIR__
+EnvironmentFile=-__DIR__/.env.production
+ExecStart=__NODE__ __DIR__/scripts/vigia.mjs
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

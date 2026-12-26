@@ -37,7 +37,10 @@ ln -sfn "versiones/$VERSION" "$DIR/actual.nuevo"
 mv -Tf "$DIR/actual.nuevo" "$DIR/actual"
 
 echo "==> Instalando servicios de systemd"
-for u in comandas.service comandas-respaldo.service comandas-respaldo.timer comandas-actualizar.service comandas-actualizar.timer; do
+UNIDADES="comandas.service comandas-respaldo.service comandas-respaldo.timer comandas-actualizar.service comandas-actualizar.timer"
+# El bot de Telegram sólo si ya se conectó (deploy/telegram.sh): se pone al día por si cambió Node o la carpeta.
+if [ -f /etc/systemd/system/comandas-vigia.service ]; then UNIDADES="$UNIDADES comandas-vigia.service"; fi
+for u in $UNIDADES; do
   sed -e "s|__DIR__|$DIR|g" -e "s|__USUARIO__|$USUARIO|g" -e "s|__NODEBIN__|$(dirname "$NODE")|g" -e "s|__NODE__|$NODE|g" "deploy/$u" |
     sudo tee "/etc/systemd/system/$u" >/dev/null
 done
@@ -70,6 +73,7 @@ printf '%s\n' '# Lo pone Comandas (deploy/instalar.sh): la máquina es el servid
 sudo systemctl enable comandas.service comandas-respaldo.timer comandas-actualizar.timer
 sudo systemctl restart comandas.service
 sudo systemctl start comandas-respaldo.timer comandas-actualizar.timer
+sudo systemctl try-restart comandas-vigia.service 2>/dev/null || true
 
 PUERTO="$(grep -E '^PORT=' .env.production | tail -1 | cut -d= -f2 || true)"
 PUERTO="${PUERTO:-3000}"

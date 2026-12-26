@@ -30,6 +30,7 @@ No usan 2x1, happy hour ni paquetes por día u hora. Los descuentos se dan a man
 Se descartó entrar al admin desde casa: el sistema se queda dentro del local, sin exponerlo a internet. En su lugar, al cerrar el turno se descarga el **reporte del cierre en PDF** en el celular de quien hizo el corte, y desde Admin → Reportes cualquier admin lo baja estando en el local.
 
 - No proponer VPN, túneles ni acceso remoto mientras siga en pie esta decisión.
+- Excepción que sí se pidió (diciembre de 2026): un **bot de Telegram** (`deploy/telegram.sh`) que dice si el sistema, Caddy y las impresoras funcionan, y avisa si algo se cae. No abre puertos, sólo contesta a un teléfono, sólo informa y nunca manda ventas, empleados ni PIN. No agregarle comandos que cambien algo sin preguntar.
 - Mandarlo por correo quedó como idea para después: necesitaría encolarse y reintentar como la impresión, porque el local puede no tener internet.
 
 ## Las actualizaciones se instalan solas (diciembre de 2026)
