@@ -257,6 +257,21 @@ if (!caddyfile.includes("deploy/https.sh") || !sitioHttps || !sitioHttp) {
   if (process.env.HOST !== "127.0.0.1") bien(`http://${ip}:${puerto} sigue abierto (sin cifrar) para los aparatos sin certificado`);
 }
 
+// ---------- Bot de Telegram (deploy/telegram.sh, opcional) ----------
+if (process.env.TELEGRAM_TOKEN && process.env.TELEGRAM_CHAT) {
+  console.log("\nBot de Telegram");
+  if (hayLinux && sh("systemctl", "is-active", "comandas-vigia") !== "active") mal("El bot está apagado: no contesta ni avisa", "sudo systemctl restart comandas-vigia");
+  else if (hayLinux && sh("systemctl", "is-enabled", "comandas-vigia") !== "enabled") mal("El bot no arranca solo al prender la máquina", "sudo systemctl enable comandas-vigia");
+  else {
+    const codigo = await fetch(`${process.env.TELEGRAM_API || "https://api.telegram.org"}/bot${process.env.TELEGRAM_TOKEN}/getMe`, { signal: AbortSignal.timeout(5000) })
+      .then((r) => r.status)
+      .catch(() => 0);
+    if (codigo === 200) bien("El bot contesta y avisa si algo se cae");
+    else if (codigo === 401 || codigo === 404) mal("Telegram ya no reconoce la clave del bot", "bash deploy/telegram.sh");
+    else ojo("No hay conexión con Telegram: el bot contesta cuando vuelva el internet");
+  }
+}
+
 // ---------- Disco y reloj ----------
 console.log("\nDisco y reloj");
 try {
