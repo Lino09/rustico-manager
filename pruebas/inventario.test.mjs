@@ -219,3 +219,78 @@ test("cocina ve las zonas en el conteo pero no las cambia", async () => {
   assert.equal((await cocina.post("/api/inventario", { accion: "zona.guardar", nombre: "Otra" })).status, 403);
   assert.equal((await cocina.post("/api/inventario", { accion: "zona.mover", id: j.estado.zonas[0].id, hacia: 1 })).status, 403);
 });
+
+test("preparaciones: la venta descuenta lo que llevan, también una dentro de otra", async () => {
+  const alta = async (nombre, costoTotalCentavos) => {
+    const id = (await accion({ accion: "insumo.guardar", nombre, unidad: "g", minimo: 0 })).insumos.find((i) => i.nombre === nombre).id;
+    await accion({ accion: "compra", insumoId: id, cantidad: 10_000, costoTotalCentavos });
+    return id;
+  };
+  const [molida, cebolla, chile] = [await alta("Molida prep", 200_000), await alta("Cebolla prep", 20_000), await alta("Chile prep", 100_000)];
+  const guardar = async (nombre, datos) => (await accion({ accion: "preparacion.guardar", nombre, items: [], preparaciones: [], ...datos })).preparaciones.find((p) => p.nombre === nombre);
+  // Salsa: 500 g de chile rinden 1 L. Carne: 4 kg de molida, 500 g de cebolla y 500 ml de salsa rinden 5 kg.
+  const salsa = await guardar("Salsa prep", { unidad: "ml", rinde: 1000, items: [{ insumoId: chile, cantidad: 500 }] });
+  const carneDatos = {
+    unidad: "g",
+    rinde: 5000,
+    items: [{ insumoId: molida, cantidad: 4000 }, { insumoId: cebolla, cantidad: 500 }],
+    preparaciones: [{ preparacionId: salsa.id, cantidad: 500 }],
+  };
+  const carne = await guardar("Carne prep", carneDatos);
+  assert.equal(carne.costoCompleto, true);
+  assert.equal(Math.round(carne.costoUnitarioCentavos * 5000), 80_000 + 1000 + 2500);
+
+  // El platillo lleva 150 g de carne y 10 g más de cebolla: 120 g molida, 25 g cebolla, 7.5 g chile.
+  const otro = menu.sencillos[3];
+  const receta = { accion: "receta.guardar", productoId: otro.id, items: [{ insumoId: cebolla, cantidad: 10 }] };
+  let e = await accion({ ...receta, preparaciones: [{ preparacionId: carne.id, cantidad: 150 }] });
+  const p = e.productos.find((x) => x.productoId === otro.id);
+  assert.equal(p.alcanza, 83, "10 kg de molida entre 120 g");
+  assert.equal(p.costoCentavos, 2400 + 50 + 75);
+  e = await accion(receta);
+  assert.equal(e.productos.find((x) => x.productoId === otro.id).preparaciones.length, 1, "una pantalla vieja no las borra");
+
+  const stock = async () => {
+    const { j } = await admin.get("/api/inventario");
+    return [molida, cebolla, chile].map((id) => j.estado.insumos.find((i) => i.id === id).stock);
+  };
+  const comanda = await pedir(mesero, menu.mesas[4].id, [{ productoId: otro.id, cantidad: 2 }]);
+  assert.deepEqual(await stock(), [9760, 9950, 9985]);
+
+  // Cambiar la preparación después no cambia lo que se devuelve.
+  await guardar("Carne prep", { ...carneDatos, id: carne.id, rinde: 2500 });
+  const r = await admin.post("/api/comandas/acciones", { accion: "cancelar", envioId: crypto.randomUUID(), comandaId: comanda.id, motivo: "Prueba preparaciones" });
+  assert.equal(r.status, 200, JSON.stringify(r.j));
+  assert.deepEqual(await stock(), [10_000, 10_000, 10_000]);
+
+  const falla = async (a, status, texto) => {
+    const x = await admin.post("/api/inventario", a);
+    assert.equal(x.status, status, JSON.stringify(x.j));
+    assert.match(x.j.error, texto);
+  };
+  await falla({ accion: "preparacion.guardar", id: salsa.id, nombre: "Salsa prep", unidad: "ml", rinde: 1000, items: [], preparaciones: [{ preparacionId: carne.id, cantidad: 1 }] }, 409, /a sí misma/);
+  await falla({ accion: "preparacion.guardar", nombre: "salsa PREP", unidad: "ml", rinde: 1, items: [{ insumoId: chile, cantidad: 1 }], preparaciones: [] }, 409, /Ya hay una preparación/);
+  await falla({ accion: "preparacion.guardar", nombre: "Vacía", unidad: "g", rinde: 1, items: [], preparaciones: [] }, 422, /lo que lleva/);
+  await falla({ accion: "preparacion.borrar", id: salsa.id }, 409, /Va en Carne prep/);
+  await falla({ accion: "preparacion.borrar", id: carne.id }, 409, new RegExp(`Va en ${otro.nombre}`));
+  assert.ok(!JSON.stringify((await mesero.get("/api/menu")).j).includes("Carne prep"), "el mesero no la ve");
+
+  await accion({ accion: "receta.guardar", productoId: otro.id, items: [], preparaciones: [] });
+  await accion({ accion: "preparacion.borrar", id: carne.id });
+  e = await accion({ accion: "preparacion.borrar", id: salsa.id });
+  assert.deepEqual(e.preparaciones.filter((x) => / prep$/.test(x.nombre)), []);
+});
+
+test("una opción puede quitar la preparación ('sin carne')", async () => {
+  const conGrupo = menu.productos.find((p) => p.grupos.length && !p.esCombo);
+  const opciones = conGrupo.grupos.flatMap((g) => menu.grupos.find((x) => x.id === g).opciones.slice(0, menu.grupos.find((x) => x.id === g).min || 1));
+  const prep = (await accion({ accion: "preparacion.guardar", nombre: "Mezcla sin", unidad: "pieza", rinde: 10, items: [{ insumoId, cantidad: 1000 }], preparaciones: [] })).preparaciones.find((p) => p.nombre === "Mezcla sin");
+  await accion({ accion: "receta.guardar", productoId: conGrupo.id, items: [], preparaciones: [{ preparacionId: prep.id, cantidad: 1 }] });
+  await accion({ accion: "receta.guardar", opcionId: opciones[0].id, items: [], preparaciones: [{ preparacionId: prep.id, cantidad: -1 }] });
+  const hay = async () => insumo((await admin.get("/api/inventario")).j.estado).stock;
+  const antes = await hay();
+  await pedir(mesero, menu.mesas[4].id, [{ productoId: conGrupo.id, cantidad: 1, opciones: opciones.map((o) => o.id) }]);
+  assert.equal(await hay(), antes);
+  for (const dueno of [{ productoId: conGrupo.id }, { opcionId: opciones[0].id }]) await accion({ accion: "receta.guardar", ...dueno, items: [], preparaciones: [] });
+  await accion({ accion: "preparacion.borrar", id: prep.id });
+});

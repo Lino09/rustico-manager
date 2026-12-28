@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { AccionInventario, EstadoInventario, Insumo, ItemReceta, Movimiento, Unidad, Zona } from "@/lib/inventario";
+import type { AccionInventario, EstadoInventario, Insumo, ItemPreparacion, ItemReceta, Movimiento, Preparacion, Unidad, Zona } from "@/lib/inventario";
 import { pesos } from "../mesero/almacen";
 import { Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja, Interruptor, ListaOrdenable } from "./ui";
 
@@ -488,23 +488,29 @@ function HojaInsumo({ insumo, zonas, hacer, onCerrar }: { insumo: Insumo | null;
 
 // ---------- Recetas ----------
 
-const resumen = (items: ItemReceta[], porId: Map<number, Insumo>) =>
-  items
-    .map((it) => {
-      const i = porId.get(it.insumoId);
-      return i ? `${i.nombre} ${it.cantidad > 0 ? "" : "−"}${num(Math.abs(it.cantidad))} ${BASE[i.unidad]}` : "";
-    })
+type Receta = { items: ItemReceta[]; preparaciones: ItemPreparacion[] };
+const tieneReceta = (r: Receta) => r.items.length + r.preparaciones.length > 0;
+
+function resumen(r: Receta, estado: EstadoInventario) {
+  const cuanto = (n: number, u: Unidad) => `${n > 0 ? "" : "−"}${num(Math.abs(n))} ${BASE[u]}`;
+  return [
+    ...r.preparaciones.map((it) => ({ de: estado.preparaciones.find((p) => p.id === it.preparacionId), n: it.cantidad })),
+    ...r.items.map((it) => ({ de: estado.insumos.find((i) => i.id === it.insumoId), n: it.cantidad })),
+  ]
+    .map(({ de, n }) => (de ? `${de.nombre} ${cuanto(n, de.unidad)}` : ""))
     .join(" · ");
+}
 
 function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) {
-  const porId = useMemo(() => new Map(estado.insumos.map((i) => [i.id, i])), [estado.insumos]);
   const [buscar, setBuscar] = useState("");
   const [soloSin, setSoloSin] = useState(false);
-  const [editando, setEditando] = useState<{ tipo: "producto" | "opcion"; id: number; titulo: string; items: ItemReceta[] } | null>(null);
+  const [editando, setEditando] = useState<{ tipo: "producto" | "opcion"; id: number; titulo: string; receta: Receta } | null>(null);
+  const [preparacion, setPreparacion] = useState<Preparacion | "nueva" | null>(null);
 
   const q = buscar.trim().toLowerCase();
-  const productos = estado.productos.filter((p) => p.activo && (!q || p.nombre.toLowerCase().includes(q)) && (!soloSin || (p.items.length === 0 && !p.esCombo)));
-  const sinReceta = estado.productos.filter((p) => p.activo && p.items.length === 0 && !p.esCombo).length;
+  const productos = estado.productos.filter((p) => p.activo && (!q || p.nombre.toLowerCase().includes(q)) && (!soloSin || (!tieneReceta(p) && !p.esCombo)));
+  const sinReceta = estado.productos.filter((p) => p.activo && !tieneReceta(p) && !p.esCombo).length;
+  const preparaciones = estado.preparaciones.filter((p) => !q || p.nombre.toLowerCase().includes(q));
   const opciones = estado.opciones.filter((o) => o.activa && (!q || `${o.grupo} ${o.nombre}`.toLowerCase().includes(q)));
 
   if (estado.insumos.length === 0) {
@@ -516,7 +522,35 @@ function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
       <p className="text-sm text-stone-600">
         Lo que gasta cada platillo. Si una opción cambia lo que se usa (arrachera o chistorra, tamaño grande, doble carne), ponle receta a la opción: se suma a la del platillo.
       </p>
-      <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar platillo u opción" aria-label="Buscar receta" className={claseInput} />
+      <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar platillo, preparación u opción" aria-label="Buscar receta" className={claseInput} />
+
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-bold">Preparaciones</h3>
+        <button onClick={() => setPreparacion("nueva")} className={claseBotonSecundario}>
+          + Preparación
+        </button>
+      </div>
+      <p className="text-sm text-stone-600">
+        Lo que se prepara en la cocina y no se vende solo: carne de hamburguesa, masa, salsas. El mesero no las ve. Se ponen en la receta de los platillos y, al vender, se descuenta lo que llevan.
+      </p>
+      {preparaciones.length > 0 && (
+        <ul className="divide-y divide-stone-100 rounded-2xl bg-superficie shadow-sm ring-1 ring-stone-200">
+          {preparaciones.map((p) => (
+            <li key={p.id}>
+              <button onClick={() => setPreparacion(p)} aria-label={`Preparación ${p.nombre}`} className="w-full px-4 py-3 text-left active:bg-stone-50">
+                <span className="block font-semibold">
+                  {p.nombre} <span className="text-sm font-normal text-stone-600">· rinde {enGrande(p.rinde, p.unidad)}</span>
+                </span>
+                <span className="block text-xs text-stone-600">{resumen(p, estado)}</span>
+                {p.costoUnitarioCentavos > 0 && <span className="block text-xs text-stone-500">{costoGrande(p.costoUnitarioCentavos, p.unidad, p.costoCompleto)}</span>}
+                {p.usadaEn.length === 0 && <span className="block text-xs text-amber-700">Todavía no va en ninguna receta</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h3 className="pt-3 font-bold">Platillos</h3>
       <label className="flex min-h-11 items-center gap-2 text-sm text-stone-700">
         <input type="checkbox" checked={soloSin} onChange={(e) => setSoloSin(e.target.checked)} className="h-5 w-5" />
         Sólo platillos sin receta ({sinReceta})
@@ -528,16 +562,16 @@ function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
           return (
             <li key={p.productoId}>
               <button
-                onClick={() => setEditando({ tipo: "producto", id: p.productoId, titulo: p.nombre, items: p.items })}
+                onClick={() => setEditando({ tipo: "producto", id: p.productoId, titulo: p.nombre, receta: p })}
                 aria-label={`Receta de ${p.nombre}`}
                 className="flex w-full items-start gap-3 px-4 py-3 text-left active:bg-stone-50"
               >
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold">{p.nombre}</span>
-                  <span className={`block text-xs ${p.items.length || p.esCombo ? "text-stone-600" : "text-amber-700"}`}>
-                    {p.items.length ? resumen(p.items, porId) : p.esCombo ? "Combo: gasta la receta de cada platillo que trae" : "Sin receta"}
+                  <span className={`block text-xs ${tieneReceta(p) || p.esCombo ? "text-stone-600" : "text-amber-700"}`}>
+                    {tieneReceta(p) ? resumen(p, estado) : p.esCombo ? "Combo: gasta la receta de cada platillo que trae" : "Sin receta"}
                   </span>
-                  {p.items.length > 0 && p.costoCentavos > 0 && (
+                  {tieneReceta(p) && p.costoCentavos > 0 && (
                     <span className="block text-xs text-stone-500">
                       Costo {pesos(p.costoCentavos)}
                       {!p.costoCompleto && " (incompleto)"} · deja {pesos(margen)} ({Math.round((margen / p.precioCentavos) * 100)}%)
@@ -562,14 +596,14 @@ function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
         {opciones.map((o) => (
           <li key={o.opcionId}>
             <button
-              onClick={() => setEditando({ tipo: "opcion", id: o.opcionId, titulo: `${o.grupo}: ${o.nombre}`, items: o.items })}
+              onClick={() => setEditando({ tipo: "opcion", id: o.opcionId, titulo: `${o.grupo}: ${o.nombre}`, receta: o })}
               aria-label={`Receta de la opción ${o.grupo}: ${o.nombre}`}
               className="flex w-full flex-col px-4 py-2.5 text-left active:bg-stone-50"
             >
               <span className="text-sm">
                 <span className="text-stone-500">{o.grupo}:</span> <span className="font-semibold">{o.nombre}</span>
               </span>
-              <span className="text-xs text-stone-600">{o.items.length ? resumen(o.items, porId) : "—"}</span>
+              <span className="text-xs text-stone-600">{tieneReceta(o) ? resumen(o, estado) : "—"}</span>
             </button>
           </li>
         ))}
@@ -578,12 +612,123 @@ function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
       {editando && (
         <HojaReceta
           {...editando}
-          insumos={estado.insumos}
+          estado={estado}
           hacer={hacer}
           onCerrar={() => setEditando(null)}
         />
       )}
+      {preparacion && (
+        <HojaPreparacion preparacion={preparacion === "nueva" ? null : preparacion} estado={estado} hacer={hacer} onCerrar={() => setPreparacion(null)} />
+      )}
     </div>
+  );
+}
+
+const costoGrande = (unitario: number, u: Unidad, completo = true) =>
+  `Cuesta ${pesos(Math.round(unitario * GRANDE[u].factor))} por ${GRANDE[u].nombre}${completo ? "" : " (incompleto: a un insumo le falta el costo)"}`;
+
+/** Un renglón de receta: "i7" es el insumo 7; "p3", la preparación 3. */
+type FilaReceta = { clave: string; cantidad: string };
+
+/** Los renglones que se editan, y lo que se manda al guardar. `sin`: preparaciones que no se pueden elegir. */
+function useReceta(inicial: Receta, estado: EstadoInventario, conNegativos: boolean, sin?: Set<number>) {
+  const [filas, setFilas] = useState<FilaReceta[]>(() => {
+    const texto = (n: number) => num(n, 4).replace(/,/g, "");
+    return [
+      ...inicial.preparaciones.map((p) => ({ clave: `p${p.preparacionId}`, cantidad: texto(p.cantidad) })),
+      ...inicial.items.map((it) => ({ clave: `i${it.insumoId}`, cantidad: texto(it.cantidad) })),
+    ];
+  });
+  const insumos = estado.insumos.filter((i) => i.activo || filas.some((f) => f.clave === `i${i.id}`));
+  const preparaciones = estado.preparaciones.filter((p) => !sin?.has(p.id));
+  const porClave = new Map<string, { nombre: string; unidad: Unidad; costoUnitarioCentavos: number | null }>([
+    ...insumos.map((i) => [`i${i.id}`, i] as const),
+    ...preparaciones.map((p) => [`p${p.id}`, p] as const),
+  ]);
+  const leidas = filas.map((f) => ({ clave: f.clave, id: Number(f.clave.slice(1)), cantidad: leerNumero(f.cantidad) }));
+  const repetido = new Set(filas.map((f) => f.clave)).size !== filas.length;
+  const invalida = leidas.some((f) => f.cantidad == null || f.cantidad === 0 || (!conNegativos && f.cantidad < 0));
+  return {
+    filas,
+    setFilas,
+    insumos,
+    preparaciones,
+    porClave,
+    repetido,
+    lista: !repetido && !invalida,
+    costo: leidas.reduce((s, f) => s + (f.cantidad ?? 0) * (porClave.get(f.clave)?.costoUnitarioCentavos ?? 0), 0),
+    receta: (): Receta => ({
+      items: leidas.filter((f) => f.clave[0] === "i").map((f) => ({ insumoId: f.id, cantidad: f.cantidad! })),
+      preparaciones: leidas.filter((f) => f.clave[0] === "p").map((f) => ({ preparacionId: f.id, cantidad: f.cantidad! })),
+    }),
+  };
+}
+
+function FilasReceta({ r }: { r: ReturnType<typeof useReceta> }) {
+  const { filas, setFilas, insumos, preparaciones, porClave } = r;
+  const libre = (prefijo: "i" | "p") => [...porClave.keys()].find((c) => c[0] === prefijo && !filas.some((f) => f.clave === c));
+  const agregar = (prefijo: "i" | "p") => {
+    const clave = libre(prefijo);
+    if (clave) setFilas([...filas, { clave, cantidad: "" }]);
+  };
+  return (
+    <>
+      <ul className="space-y-2">
+        {filas.map((f, n) => {
+          const de = porClave.get(f.clave);
+          return (
+            <li key={n} className="flex items-center gap-2">
+              <select
+                value={f.clave}
+                onChange={(e) => setFilas(filas.map((x, k) => (k === n ? { ...x, clave: e.target.value } : x)))}
+                aria-label={`Ingrediente ${n + 1}`}
+                className={`${claseInput} min-w-0 flex-1`}
+              >
+                {preparaciones.length > 0 && (
+                  <optgroup label="Preparaciones">
+                    {preparaciones.map((p) => (
+                      <option key={p.id} value={`p${p.id}`}>
+                        {p.nombre}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Insumos">
+                  {insumos.map((i) => (
+                    <option key={i.id} value={`i${i.id}`}>
+                      {i.nombre}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+              <input
+                inputMode="decimal"
+                value={f.cantidad}
+                onChange={(e) => setFilas(filas.map((x, k) => (k === n ? { ...x, cantidad: e.target.value } : x)))}
+                aria-label={`Cantidad de ${de?.nombre ?? "insumo"}`}
+                placeholder="0"
+                className={`${claseInput} w-24! shrink-0 text-right`}
+              />
+              <span className="w-6 text-sm text-stone-600">{de ? BASE[de.unidad] : ""}</span>
+              <button onClick={() => setFilas(filas.filter((_, k) => k !== n))} className="rounded-lg px-2 py-2 text-xl text-stone-500 active:bg-stone-100" aria-label={`Quitar ${de?.nombre ?? "insumo"}`}>
+                ×
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="flex flex-wrap gap-2">
+        <button onClick={() => agregar("i")} disabled={!libre("i")} className={claseBotonSecundario}>
+          + Agregar insumo
+        </button>
+        {preparaciones.length > 0 && (
+          <button onClick={() => agregar("p")} disabled={!libre("p")} className={claseBotonSecundario}>
+            + Agregar preparación
+          </button>
+        )}
+      </div>
+      {r.repetido && <p className="text-sm text-red-700">Hay algo repetido en la receta.</p>}
+    </>
   );
 }
 
@@ -591,35 +736,23 @@ function HojaReceta({
   tipo,
   id,
   titulo,
-  items: iniciales,
-  insumos,
+  receta,
+  estado,
   hacer,
   onCerrar,
 }: {
   tipo: "producto" | "opcion";
   id: number;
   titulo: string;
-  items: ItemReceta[];
-  insumos: Insumo[];
+  receta: Receta;
+  estado: EstadoInventario;
   hacer: Hacer;
   onCerrar: () => void;
 }) {
-  const porId = new Map(insumos.map((i) => [i.id, i]));
-  const [filas, setFilas] = useState(() => iniciales.map((it) => ({ insumoId: it.insumoId, cantidad: num(it.cantidad, 4).replace(/,/g, "") })));
-  const disponibles = insumos.filter((i) => i.activo || filas.some((f) => f.insumoId === i.id));
-  const leidas = filas.map((f) => ({ insumoId: f.insumoId, cantidad: leerNumero(f.cantidad) }));
-  const repetido = new Set(filas.map((f) => f.insumoId)).size !== filas.length;
-  const invalida = leidas.some((f) => f.cantidad == null || f.cantidad === 0 || (tipo === "producto" && f.cantidad < 0));
-  const costo = leidas.reduce((s, f) => s + (f.cantidad ?? 0) * (porId.get(f.insumoId)?.costoUnitarioCentavos ?? 0), 0);
-
-  const agregar = () => {
-    const libre = disponibles.find((i) => !filas.some((f) => f.insumoId === i.id));
-    if (libre) setFilas([...filas, { insumoId: libre.id, cantidad: "" }]);
-  };
+  const r = useReceta(receta, estado, tipo === "opcion");
   const guardar = async () => {
-    if (repetido || invalida) return;
-    const items = leidas.map((f) => ({ insumoId: f.insumoId, cantidad: f.cantidad! }));
-    const ok = await hacer(tipo === "producto" ? { accion: "receta.guardar", productoId: id, items } : { accion: "receta.guardar", opcionId: id, items });
+    if (!r.lista) return;
+    const ok = await hacer({ accion: "receta.guardar", ...(tipo === "producto" ? { productoId: id } : { opcionId: id }), ...r.receta() });
     if (ok) onCerrar();
   };
 
@@ -628,7 +761,7 @@ function HojaReceta({
       titulo={`Receta: ${titulo}`}
       onCerrar={onCerrar}
       pie={
-        <button onClick={() => void guardar()} disabled={repetido || invalida} className={`${claseBotonPrincipal} w-full`}>
+        <button onClick={() => void guardar()} disabled={!r.lista} className={`${claseBotonPrincipal} w-full`}>
           Guardar receta
         </button>
       }
@@ -638,44 +771,74 @@ function HojaReceta({
           ? "Lo que se gasta en UNA porción."
           : "Lo que esta opción agrega a la receta del platillo. Usa negativo para lo que quita (\"Sin pan\" = −1)."}
       </p>
-      <ul className="space-y-2">
-        {filas.map((f, n) => {
-          const ins = porId.get(f.insumoId);
-          return (
-            <li key={n} className="flex items-center gap-2">
-              <select
-                value={f.insumoId}
-                onChange={(e) => setFilas(filas.map((x, k) => (k === n ? { ...x, insumoId: Number(e.target.value) } : x)))}
-                aria-label={`Insumo ${n + 1}`}
-                className={`${claseInput} min-w-0 flex-1`}
-              >
-                {disponibles.map((i) => (
-                  <option key={i.id} value={i.id}>
-                    {i.nombre}
-                  </option>
-                ))}
-              </select>
-              <input
-                inputMode="decimal"
-                value={f.cantidad}
-                onChange={(e) => setFilas(filas.map((x, k) => (k === n ? { ...x, cantidad: e.target.value } : x)))}
-                aria-label={`Cantidad de ${ins?.nombre ?? "insumo"}`}
-                placeholder="0"
-                className={`${claseInput} w-24! shrink-0 text-right`}
-              />
-              <span className="w-6 text-sm text-stone-600">{ins ? BASE[ins.unidad] : ""}</span>
-              <button onClick={() => setFilas(filas.filter((_, k) => k !== n))} className="rounded-lg px-2 py-2 text-xl text-stone-500 active:bg-stone-100" aria-label={`Quitar ${ins?.nombre ?? "insumo"}`}>
-                ×
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      <button onClick={agregar} disabled={filas.length >= disponibles.length} className={claseBotonSecundario}>
-        + Agregar insumo
-      </button>
-      {repetido && <p className="text-sm text-red-700">Hay un insumo repetido.</p>}
-      {costo > 0 && <p className="text-sm text-stone-600">Costo de insumos: {pesos(Math.round(costo))}</p>}
+      <FilasReceta r={r} />
+      {r.costo > 0 && <p className="text-sm text-stone-600">Costo de insumos: {pesos(Math.round(r.costo))}</p>}
+    </Hoja>
+  );
+}
+
+function HojaPreparacion({ preparacion: p, estado, hacer, onCerrar }: { preparacion: Preparacion | null; estado: EstadoInventario; hacer: Hacer; onCerrar: () => void }) {
+  const [nombre, setNombre] = useState(p?.nombre ?? "");
+  const [unidad, setUnidad] = useState<Unidad>(p?.unidad ?? "g");
+  const [rinde, setRinde] = useState(p ? num(p.rinde / GRANDE[p.unidad].factor, 4).replace(/,/g, "") : "");
+  // Ni ella misma ni las que ya la llevan: se darían vueltas.
+  const sin = useMemo(() => {
+    const no = new Set(p ? [p.id] : []);
+    for (let antes = -1; antes !== no.size; ) {
+      antes = no.size;
+      for (const x of estado.preparaciones) if (x.preparaciones.some((y) => no.has(y.preparacionId))) no.add(x.id);
+    }
+    return no;
+  }, [p, estado.preparaciones]);
+  const r = useReceta(p ?? { items: [], preparaciones: [] }, estado, false, sin);
+  const sale = leerNumero(rinde);
+  const lista = nombre.trim() !== "" && sale != null && sale > 0 && r.filas.length > 0 && r.lista;
+  const guardar = async () => {
+    if (!lista) return;
+    if (await hacer({ accion: "preparacion.guardar", id: p?.id, nombre, unidad, rinde: sale * GRANDE[unidad].factor, ...r.receta() })) onCerrar();
+  };
+
+  return (
+    <Hoja
+      titulo={p ? `Preparación: ${p.nombre}` : "Nueva preparación"}
+      onCerrar={onCerrar}
+      pie={
+        <button onClick={() => void guardar()} disabled={!lista} className={`${claseBotonPrincipal} w-full`}>
+          Guardar preparación
+        </button>
+      }
+    >
+      <Campo etiqueta="Nombre">
+        <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Carne de hamburguesa" maxLength={60} className={claseInput} />
+      </Campo>
+      <p className="text-sm font-semibold">¿Cómo se usa en los platillos?</p>
+      <ElegirUnidad valor={unidad} onCambio={setUnidad} />
+      <p className="pt-2 text-sm text-stone-600">Escribe la receta de una tanda completa, como la hacen en cocina.</p>
+      <FilasReceta r={r} />
+      <Campo etiqueta={`¿Cuánto sale de esa tanda? (${GRANDE[unidad].nombre})`}>
+        <input inputMode="decimal" value={rinde} onChange={(e) => setRinde(e.target.value)} placeholder={unidad === "pieza" ? "30" : "5"} className={claseInput} />
+      </Campo>
+      {r.costo > 0 && sale != null && sale > 0 && (
+        <p className="text-sm text-stone-600">
+          La tanda cuesta {pesos(Math.round(r.costo))}. {costoGrande(r.costo / (sale * GRANDE[unidad].factor), unidad)}.
+        </p>
+      )}
+      {p && (
+        <div className="border-t border-stone-200 pt-3">
+          {p.usadaEn.length > 0 ? (
+            <p className="text-sm text-stone-600">Va en: {p.usadaEn.join(", ")}</p>
+          ) : (
+            <button
+              onClick={async () => {
+                if (await hacer({ accion: "preparacion.borrar", id: p.id })) onCerrar();
+              }}
+              className="min-h-11 text-sm font-semibold text-red-700 underline"
+            >
+              Borrar preparación
+            </button>
+          )}
+        </div>
+      )}
     </Hoja>
   );
 }

@@ -25,6 +25,12 @@ No usan 2x1, happy hour ni paquetes por día u hora. Los descuentos se dan a man
 - Los combos del menú impreso no son promociones: son un platillo con precio fijo que trae otros (Admin → Platillos).
 - Descuento = porcentaje o monto a la cuenta, o cortesía de un platillo.
 
+## Las preparaciones se descuentan solas al vender
+
+La carne de hamburguesa, las salsas y lo demás que se prepara y no se vende solo son "preparaciones" (Admin → Inventario → Recetas): el mesero no las ve. El restaurante eligió que se descuenten **al vender** (cada hamburguesa gasta su parte de carne molida, verduras y salsas) y no anotando cada tanda.
+
+- No tienen existencias propias ni botón de "preparé una tanda". A cambio, lo ya preparado que está en el refri no aparece como tal en el conteo.
+
 ## El admin no se ve desde fuera del local
 
 Se descartó entrar al admin desde casa: el sistema se queda dentro del local, sin exponerlo a internet. En su lugar, al cerrar el turno se descarga el **reporte del cierre en PDF** en el celular de quien hizo el corte, y desde Admin → Reportes cualquier admin lo baja estando en el local.
