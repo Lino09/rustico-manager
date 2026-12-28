@@ -205,6 +205,7 @@ test("una base que ya tenía el menú queda con el combo armado al actualizar", 
     assert.equal(delArchivo.trae.length, 11 + 1 + 6);
     // Como estaba el menú antes de los combos.
     db.exec(`
+      DROP TABLE receta_preparaciones; DROP TABLE preparacion_items; DROP TABLE preparaciones;
       DROP TABLE producto_opcion_extra;
       DROP TABLE combo_platillos;
       DELETE FROM producto_grupos WHERE grupo_id IN (SELECT id FROM grupos_opciones WHERE codigo = 'hamburguesa-combo');
@@ -242,6 +243,7 @@ test("los combos que Rústico hizo en Admin: la opción ya no les mueve el preci
     const db = new Database(propio.dbPath);
     // El menú como lo tienen: otros códigos, "Topings" opcionales y extras en la opción.
     db.exec(`
+      DROP TABLE receta_preparaciones; DROP TABLE preparacion_items; DROP TABLE preparaciones;
       DROP TABLE producto_opcion_extra;
       DELETE FROM combo_platillos;
       UPDATE productos SET activo = 0;
