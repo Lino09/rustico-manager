@@ -65,6 +65,12 @@ if [ -n "$rama" ]; then
   nueva="$(git rev-parse --short "origin/$rama")"
 else
   nueva="$(git rev-parse --short @{u})"
+  rama="$(git rev-parse --abbrev-ref @{u})"
+  rama="${rama#*/}"
+  if [ "$rama" != main ]; then
+    echo "OJO: esta máquina sigue la rama \"$rama\", no main: no recibe las versiones nuevas." >&2
+    echo "     Para volver:  git switch main   y otra vez este comando." >&2
+  fi
 fi
 actual="$(version_actual)"
 if [ "$nueva" = "$actual" ]; then
