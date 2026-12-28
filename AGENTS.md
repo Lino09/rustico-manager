@@ -35,6 +35,7 @@ Before the final response, run one reporting pass. If candidates remain, from th
 - Lee [DECISIONES.md](DECISIONES.md) antes de proponer funciones: ahí está lo que el restaurante ya decidió (propinas, descuentos, acceso remoto, bloqueo de PIN, local o nube).
 - Pruebas: `npm run probar` (base temporal, puerto 3299). Sin impresora: `npm run impresora-falsa` y `PRINTER_URL=tcp://127.0.0.1:9100`.
 - La base sólo crece: las migraciones agregan tablas o columnas, nunca borran ni renombran. `bash deploy/actualizar.sh regresar` corre la versión anterior sobre la base nueva y tiene que seguir funcionando.
+- Las migraciones van numeradas: antes de agregar una, `git fetch` y revisa que ninguna otra rama (`git branch -r`) tenga ya ese número; la laptop pudo haberla aplicado. No dejes la laptop en una rama aparte: fusiona a `main` y regresa con `git switch main`.
 - Los PIN son de 6 dígitos (los de prueba están en `pruebas/ayuda.mjs`). Un empleado bloqueado guarda `bloqueado_hasta = '9999-12-31T23:59:59.999Z'`; no lo cambies por otra cosa sin pensar en las versiones viejas que leen esa columna.
 - Las pruebas que levantan su propio servidor o impresora (`servidorPropio`, `impresoraDePrueba`) esperan estados con `esperar(...)`: la impresora de mentira recibe el ticket antes de que la app lo anote como impreso.
 - Qué ticket sale en qué impresora lo decide `TIPOS_CAJA` en `lib/impresion/cola.ts` (cuenta y corte a caja; lo demás a cocina). Un tipo de ticket nuevo va a cocina salvo que lo agregues ahí.

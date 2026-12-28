@@ -73,6 +73,9 @@ const fallida = (() => {
 })();
 if (fallida) ojo(`La versión ${fallida} no se pudo instalar; sigue la anterior`, "journalctl -u comandas-actualizar -n 50   (o a mano: bash deploy/actualizar.sh)");
 
+const ramaPropia = sh("git", "-C", raiz, "rev-parse", "--abbrev-ref", "@{u}")?.replace(/^[^/]+\//, "");
+if (!process.env.ACTUALIZAR_RAMA && ramaPropia && ramaPropia !== "main") ojo(`Sigue la rama "${ramaPropia}", no main: no recibe las versiones nuevas`, "git switch main   y luego: bash deploy/actualizar.sh");
+
 // ---------- Que no se duerma ----------
 if (hayLinux) {
   console.log("\nQue la máquina no se duerma");
