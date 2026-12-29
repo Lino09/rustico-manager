@@ -502,6 +502,15 @@ export const AccionInventarioSchema = z.discriminatedUnion("accion", [
     preparaciones: z.array(z.object({ preparacionId: id, cantidad: cantidadPositiva })).max(40),
   }),
   z.object({ accion: z.literal("preparacion.borrar"), id }),
+  /** Aceptar lo que sugiere lib/ajustes-receta.ts. `de`: lo que decía la receta al calcularlo. */
+  z.object({
+    accion: z.literal("receta.ajustar"),
+    insumoId: id,
+    cambios: z
+      .array(z.object({ tipo: z.enum(["producto", "opcion", "preparacion"]), id, de: z.number().finite(), a: z.number().finite().min(-1_000_000).max(1_000_000) }))
+      .min(1, "Elige qué recetas cambiar")
+      .max(500),
+  }),
   /** Entrada de mercancía. Con costo, actualiza el costo unitario (último precio de compra). */
   z.object({
     accion: z.literal("compra"),
@@ -574,11 +583,40 @@ function exigirZona(zonaId: number) {
   if (!db().prepare(`SELECT 1 FROM zonas_inventario WHERE id = ?`).get(zonaId)) throw new ErrorDeNegocio("Esa zona ya no existe; recarga la pantalla", 404);
 }
 
+const CAMBIAN_RECETAS = new Set<AccionInventario["accion"]>(["receta.guardar", "receta.ajustar", "preparacion.guardar", "insumo.activo", "insumo.guardar", "insumo.unidad"]);
+
+/** Cuánto gasta de cada insumo cada platillo y opción, como texto para comparar antes y después de un cambio. */
+function gastoPorInsumo(): Map<number, string> {
+  const c = db();
+  const total = new Map<number, string>();
+  const unidades = new Map((c.prepare(`SELECT id, unidad FROM insumos`).all() as { id: number; unidad: string }[]).map((i) => [i.id, i.unidad]));
+  for (const [columna, tabla] of [["producto_id", "productos"], ["opcion_id", "opciones"]] as const) {
+    const ids = c.prepare(`SELECT id FROM ${tabla} ORDER BY id`).pluck().all() as number[];
+    const recetas = recetasDe(columna, ids);
+    for (const dueno of ids) {
+      const suma = new Map<number, number>();
+      for (const it of recetas.get(dueno) ?? []) suma.set(it.insumoId, (suma.get(it.insumoId) ?? 0) + it.cantidad);
+      for (const [insumoId, n] of suma) total.set(insumoId, `${total.get(insumoId) ?? unidades.get(insumoId)}|${columna}${dueno}:${redondear(n)}`);
+    }
+  }
+  return total;
+}
+
 export function ejecutarAccionInventario(a: AccionInventario, yo: Empleado) {
   const c = db();
   let tocoCaja: boolean | void;
   try {
-    tocoCaja = c.transaction(() => aplicar(a, yo)).immediate();
+    tocoCaja = c
+      .transaction(() => {
+        if (!CAMBIAN_RECETAS.has(a.accion)) return aplicar(a, yo);
+        const antes = gastoPorInsumo();
+        const r = aplicar(a, yo);
+        const despues = gastoPorInsumo();
+        const marcar = c.prepare(`UPDATE insumos SET receta_cambio_en = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`);
+        for (const id of new Set([...antes.keys(), ...despues.keys()])) if (antes.get(id) !== despues.get(id)) marcar.run(id);
+        return r;
+      })
+      .immediate();
   } catch (e) {
     if ((e as { code?: string }).code === "SQLITE_CONSTRAINT_UNIQUE") {
       throw new ErrorDeNegocio(a.accion === "zona.guardar" ? "Ya hay una zona con ese nombre" : a.accion === "preparacion.guardar" ? "Ya hay una preparación con ese nombre" : "Ya hay un insumo con ese nombre", 409);
@@ -718,6 +756,18 @@ function aplicar(a: AccionInventario, yo: Empleado): boolean | void {
       const poner = c.prepare(`INSERT INTO preparacion_items (preparacion_id, insumo_id, usa_id, cantidad) VALUES (?, ?, ?, ?)`);
       for (const it of a.items) poner.run(suya, it.insumoId, null, it.cantidad);
       for (const p of a.preparaciones) poner.run(suya, null, p.preparacionId, p.cantidad);
+      return;
+    }
+
+    case "receta.ajustar": {
+      exigirInsumo(a.insumoId);
+      for (const x of a.cambios) {
+        const [tabla, columna] = x.tipo === "preparacion" ? ["preparacion_items", "preparacion_id"] : ["recetas", x.tipo === "producto" ? "producto_id" : "opcion_id"];
+        const fila = c.prepare(`SELECT id, cantidad FROM ${tabla} WHERE ${columna} = ? AND insumo_id = ?`).get(x.id, a.insumoId) as { id: number; cantidad: number } | undefined;
+        if (!fila || fila.cantidad !== x.de) throw new ErrorDeNegocio("Una receta cambió mientras tanto; vuelve a calcular", 409);
+        if (Math.sign(x.a) !== Math.sign(x.de)) throw new ErrorDeNegocio("Esa cantidad no se puede poner en la receta");
+        c.prepare(`UPDATE ${tabla} SET cantidad = ? WHERE id = ?`).run(x.a, fila.id);
+      }
       return;
     }
 

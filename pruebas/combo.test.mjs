@@ -39,6 +39,12 @@ const guardar = async (codigo, cambios) => {
 };
 
 let comanda;
+// Para simular una base de antes (user_version 22 a 26): lo que agregaron las migraciones 27 en adelante.
+const SIN_LO_NUEVO = `
+  DROP TABLE receta_preparaciones; DROP TABLE preparacion_items; DROP TABLE preparaciones;
+  ALTER TABLE insumos DROP COLUMN receta_cambio_en;
+`;
+
 test("un combo cobra $450 y cocina ve la pizza, las alitas con su salsa y la hamburguesa", async () => {
   const r = await enviar([opcion("Pizza", "Peperoni"), opcion("Salsa", "BBQ"), opcion("Hamburguesa", HAM)], 2);
   assert.equal(r.status, 201, JSON.stringify(r.j));
@@ -205,7 +211,7 @@ test("una base que ya tenía el menú queda con el combo armado al actualizar", 
     assert.equal(delArchivo.trae.length, 11 + 1 + 6);
     // Como estaba el menú antes de los combos.
     db.exec(`
-      DROP TABLE receta_preparaciones; DROP TABLE preparacion_items; DROP TABLE preparaciones;
+      ${SIN_LO_NUEVO}
       DROP TABLE producto_opcion_extra;
       DROP TABLE combo_platillos;
       DELETE FROM producto_grupos WHERE grupo_id IN (SELECT id FROM grupos_opciones WHERE codigo = 'hamburguesa-combo');
@@ -244,6 +250,7 @@ test("una opción del combo que comparte grupo con un platillo viejo y apagado s
     // Como en Rústico: "Hamburguesas" también la tenía el platillo "Hamburguesa" de antes de
     // los combos, ya desactivado. La 25 no reactiva ahí por no saber que ese platillo ya no se vende.
     db.exec(`
+      ${SIN_LO_NUEVO}
       INSERT INTO grupos_opciones (id, codigo, nombre, minimo, maximo) VALUES (9900, 'g9900prueba', 'Hamburguesas prueba', 1, 1);
       INSERT INTO opciones (id, grupo_id, nombre, precio_extra_centavos, orden, activa) VALUES
         (99001, 9900, 'Clásica prueba', 0, 0, 1), (99002, 9900, 'Suprema prueba', 5000, 1, 0);
@@ -278,7 +285,7 @@ test("una base de la rama donde la 26 era otra recibe las preparaciones", async 
   try {
     await propio.matar();
     const db = new Database(propio.dbPath);
-    db.exec("DROP TABLE receta_preparaciones; DROP TABLE preparacion_items; DROP TABLE preparaciones");
+    db.exec(SIN_LO_NUEVO);
     db.pragma("user_version = 26");
     db.close();
     await propio.arrancar();
@@ -297,7 +304,7 @@ test("los combos que Rústico hizo en Admin: la opción ya no les mueve el preci
     const db = new Database(propio.dbPath);
     // El menú como lo tienen: otros códigos, "Topings" opcionales y extras en la opción.
     db.exec(`
-      DROP TABLE receta_preparaciones; DROP TABLE preparacion_items; DROP TABLE preparaciones;
+      ${SIN_LO_NUEVO}
       DROP TABLE producto_opcion_extra;
       DELETE FROM combo_platillos;
       UPDATE productos SET activo = 0;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { Ajuste, Ajustes } from "@/lib/ajustes-receta";
 import type { AccionInventario, EstadoInventario, Insumo, ItemPreparacion, ItemReceta, Movimiento, Preparacion, Unidad, Zona } from "@/lib/inventario";
 import { pesos } from "../mesero/almacen";
 import { Campo, claseBotonPrincipal, claseBotonSecundario, claseInput, Hoja, Interruptor, ListaOrdenable } from "./ui";
@@ -506,6 +507,7 @@ function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
   const [soloSin, setSoloSin] = useState(false);
   const [editando, setEditando] = useState<{ tipo: "producto" | "opcion"; id: number; titulo: string; receta: Receta } | null>(null);
   const [preparacion, setPreparacion] = useState<Preparacion | "nueva" | null>(null);
+  const [comparando, setComparando] = useState(false);
 
   const q = buscar.trim().toLowerCase();
   const productos = estado.productos.filter((p) => p.activo && (!q || p.nombre.toLowerCase().includes(q)) && (!soloSin || (!tieneReceta(p) && !p.esCombo)));
@@ -523,6 +525,9 @@ function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
         Lo que gasta cada platillo. Si una opción cambia lo que se usa (arrachera o chistorra, tamaño grande, doble carne), ponle receta a la opción: se suma a la del platillo.
       </p>
       <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar platillo, preparación u opción" aria-label="Buscar receta" className={claseInput} />
+      <button onClick={() => setComparando(true)} className={`${claseBotonSecundario} w-full`}>
+        Comparar recetas con los conteos
+      </button>
 
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-bold">Preparaciones</h3>
@@ -617,6 +622,7 @@ function Recetas({ estado, hacer }: { estado: EstadoInventario; hacer: Hacer }) 
           onCerrar={() => setEditando(null)}
         />
       )}
+      {comparando && <HojaAjustes hacer={hacer} onCerrar={() => setComparando(false)} />}
       {preparacion && (
         <HojaPreparacion preparacion={preparacion === "nueva" ? null : preparacion} estado={estado} hacer={hacer} onCerrar={() => setPreparacion(null)} />
       )}
@@ -840,6 +846,137 @@ function HojaPreparacion({ preparacion: p, estado, hacer, onCerrar }: { preparac
         </div>
       )}
     </Hoja>
+  );
+}
+
+// ---------- Recetas contra conteos ----------
+
+const TITULO_AJUSTE: [Ajuste["estado"], string, string][] = [
+  ["ajustar", "Conviene ajustar", "Quita la palomita a las recetas que sabes que están bien."],
+  ["revisar", "Revisa esto primero", "La diferencia es demasiado grande para ser la receta: puede faltar una compra, una merma o la receta de otro platillo, o estar mal un conteo."],
+  ["varia", "No es la receta", "Unas veces falta y otras sobra: más bien varían las porciones o los conteos."],
+  ["piezas", "Por piezas", "Una receta no lleva 1.1 panes: si faltan, se tiran, se regalan o no se anotan."],
+  ["cuadra", "Cuadran", "La diferencia es de menos de 5%."],
+  ["conteos", "Faltan conteos", "Hacen falta dos conteos después del último cambio de su receta."],
+];
+
+function HojaAjustes({ hacer, onCerrar }: { hacer: Hacer; onCerrar: () => void }) {
+  const [datos, setDatos] = useState<Ajustes | null>(null);
+  const [error, setError] = useState(false);
+  const calcular = useCallback(() => {
+    fetch("/api/inventario?ajustes=1", { cache: "no-store" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error();
+        setDatos(await r.json());
+        setError(false);
+      })
+      .catch(() => setError(true));
+  }, []);
+  useEffect(() => {
+    calcular();
+  }, [calcular]);
+
+  const sin = datos?.sinReceta ?? [];
+  return (
+    <Hoja titulo="Recetas contra conteos" onCerrar={onCerrar}>
+      <p className="text-sm text-stone-600">Lo que las recetas dicen que se gastó, contra lo que de verdad se gastó según tus conteos. Nada cambia hasta que lo aceptes.</p>
+      {error && (
+        <div className="space-y-2">
+          <p className="text-sm text-red-700">No se pudo calcular.</p>
+          <button onClick={calcular} className={claseBotonSecundario}>
+            Reintentar
+          </button>
+        </div>
+      )}
+      {!datos && !error && <p className="text-stone-500">Calculando…</p>}
+      {datos && datos.ajustes.length === 0 && <p className="text-stone-500">Todavía no hay recetas que comparar.</p>}
+      {sin.length > 0 && (
+        <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
+          <b>
+            Se {sin.length === 1 ? "vendió 1 platillo" : `vendieron ${sin.length} platillos`} sin receta
+          </b>{" "}
+          ({sin.slice(0, 5).map((p) => `${p.nombre} ×${p.piezas}`).join(", ")}
+          {sin.length > 5 ? "…" : ""}). Si llevan los mismos insumos, su gasto se les está cargando a los demás: ponles receta antes de ajustar.
+        </p>
+      )}
+      {datos &&
+        TITULO_AJUSTE.map(([estado, titulo, ayuda]) => {
+          const suyos = datos.ajustes.filter((a) => a.estado === estado);
+          if (!suyos.length) return null;
+          return (
+            <section key={estado} className="space-y-2 pt-2">
+              <h3 className="font-bold">{titulo}</h3>
+              <p className="text-xs text-stone-600">{ayuda}</p>
+              {estado === "conteos" ? (
+                <p className="text-sm">{suyos.map((a) => a.nombre).join(", ")}</p>
+              ) : (
+                suyos.map((a) => <TarjetaAjuste key={a.insumoId} ajuste={a} hacer={hacer} onListo={calcular} />)
+              )}
+            </section>
+          );
+        })}
+    </Hoja>
+  );
+}
+
+function TarjetaAjuste({ ajuste: a, hacer, onListo }: { ajuste: Ajuste; hacer: Hacer; onListo: () => void }) {
+  const [quitados, setQuitados] = useState<Set<string>>(new Set());
+  const clave = (l: Ajuste["lugares"][number]) => `${l.tipo}${l.id}`;
+  const elegidos = a.lugares.filter((l) => !quitados.has(clave(l)));
+  const dif = a.real - a.segunRecetas;
+  const pct = a.segunRecetas > 0 ? Math.round((Math.abs(dif) / a.segunRecetas) * 100) : null;
+  const aplicar = async () => {
+    const cambios = elegidos.map(({ tipo, id, cantidad, sugerida }) => ({ tipo, id, de: cantidad, a: sugerida }));
+    if (await hacer({ accion: "receta.ajustar", insumoId: a.insumoId, cambios })) onListo();
+  };
+  return (
+    <div className="space-y-2 rounded-xl p-3 ring-1 ring-stone-200">
+      <p className="font-semibold">{a.nombre}</p>
+      <p className="text-sm text-stone-700">
+        Según las recetas {enGrande(a.segunRecetas, a.unidad)}; de verdad {enGrande(a.real, a.unidad)}
+        {a.estado !== "cuadra" && (
+          <span className={dif > 0 ? "text-red-700" : "text-amber-700"}>
+            {" "}
+            ({pct == null ? "" : `${pct}% `}
+            {dif > 0 ? "de más" : "de menos"}
+            {a.valorCentavos ? `, ${pesos(Math.abs(a.valorCentavos))}` : ""})
+          </span>
+        )}
+      </p>
+      {a.estado !== "cuadra" && a.platillos.length > 0 && (
+        <p className="text-xs text-stone-600">Se fue en: {a.platillos.map((p) => `${p.nombre} ${Math.round(p.parte * 100)}%`).join(", ")}</p>
+      )}
+      {a.lugares.length > 0 && (
+        <>
+          <ul className="space-y-1">
+            {a.lugares.map((l) => (
+              <li key={clave(l)}>
+                <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={!quitados.has(clave(l))}
+                    onChange={() => {
+                      const q = new Set(quitados);
+                      if (!q.delete(clave(l))) q.add(clave(l));
+                      setQuitados(q);
+                    }}
+                    className="h-5 w-5 shrink-0"
+                  />
+                  <span className="min-w-0 flex-1">{l.nombre}</span>
+                  <span className="shrink-0 tabular-nums">
+                    {num(l.cantidad)} → <b>{num(l.sugerida)}</b> {BASE[a.unidad]}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {a.periodos === 1 && <p className="text-xs text-amber-700">Sale de un solo periodo entre conteos. Con uno o dos conteos más es más confiable.</p>}
+          <button onClick={() => void aplicar()} disabled={!elegidos.length} className={`${claseBotonSecundario} w-full`}>
+            Cambiar {elegidos.length === 1 ? "la receta" : `las ${elegidos.length} recetas`} de {a.nombre}
+          </button>
+        </>
+      )}
+    </div>
   );
 }
 

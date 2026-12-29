@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { z } from "zod";
 import { sesionActual, type Empleado } from "@/lib/auth";
 import { ErrorDeNegocio } from "@/lib/errores";
+import { calcularAjustes } from "@/lib/ajustes-receta";
 import { AccionInventarioSchema, ejecutarAccionInventario, estadoConteoCocina, estadoInventario, movimientosDe } from "@/lib/inventario";
 import { rechazarPeticionAjena } from "@/lib/peticion";
 
@@ -14,13 +15,15 @@ async function exigirAcceso(): Promise<{ yo: Empleado; soloConteo: boolean } | R
   return Response.json({ error: "Sólo un administrador puede ver el inventario" }, { status: 403 });
 }
 
-/** Insumos, recetas y último conteo. Con ?movimientos=<insumoId>: el historial de ese insumo. */
+/** Insumos, recetas y último conteo. Con ?movimientos=<insumoId>: el historial de ese insumo. Con ?ajustes=1: recetas contra conteos. */
 export async function GET(request: Request) {
   await connection();
   const r = await exigirAcceso();
   if (r instanceof Response) return r;
   if (r.soloConteo) return Response.json({ estado: estadoConteoCocina() });
-  const insumo = Number(new URL(request.url).searchParams.get("movimientos"));
+  const params = new URL(request.url).searchParams;
+  if (params.get("ajustes")) return Response.json(calcularAjustes());
+  const insumo = Number(params.get("movimientos"));
   if (Number.isInteger(insumo) && insumo > 0) return Response.json({ movimientos: movimientosDe(insumo) });
   return Response.json({ estado: estadoInventario() });
 }
