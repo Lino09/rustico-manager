@@ -31,6 +31,12 @@ La carne de hamburguesa, las salsas y lo demás que se prepara y no se vende sol
 
 - No tienen existencias propias ni botón de "preparé una tanda". A cambio, lo ya preparado que está en el refri no aparece como tal en el conteo.
 
+## Las recetas no se corrigen solas
+
+El restaurante pidió que el sistema sugiera cambios a las recetas según los conteos, **sólo cuando lo pide** (Admin → Inventario → Recetas → "Comparar recetas con los conteos") y sin cambiar nada hasta aceptar.
+
+- No calcularlo ni avisarlo solo, ni aplicar ajustes sin que alguien los acepte.
+
 ## El admin no se ve desde fuera del local
 
 Se descartó entrar al admin desde casa: el sistema se queda dentro del local, sin exponerlo a internet. En su lugar, al cerrar el turno se descarga el **reporte del cierre en PDF** en el celular de quien hizo el corte, y desde Admin → Reportes cualquier admin lo baja estando en el local.
